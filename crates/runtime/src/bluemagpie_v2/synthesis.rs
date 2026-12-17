@@ -243,6 +243,13 @@ impl Synthesizer {
         self.profile_plan = enabled;
     }
 
+    pub fn begin_workspace(&mut self, reuse: bool) {
+        self.encoder.scratch.start(reuse, self.profile_plan);
+    }
+    pub fn end_workspace(&mut self, success: bool) -> Vec<super::WorkspaceSample> {
+        self.encoder.scratch.finish(success)
+    }
+
     /// Record stage times for the single, final CPU watermark pass.
     pub fn set_seal_profiling(&mut self, enabled: bool) {
         self.profile_seal = enabled;

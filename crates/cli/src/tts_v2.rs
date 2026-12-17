@@ -133,6 +133,8 @@ fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    reuse_text_workspace: bool,
     #[serde(default, deserialize_with = "read_seal_threads")]
     seal_threads: Option<SealThreads>,
     #[serde(default)]
@@ -244,6 +246,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None
     } else {
         let req = Request {
+            reuse_text_workspace: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: args.text.context("missing text")?,
@@ -322,7 +325,17 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let effective = req.flow_out_tile.resolve(output)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
-        let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
+        let reuse = req.reuse_text_workspace;
+        ensure!(
+            !reuse || device != Device::Cpu,
+            "workspace probe requires Metal text"
+        );
+        model.begin_workspace(reuse);
+        let result = req.write(&mut model, effective, seal, clock.as_ref());
+        let samples = model.end_workspace(result.is_ok());
+        let mut row = result?;
+        row["reuse_text_workspace"] = json!(reuse);
+        row["text_workspace"] = json!(samples);
         if choice.is_some() || args.profile_seal {
             row["seal_threads"] = json!(seal as u8);
         }
@@ -461,6 +474,7 @@ mod tests {
     fn refuse_existing_and_racing_destinations() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Request {
+            reuse_text_workspace: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: "測試".into(),

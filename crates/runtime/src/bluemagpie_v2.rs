@@ -12,9 +12,11 @@ pub(crate) mod ops;
 pub mod plain;
 pub mod plan;
 pub mod rules;
+mod scratch;
 pub mod split;
 pub mod synthesis;
 pub use openformosa_pku as viterbi;
+pub use scratch::WorkspaceSample;
 pub(crate) mod voice_ops;
 use crate::{
     Artifact, HIDDEN, TOKENS, Timing,
@@ -24,6 +26,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::{
     path::Path,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -76,7 +79,7 @@ impl EncoderWeights {
         direct: bool,
     ) -> Result<Encoder> {
         let (graph, upload) = Graph::frozen_text(engine, &self.artifact, direct)?;
-        let network = Box::new(graph);
+        let network = Rc::new(graph);
         Ok(Encoder {
             backend,
             load: EncoderLoad {
@@ -85,6 +88,7 @@ impl EncoderWeights {
                 upload,
             },
             artifact: self.artifact,
+            scratch: Default::default(),
             network,
         })
     }
@@ -94,7 +98,8 @@ pub struct Encoder {
     pub backend: String,
     pub load: EncoderLoad,
     artifact: Artifact,
-    network: Box<dyn Network>,
+    network: Rc<dyn Network>,
+    scratch: scratch::Slot,
 }
 
 impl Encoder {
@@ -174,14 +179,14 @@ impl Encoder {
         ids: &[u32],
         window: crate::ops::WindowSink<'_>,
     ) -> Result<(Vec<f32>, Timing)> {
-        let size = ids.len().next_multiple_of(64);
-        let mut session = self.network.allocate(size, size)?;
-        let (x, t) = session.step_with_window(Input::Ids(ids), 0, false, window)?;
-        ensure!(
-            x.len() == ids.len() * HIDDEN && x.iter().all(|v| v.is_finite()),
-            "invalid V2 hidden states"
-        );
-        Ok((x, t))
+        self.scratch.with(&self.network, ids.len(), |session| {
+            let (x, t) = session.step_with_window(Input::Ids(ids), 0, false, window)?;
+            ensure!(
+                x.len() == ids.len() * HIDDEN && x.iter().all(|v| v.is_finite()),
+                "invalid V2 hidden states"
+            );
+            Ok((x, t))
+        })
     }
 }
 fn validate(ids: &[u32]) -> Result<()> {
@@ -218,16 +223,22 @@ mod tests {
     #[test]
     #[ignore = "requires pinned V2 SFT and Metal 4"]
     fn mixed_layers() -> Result<()> {
-        compare_layers(false)
+        compare_layers(false, false)
     }
 
     #[test]
     #[ignore = "requires pinned V2 SFT and Metal 4"]
     fn direct_layers() -> Result<()> {
-        compare_layers(true)
+        compare_layers(true, false)
     }
 
-    fn compare_layers(direct: bool) -> Result<()> {
+    #[test]
+    #[ignore = "requires pinned V2 SFT and Metal 4"]
+    fn reused_layers() -> Result<()> {
+        compare_layers(true, true)
+    }
+
+    fn compare_layers(direct: bool, reuse: bool) -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let input = std::env::var_os("MAGPIE_PARITY_DIR").map_or_else(
             || root.join("tests/fixtures/bluemagpie/parity"),
@@ -251,7 +262,7 @@ mod tests {
         assert_eq!(official.len(), 8);
         assert_eq!(lengths.len(), 18);
         for d in ["tensor", "metal", "cpu"] {
-            let model = if d == "cpu" {
+            let mut model = if d == "cpu" {
                 if direct {
                     continue;
                 }
@@ -266,6 +277,9 @@ mod tests {
             } else {
                 Encoder::metal_mixed(&folder, d == "tensor")?
             };
+            if reuse {
+                model.scratch.start(true, true);
+            }
             let prompt = model.user_ids("今天的 meeting 改到下午三點。")?;
             let ids: Vec<_> = prompt.iter().copied().cycle().take(68).collect();
             let extra = json!({"name":"long","ids": &ids[..64]});
@@ -276,10 +290,15 @@ mod tests {
                 let ids: Vec<u32> = serde_json::from_value(c["ids"].clone())?;
                 validate(&ids)?;
                 ensure!(ids.len() <= 64);
-                let mut session = model.network.allocate(64, 64)?;
-                session.inspect_blocks();
-                let (x, t) = session.step(Input::Ids(&ids), 0, true)?;
-                let mut layers = session.checkpoint(ids.len());
+                let (x, t, mut layers) =
+                    model.scratch.with(&model.network, ids.len(), |session| {
+                        if reuse {
+                            session.assert_clean();
+                        }
+                        session.inspect_blocks();
+                        let (x, t) = session.step(Input::Ids(&ids), 0, true)?;
+                        Ok((x, t, session.checkpoint(ids.len())))
+                    })?;
                 layers.insert("output".into(), x);
                 assert_eq!(t.tensor_dispatches, if d == "tensor" { 210 } else { 0 });
                 assert_eq!(layers.len(), 430);
@@ -322,6 +341,14 @@ mod tests {
                         "sha256":activated_digest(&x),"changed":activated_digest(&y),"prefix":activated_digest(&x[..split])})
                     )?;
                 }
+            }
+            if reuse {
+                let rows = model.scratch.finish(true);
+                assert_eq!(rows.len(), 44);
+                eprintln!(
+                    "{d}: 8 x 430 layer hashes, 18 changed endings and prefixes, {} steps",
+                    rows.len()
+                );
             }
         }
         Ok(())

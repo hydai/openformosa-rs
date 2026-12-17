@@ -3,6 +3,8 @@ use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap},
+    ops::Deref,
+    rc::Rc,
     time::Instant,
 };
 
@@ -69,8 +71,10 @@ enum Cache<B> {
     Mamba { conv: B, ssm: B },
 }
 
-struct Work<'a, E: Engine> {
-    model: &'a Graph<E>,
+// Ordinary sessions borrow their graph. A single-owner V2 workspace can
+// outlive allocate() by retaining the graph, without a self-reference.
+struct Work<E: Engine, M: Deref<Target = Graph<E>>> {
+    model: M,
     layers: Vec<Cache<E::Buffer>>,
     capacity: usize,
     chunk: usize,
@@ -113,11 +117,23 @@ pub(crate) trait Forward {
     fn checkpoint(&self, seen: usize) -> Checkpoint;
     #[cfg(test)]
     fn inspect_blocks(&mut self);
-    fn reset(&mut self);
+    fn reset(&mut self) {
+        self.reset_counted();
+    }
+    fn reset_counted(&mut self) -> usize;
+    #[cfg(test)]
+    fn assert_clean(&self);
 }
 
 pub(crate) trait Network {
     fn allocate(&self, capacity: usize, chunk: usize) -> Result<Box<dyn Forward + '_>>;
+    fn allocate_text(
+        self: Rc<Self>,
+        size: usize,
+        counts: Option<&mut [usize; 2]>,
+    ) -> Result<Box<dyn Forward>>
+    where
+        Self: 'static;
 }
 
 impl<E: Engine> Graph<E> {
@@ -207,48 +223,77 @@ impl<E: Engine> Graph<E> {
 
 impl<E: Engine> Network for Graph<E> {
     fn allocate(&self, capacity: usize, chunk: usize) -> Result<Box<dyn Forward + '_>> {
-        let zeros = |n| self.engine.zeros(n);
-        let mut layers = Vec::new();
-        let depth = if self.mode == Mode::V1 { 28 } else { LAYERS };
-        for i in 0..depth {
-            layers.push(if i % 4 == 3 {
-                Cache::Mamba {
-                    conv: zeros(3328 * 4)?,
-                    ssm: zeros(3072 * 64)?,
-                }
-            } else {
-                Cache::Attention {
-                    key: zeros(capacity * 256)?,
-                    value: zeros(capacity * 256)?,
-                }
-            });
-        }
-        let mut watch = BTreeMap::new();
-        for i in [0, 3, 28] {
-            watch.insert(i, zeros(HIDDEN)?);
-        }
-        Ok(Box::new(Work {
-            model: self,
-            capacity,
-            chunk,
-            layers,
-            watch,
-            #[cfg(test)]
-            inspect: false,
-            snapshots: BTreeMap::new(),
-            ids: zeros(chunk)?,
-            angles: zeros(chunk * 128)?,
-            hidden: zeros(chunk * HIDDEN)?,
-            norm: zeros(chunk * 3072)?,
-            projected: zeros((chunk * 2048).max(attention_scratch(capacity)))?,
-            gate: zeros(chunk * 5120)?,
-            up: zeros(chunk * 5120)?,
-            b: zeros(chunk * 128)?,
-            c: zeros(chunk * 128)?,
-            dt: zeros(chunk * 24)?,
-            logits: zeros(VOCAB)?,
-        }))
+        Ok(make_work(self, capacity, chunk, None)?)
     }
+    fn allocate_text(
+        self: Rc<Self>,
+        size: usize,
+        counts: Option<&mut [usize; 2]>,
+    ) -> Result<Box<dyn Forward>>
+    where
+        Self: 'static,
+    {
+        anyhow::ensure!(
+            self.mode == Mode::V2Encoder && (64..=1024).contains(&size) && size.is_multiple_of(64),
+            "unexpected text workspace"
+        );
+        Ok(make_work(self, size, size, counts)?)
+    }
+}
+fn make_work<E: Engine, M: Deref<Target = Graph<E>>>(
+    model: M,
+    capacity: usize,
+    chunk: usize,
+    mut counts: Option<&mut [usize; 2]>,
+) -> Result<Box<Work<E, M>>> {
+    let mut zeros = |n| {
+        let buf = model.engine.zeros(n)?;
+        if let Some(c) = counts.as_deref_mut() {
+            c[0] += 1;
+            c[1] += n * std::mem::size_of::<f32>();
+        }
+        Ok::<_, anyhow::Error>(buf)
+    };
+    let mut layers = Vec::new();
+    let depth = if model.mode == Mode::V1 { 28 } else { LAYERS };
+    for i in 0..depth {
+        layers.push(if i % 4 == 3 {
+            Cache::Mamba {
+                conv: zeros(3328 * 4)?,
+                ssm: zeros(3072 * 64)?,
+            }
+        } else {
+            Cache::Attention {
+                key: zeros(capacity * 256)?,
+                value: zeros(capacity * 256)?,
+            }
+        });
+    }
+    let mut watch = BTreeMap::new();
+    for i in [0, 3, 28] {
+        watch.insert(i, zeros(HIDDEN)?);
+    }
+    Ok(Box::new(Work {
+        capacity,
+        chunk,
+        layers,
+        watch,
+        #[cfg(test)]
+        inspect: false,
+        snapshots: BTreeMap::new(),
+        ids: zeros(chunk)?,
+        angles: zeros(chunk * 128)?,
+        hidden: zeros(chunk * HIDDEN)?,
+        norm: zeros(chunk * 3072)?,
+        projected: zeros((chunk * 2048).max(attention_scratch(capacity)))?,
+        gate: zeros(chunk * 5120)?,
+        up: zeros(chunk * 5120)?,
+        b: zeros(chunk * 128)?,
+        c: zeros(chunk * 128)?,
+        dt: zeros(chunk * 24)?,
+        logits: zeros(VOCAB)?,
+        model,
+    }))
 }
 
 pub(crate) fn attention_scratch(capacity: usize) -> usize {
@@ -268,7 +313,7 @@ fn angles(past: usize, rows: usize) -> Vec<f32> {
     result
 }
 
-impl<E: Engine> Forward for Work<'_, E> {
+impl<E: Engine, M: Deref<Target = Graph<E>>> Forward for Work<E, M> {
     #[cfg(test)]
     fn inspect_blocks(&mut self) {
         self.inspect = true;
@@ -612,12 +657,31 @@ impl<E: Engine> Forward for Work<'_, E> {
         values
     }
 
-    fn reset(&mut self) {
+    fn reset_counted(&mut self) -> usize {
+        self.snapshots.clear();
+        #[cfg(test)]
+        {
+            self.inspect = false;
+        }
+        let mut cleared = 0;
         // Old KV is unreachable after position resets to zero. Each new row is overwritten.
         for cache in &mut self.layers {
             if let Cache::Mamba { conv, ssm } = cache {
                 conv.clear();
                 ssm.clear();
+                cleared += 2;
+            }
+        }
+        cleared
+    }
+
+    #[cfg(test)]
+    fn assert_clean(&self) {
+        assert!(self.snapshots.is_empty() && !self.inspect);
+        for cache in &self.layers {
+            if let Cache::Mamba { conv, ssm } = cache {
+                assert!(conv.read(0..3328 * 4).iter().all(|x| x.to_bits() == 0));
+                assert!(ssm.read(0..3072 * 64).iter().all(|x| x.to_bits() == 0));
             }
         }
     }
