@@ -9,6 +9,7 @@ pub mod sikadeer;
 pub use artifact::*;
 
 mod graph;
+pub mod matrix_probe;
 mod ops;
 use anyhow::{Result, ensure};
 pub use graph::Checkpoint;

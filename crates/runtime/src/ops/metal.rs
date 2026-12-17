@@ -21,9 +21,13 @@ pub(crate) struct Metal {
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
 }
 
-pub(crate) struct Buffer(Handle<dyn MTLBuffer>);
+#[path = "layer_views.rs"]
+mod layer_views;
+use crate::matrix_probe::{Command, Layout};
+pub(crate) struct Buffer(Handle<dyn MTLBuffer>, Option<layer_views::View>);
 pub(crate) struct Commands<'a> {
     backend: &'a Metal,
+    probe: Option<Command>,
     batch: Handle<dyn MTLCommandBuffer>,
     encoding: Encoding,
     start: Instant,
@@ -288,7 +292,7 @@ impl Engine for Metal {
             .device
             .newBufferWithLength_options(len, MTLResourceOptions::StorageModeShared)
             .with_context(|| format!("cannot allocate {len} shared bytes"))?;
-        Ok(Buffer(buf))
+        Ok(Buffer(buf, None))
     }
     fn upload(&self, data: Vec<f32>) -> Result<Buffer> {
         let mut buf = self.zeros(data.len())?;
@@ -332,7 +336,14 @@ impl Engine for Metal {
             )
         }
         .context("cannot allocate packed BF16 text matrix")?;
-        Ok(Buffer(buffer))
+        Ok(Buffer(buffer, None))
+    }
+    fn add_layer_views(
+        &self,
+        artifact: &crate::Artifact,
+        weights: &mut HashMap<String, Buffer>,
+    ) -> Result<()> {
+        layer_views::build(self, artifact, weights)
     }
     fn begin(&self) -> Result<Commands<'_>> {
         self.commands(false)
@@ -360,6 +371,11 @@ impl Metal {
         };
         Ok(Commands {
             backend: self,
+            probe: if self.packed.is_some() {
+                Command::begin()
+            } else {
+                None
+            },
             tensor_dispatches: Default::default(),
             flow_small_dispatches: Default::default(),
             flow_fused_dispatches: Default::default(),
@@ -585,11 +601,39 @@ impl Commands<'_> {
             encoder.setComputePipelineState(&self.backend.pipelines[name]);
             // SAFETY: fixed graph bindings 0..=8 have the layout in barbet.metal.
             // Slot 9 is an inline uint4 copied by Metal. The command buffer retains
-            // every MTLBuffer until completion. All offsets above count float elements.
-            unsafe {
-                for (i, buf) in b.iter().enumerate() {
-                    encoder.setBuffer_offset_atIndex(Some(&buf.0), 0, i);
+            // every MTLBuffer until completion. Layer views are validated
+            // byte ranges. Kernel parameters still use their original units.
+            let probe = self.probe.as_ref();
+            let layer = probe.is_some_and(|p| p.layout == Layout::Layer);
+            let mut audit = probe
+                .and_then(|p| p.counts.as_ref())
+                .map(|a| a.borrow_mut());
+            if let Some(a) = &mut audit {
+                a.dispatches += 1;
+            }
+            for (i, buf) in b.iter().enumerate() {
+                let (resource, offset) = match (&buf.1, layer) {
+                    (Some(view), true) => (&view.resource, view.offset),
+                    _ => (&buf.0, 0),
+                };
+                if let Some(a) = &mut audit {
+                    let id = Retained::as_ptr(resource) as usize;
+                    a.bindings += 1;
+                    a.resources.insert(id);
+                    if buf.1.is_some() {
+                        let key = Retained::as_ptr(&buf.0) as usize;
+                        a.matrices.insert(key);
+                        a.matrix_resources.insert(id);
+                        if offset != 0 {
+                            a.nonzero.insert(key);
+                        }
+                    }
                 }
+                unsafe {
+                    encoder.setBuffer_offset_atIndex(Some(resource), offset, i);
+                }
+            }
+            unsafe {
                 encoder.setBytes_length_atIndex(NonNull::from(&params).cast(), 16, 9);
             }
             encoder.dispatchThreadgroups_threadsPerThreadgroup(grid, group);
@@ -630,6 +674,9 @@ impl Commands<'_> {
             "Metal command failed: {:?}",
             self.batch.error()
         );
+        if let Some(probe) = self.probe {
+            probe.finish();
+        }
         let gpu_start = self.batch.GPUStartTime();
         let gpu_end = self.batch.GPUEndTime();
         let gpu_ms = (gpu_end - gpu_start) * 1000.;

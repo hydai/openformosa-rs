@@ -30,6 +30,13 @@ pub(crate) trait Engine {
     fn upload_bf16_matrix(&self, _bytes: &[u8]) -> Result<Self::Buffer> {
         anyhow::bail!("direct BF16 upload requires mixed Metal text")
     }
+    fn add_layer_views(
+        &self,
+        _artifact: &crate::Artifact,
+        _weights: &mut std::collections::HashMap<String, Self::Buffer>,
+    ) -> Result<()> {
+        anyhow::bail!("layer views require mixed Metal text")
+    }
     fn begin(&self) -> Result<Self::Commands<'_>>;
     /// Counter attachments change the encoder boundaries. Never turn them on
     /// implicitly or substitute a regular batch when the counters are missing.

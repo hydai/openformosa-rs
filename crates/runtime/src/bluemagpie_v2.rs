@@ -227,6 +227,18 @@ mod tests {
         compare_layers(true)
     }
 
+    #[test]
+    #[ignore = "requires pinned V2 SFT and Metal 4"]
+    fn grouped_layers() -> Result<()> {
+        let (_, n, audit) =
+            crate::matrix_probe::run(crate::matrix_probe::Layout::Layer, true, || {
+                compare_layers(true)
+            })?;
+        assert_eq!(n, 2 * (8 + 2 * 18));
+        assert_eq!(audit.unwrap().len(), n);
+        Ok(())
+    }
+
     fn compare_layers(direct: bool) -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let input = std::env::var_os("MAGPIE_PARITY_DIR").map_or_else(

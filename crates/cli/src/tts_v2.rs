@@ -10,6 +10,7 @@ use openformosa_runtime::bluemagpie_v2::{
         SealThreads, Synthesizer, VoiceDevice,
     },
 };
+use openformosa_runtime::matrix_probe::{self, Layout};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -133,6 +134,10 @@ fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    matrix_layout: Layout,
+    #[serde(default)]
+    audit_bindings: bool,
     #[serde(default, deserialize_with = "read_seal_threads")]
     seal_threads: Option<SealThreads>,
     #[serde(default)]
@@ -244,6 +249,8 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None
     } else {
         let req = Request {
+            matrix_layout: Layout::Individual,
+            audit_bindings: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: args.text.context("missing text")?,
@@ -322,7 +329,24 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let effective = req.flow_out_tile.resolve(output)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
-        let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
+        let layout = req.matrix_layout;
+        let audit = req.audit_bindings;
+        ensure!(
+            device != Device::Cpu || (!audit && layout == Layout::Individual),
+            "Metal text required"
+        );
+        let write = || req.write(&mut model, effective, seal, clock.as_ref());
+        let mut row = if device == Device::Cpu {
+            write()?
+        } else {
+            let (mut r, count, trace) = matrix_probe::run(layout, audit, write)?;
+            r["matrix_layout"] = json!(layout);
+            r["text_commands"] = json!(count);
+            if let Some(trace) = trace {
+                r["bindings"] = json!(trace);
+            }
+            r
+        };
         if choice.is_some() || args.profile_seal {
             row["seal_threads"] = json!(seal as u8);
         }
@@ -461,6 +485,8 @@ mod tests {
     fn refuse_existing_and_racing_destinations() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Request {
+            matrix_layout: Layout::Individual,
+            audit_bindings: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: "測試".into(),

@@ -184,6 +184,9 @@ impl<E: Engine> Graph<E> {
             };
             weights.insert(name.to_string(), buffer);
         }
+        if direct {
+            engine.add_layer_views(artifact, &mut weights)?;
+        }
         Ok((
             Self {
                 engine,
