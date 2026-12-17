@@ -66,6 +66,8 @@ target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --prin
 
 只安裝 Barbet 就能用 `generate_text`。語音與圖片工具會依本機模型和輸入目錄啟用。OCR 另需 `--features ocr`。[工具參數與範例](docs/mcp.md)
 
+**多個 Agent 共用一份模型**時，請在同一個 macOS 帳號下啟動[共用服務](docs/mcp.md#多個-agent-共用模型)，讓各 Agent 透過 `connect` 連線。Barbet 可開啟連續批次解碼。[四個 Agent 的實測](docs/records/2026-12-18-shared-inference.md)
+
 ## 效能
 
 **倍率 = 原版 PyTorch 耗時 ÷ Rust 耗時**。在 Apple M5 Max 上跑下方短範例，各暖機 2 次，再交替測 8 輪。取單次請求的中位數，排除模型載入時間。

@@ -182,3 +182,9 @@
 本專案的 [Metal 後端](../crates/runtime/Cargo.toml)僅在 macOS 編譯。一般 Linux 容器無法直接載入它。[Docker Desktop 的 GPU 直通說明](https://docs.docker.com/desktop/features/gpu/)與 [Model Runner 的宿主執行方式](https://docs.docker.com/ai/model-runner/)也區分了這兩種能力。依本階段的選擇，移除容器映像與容器發行規劃。由 Agent 直接啟動[原生 MCP](mcp.md)，保留現有硬體路徑，不需要管理網路埠或另一個常駐服務。
 
 每個程序先限制為一個常駐模型，避免六組權重同時占用統一記憶體。代價是交替呼叫要重新載入，多個 Agent 也會各自占用資源。先量測真實負載，再決定是否值得擴充快取或共用程序。[實測](records/2026-12-18-native-mcp.md)保留了重複呼叫和切換的差異。
+
+## D112　2026-12-18，同一帳號的 Agent 可共用本機模型
+
+[D111](records/2026-12-18-native-mcp.md) 驗證了獨立程序會重複載入。這次以 `--listen` 與 `connect` 保留 Agent 的 stdio 設定方式，讓每款模型由一個執行緒持有。選擇同帳號的 Unix socket，避免開放網路與新增遠端登入。所有連線共用讀檔範圍，不能用於彼此不信任的租戶。
+
+[實驗](records/2026-12-18-shared-inference.md)以單款程序 RSS 校正預留量，啟動時估算預算並允許覆寫。工作中的模型不能卸載，等待依序安排，代價是前面的請求可能拖慢後面已有常駐模型的工作。Barbet 的連續批次改善這組短提示詞的吞吐量，尚未驗證長文和小記憶體機型。保留單筆預設，批次合併解碼投影，避免在請求之間共用可變狀態。

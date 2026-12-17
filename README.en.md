@@ -66,6 +66,8 @@ target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --prin
 
 Barbet alone enables `generate_text`. Speech and image tools depend on local models and the input directory. OCR also requires `--features ocr`. [Tool parameters and examples in Chinese](docs/mcp.md)
 
+**To share one model across agents**, start a [local daemon](docs/mcp.md#多個-agent-共用模型) under the same macOS account and use `connect` in each agent. Barbet supports optional continuous batching. [Four-agent measurements](docs/records/2026-12-18-shared-inference.md)
+
 ## Performance
 
 **Speedup = upstream PyTorch time ÷ Rust time.** We ran the short demos on an Apple M5 Max with two warmups and eight timed rounds in alternating order. The table uses median request times and excludes model loading.

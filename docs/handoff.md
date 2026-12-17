@@ -4,9 +4,11 @@
 
 ## 目前重點
 
-Phase 7 專注 macOS [原生 MCP](mcp.md)。I15 以獨立執行檔提供 stdio 工具，已驗證六款模型。兩個用戶端各自啟動時會各自載入模型，同程序內可重用，推論逐筆執行。[D111 與實測](records/2026-12-18-native-mcp.md)記錄架構取捨、重跑方式與仍待驗證的情境。容器映像已移出規劃。
+Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 
 先建置 `cargo build --release --locked -p openformosa-mcp`，從根目錄執行 `target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --print-config`。測 OCR 時建置加上 `--features ocr`。輸出包含本機絕對路徑，請勿提交。修改模型 ID 或目錄布局時一併檢查 [catalog](../crates/mcp/src/catalog.rs) 和[整合測試](../crates/mcp/tests/stdio.rs)。
+
+共用模式從 [daemon](../crates/mcp/src/daemon.rs) 進入，每條連線共用同一個[模型管理器](../crates/mcp/src/manager.rs)。修改 Barbet 時核對[排程](../crates/mcp/src/batching.rs)和[逐步解碼](../crates/runtime/src/graph/batch.rs)。備妥六款資產與 OCR 建置後，從根目錄執行 `python3 -B tools/bench_shared.py`。只測 Barbet 時可加 `--case sharing` 或 `--case text`。實驗必須能使用 Metal。原始逐筆時間留在忽略目錄。
 
 ## 查找開發與實驗歷史
 
@@ -65,7 +67,7 @@ python3 -B tools/check_release.py
 
 ## 後續工作
 
-I15 下一步在小記憶體 Mac 上輪替 Flash、Barbet 和 V2，分開記錄首次載入、重複呼叫、切換、取消和閒置釋放後的占用與延遲。另測不同用戶端處理音訊區塊和長時間連線的行為。保留單模型常駐預設，等有跨裝置數據再調整。
+I15、I16 下一步在小記憶體 Mac 上輪替 Flash、Barbet 和 V2，分開記錄首次載入、重複呼叫、切換、取消和閒置釋放後的占用與延遲。對照實際記憶體壓力、峰值與長時間連線，另測長短提示詞混合時的首 token 等待。保留獨立 stdio 的單模型預設，等有跨裝置數據再調整。
 
 Flash 下次先在沒有 Metal 4 的 Mac 上用 [D103](records/2026-12-17-flash-optimizations.md) 的 `flash_profile.py --ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 

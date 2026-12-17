@@ -210,6 +210,7 @@ docs/records/2026-12-17-resident-optimizations.md
 docs/records/2026-12-17-speech-lengths.md
 docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
+docs/records/2026-12-18-shared-inference.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -304,6 +305,7 @@ tests/fixtures/bluemagpie/v2/encoder.json
 tests/fixtures/bluemagpie/voice/reference.json
 tests/fixtures/flash-synthetic.json
 tests/fixtures/sikadeer-print.txt
+tools/bench_shared.py
 tools/cargo_notices.py
 tools/check_plan.py
 tools/check_release.py
