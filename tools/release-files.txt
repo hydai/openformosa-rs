@@ -43,9 +43,12 @@ crates/g2p/src/reader.rs
 crates/g2p/src/rule.rs
 crates/g2p/src/syllable.rs
 crates/mcp/Cargo.toml
+crates/mcp/src/batching.rs
 crates/mcp/src/catalog.rs
+crates/mcp/src/daemon.rs
 crates/mcp/src/engine.rs
 crates/mcp/src/main.rs
+crates/mcp/src/manager.rs
 crates/mcp/tests/stdio.rs
 crates/pku/Cargo.toml
 crates/pku/examples/bluemagpie_v2_viterbi.rs

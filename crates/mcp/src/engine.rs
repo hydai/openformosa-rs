@@ -34,7 +34,7 @@ impl fmt::Display for PublicError {
     }
 }
 
-enum Model {
+pub enum Model {
     Flash(Box<flash::Model>),
     Blackbear(Box<blackbear::Model>),
     V1(Box<bluemagpie::Model>),
@@ -45,8 +45,8 @@ enum Model {
 }
 
 impl Model {
-    fn load(id: Id, opts: &Options) -> Result<Self> {
-        let path = id.path(&opts.models_dir);
+    pub fn load(id: Id, opts: &Options) -> Result<Self> {
+        let path = id.path(opts.root());
         let auto = opts.device == Device::Auto;
         let cpu = opts.device == Device::Cpu;
         Ok(match id {
@@ -109,7 +109,7 @@ impl Model {
         })
     }
 
-    fn backend(&self) -> (&str, Option<&str>) {
+    pub fn backend(&self) -> (&str, Option<&str>) {
         match self {
             Self::Flash(m) => (&m.backend, m.fallback.as_deref()),
             Self::Blackbear(m) => (m.backend(), m.fallback.as_deref()),
@@ -154,81 +154,80 @@ fn audio(file: File) -> Result<Vec<i16>> {
     Ok(samples)
 }
 
-pub struct Engine {
-    opts: Options,
-    directory: Option<File>,
-    current: Option<(Id, Model)>,
+pub fn open_directory(opts: &Options) -> Result<Option<File>> {
+    let directory = opts
+        .input_dir
+        .as_ref()
+        .map(|path| {
+            rustix::fs::open(
+                path,
+                OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map(File::from)
+        })
+        .transpose()
+        .context("Cannot open --input-dir")?;
+    Ok(directory)
 }
 
-impl Engine {
-    pub fn open_directory(opts: &Options) -> Result<Option<File>> {
-        let directory = opts
-            .input_dir
-            .as_ref()
-            .map(|path| {
-                rustix::fs::open(
-                    path,
-                    OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC,
-                    Mode::empty(),
-                )
-                .map(File::from)
-            })
-            .transpose()
-            .context("Cannot open --input-dir")?;
-        Ok(directory)
-    }
+pub enum Payload {
+    Audio(Vec<i16>, String),
+    Speech(String),
+    Prompt(String, usize),
+    #[cfg(feature = "ocr")]
+    Image(sikadeer::Image),
+}
 
-    pub fn new(opts: Options, directory: Option<File>) -> Self {
-        Self {
-            opts,
-            directory,
-            current: None,
-        }
-    }
-
-    pub fn unload(&mut self) {
-        self.current = None;
-    }
-
-    fn model(&mut self, id: Id, cancelled: &impl Fn() -> bool) -> Result<&mut Model> {
-        ensure!(!cancelled(), "Cancelled");
-        if self
-            .current
-            .as_ref()
-            .is_none_or(|(loaded, _)| *loaded != id)
-        {
-            self.unload();
-            let model = Model::load(id, &self.opts).context(PublicError(
-                "Model verification or initialization failed. Check local assets and device.",
+pub fn prepare(request: Request, directory: Option<&File>) -> Result<Payload> {
+    Ok(match request.input {
+        Input::Audio { filename, language } => {
+            let pcm = input(directory, &filename).and_then(audio).context(PublicError(
+                "Cannot read audio. Use a regular 16 kHz mono PCM16 WAV in the input directory, up to 300 seconds.",
             ))?;
-            let (backend, fallback) = model.backend();
-            if let Some(reason) = fallback {
-                eprintln!("{id:?} fallback: {reason}");
-            }
-            eprintln!("Loaded {id:?} on {backend}");
-            self.current = Some((id, model));
+            Payload::Audio(pcm, language)
         }
-        ensure!(!cancelled(), "Cancelled");
-        Ok(&mut self.current.as_mut().unwrap().1)
-    }
+        Input::Speech(text) => Payload::Speech(text),
+        Input::Prompt {
+            prompt,
+            max_new_tokens,
+        } => Payload::Prompt(prompt, max_new_tokens),
+        #[cfg(feature = "ocr")]
+        Input::Image(filename) => {
+            let image = input(directory, &filename)
+                .and_then(sikadeer::Image::from_reader)
+                .context(PublicError(
+                    "Cannot read image. Use a regular JPEG or PNG in the input directory, up to 32 MiB and 24 MP.",
+                ))?;
+            Payload::Image(image)
+        }
+    })
+}
 
+pub fn response(
+    mut output: serde_json::Value,
+    id: Id,
+    backend: &str,
+    cached: bool,
+) -> CallToolResult {
+    output["model"] = json!(id);
+    output["backend"] = json!(backend);
+    output["cache_hit"] = json!(cached);
+    CallToolResult::structured(output)
+}
+
+impl Model {
     pub fn run(
         &mut self,
-        request: Request,
+        id: Id,
+        payload: Payload,
+        cached: bool,
         cancelled: impl Fn() -> bool,
     ) -> Result<CallToolResult> {
-        let id = request.model;
-        let cached = self
-            .current
-            .as_ref()
-            .is_some_and(|(loaded, _)| *loaded == id);
-        // Validate local input before evicting a working model or loading weights.
         let mut sound = None;
-        let mut output = match request.input {
-            Input::Audio { filename, language } => {
-                let pcm = input(self.directory.as_ref(), &filename).and_then(audio)
-                    .context(PublicError("Cannot read audio. Use a regular 16 kHz mono PCM16 WAV in the input directory, up to 300 seconds."))?;
-                let text = match self.model(id, &cancelled)? {
+        let output = match payload {
+            Payload::Audio(pcm, language) => {
+                let text = match self {
                     Model::Flash(model) => {
                         let mut session = model.session(&language)?;
                         if pcm.len() <= flash::CAPACITY {
@@ -252,8 +251,8 @@ impl Engine {
                 };
                 json!({"text":text})
             }
-            Input::Speech(text) => {
-                let (bytes, rate) = match self.model(id, &cancelled)? {
+            Payload::Speech(text) => {
+                let (bytes, rate) = match self {
                     Model::V1(model) => {
                         let speech = model.speak(&text, None, Default::default())?;
                         (wav::encode_v1(&speech.audio)?, bluemagpie::SAMPLE_RATE)
@@ -268,11 +267,8 @@ impl Engine {
                 sound = Some(ContentBlock::audio(STANDARD.encode(bytes), "audio/wav"));
                 json!({"sample_rate":rate,"watermark":if id == Id::V2 {Some("AudioSeal")} else {None}})
             }
-            Input::Prompt {
-                prompt,
-                max_new_tokens,
-            } => {
-                let Model::Barbet(model) = self.model(id, &cancelled)? else {
+            Payload::Prompt(prompt, max_new_tokens) => {
+                let Model::Barbet(model) = self else {
                     unreachable!()
                 };
                 let tokens = model.artifact.prompt(&prompt, false)?;
@@ -281,20 +277,15 @@ impl Engine {
                 json!({"text": model.artifact.decode(&generated, true)?})
             }
             #[cfg(feature = "ocr")]
-            Input::Image(filename) => {
-                let image = input(self.directory.as_ref(), &filename).and_then(sikadeer::Image::from_reader)
-                    .context(PublicError("Cannot read image. Use a regular JPEG or PNG in the input directory, up to 32 MiB and 24 MP."))?;
-                let Model::Sikadeer(model) = self.model(id, &cancelled)? else {
+            Payload::Image(image) => {
+                let Model::Sikadeer(model) = self else {
                     unreachable!()
                 };
                 let result = model.read(&image, sikadeer::Task::Text, 96)?;
                 json!({"text":result.text,"stop":result.stop})
             }
         };
-        output["model"] = json!(id);
-        output["backend"] = json!(self.current.as_ref().unwrap().1.backend().0);
-        output["cache_hit"] = json!(cached);
-        let mut result = CallToolResult::structured(output);
+        let mut result = response(output, id, self.backend().0, cached);
         result.content.extend(sound);
         Ok(result)
     }

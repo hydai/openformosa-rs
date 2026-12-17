@@ -1,11 +1,14 @@
 //! Native OpenFormosa tools. Only rmcp writes to stdout.
+mod batching;
 mod catalog;
+mod daemon;
 mod engine;
+mod manager;
 
 use anyhow::{Context, Result};
-use catalog::{Catalog, Request};
+use catalog::{Catalog, Id};
 use clap::{Parser, ValueEnum};
-use engine::Engine;
+use manager::Dispatcher;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -15,12 +18,7 @@ use rmcp::{
     service::RequestContext,
 };
 use serde_json::json;
-use std::{
-    path::{Path, PathBuf},
-    sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError},
-    time::Duration,
-};
-use tokio::sync::oneshot;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Device {
@@ -29,12 +27,58 @@ enum Device {
     Metal,
 }
 
-#[derive(Parser)]
-#[command(version, about = "Serve local OpenFormosa models over MCP stdio")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum BatchMode {
+    #[default]
+    Serial,
+    Dynamic,
+    Continuous,
+}
+
+#[derive(clap::Subcommand, Clone)]
+enum Command {
+    /// Bridge stdio to a running server owned by the same user.
+    Connect { socket: PathBuf },
+}
+
+#[derive(Parser, Clone)]
+#[command(
+    subcommand_negates_reqs = true,
+    args_conflicts_with_subcommands = true,
+    version,
+    about = "Serve local OpenFormosa models over MCP stdio"
+)]
 struct Options {
-    /// Root containing the pinned model folders from the model guides.
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Listen for local clients on a Unix socket in a private directory.
     #[arg(long)]
-    models_dir: PathBuf,
+    listen: Option<PathBuf>,
+    /// Model IDs to verify and load before accepting clients (comma separated).
+    #[arg(long, value_enum, value_delimiter = ',')]
+    preload: Vec<Id>,
+    /// Reservation budget in MiB. Shared mode estimates a budget from host memory by default.
+    #[arg(long, value_parser=clap::value_parser!(u64).range(1..))]
+    budget_mib: Option<u64>,
+    /// Model cache entries (default 1 for stdio, 6 with --listen).
+    #[arg(long, value_parser=clap::value_parser!(u8).range(1..=6))]
+    max_resident: Option<u8>,
+    /// Maximum number of distinct models serving requests concurrently.
+    #[arg(long, default_value_t=2, value_parser=clap::value_parser!(u8).range(1..=6))]
+    parallelism: u8,
+    /// Barbet decode scheduling. Serial keeps the original single-session path.
+    #[arg(long, value_enum, default_value = "serial")]
+    batch_mode: BatchMode,
+    /// Maximum active Barbet decode slots when batching is enabled.
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u8).range(2..=4))]
+    batch_size: u8,
+    /// Maximum time to gather the first cohort, in milliseconds.
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(0..=50))]
+    batch_wait_ms: u64,
+
+    /// Root containing the pinned model folders from the model guides.
+    #[arg(long, required = true)]
+    models_dir: Option<PathBuf>,
     /// Enable audio and image input. Only regular files directly inside this directory are readable.
     #[arg(long)]
     input_dir: Option<PathBuf>,
@@ -53,6 +97,10 @@ struct Options {
 }
 
 impl Options {
+    fn root(&self) -> &Path {
+        self.models_dir.as_deref().expect("required in server mode")
+    }
+
     fn print_config(&self, catalog: &Catalog) -> Result<()> {
         fn absolute(path: &Path) -> Result<String> {
             path.canonicalize()?
@@ -70,7 +118,7 @@ impl Options {
             .join(",");
         let mut args = vec![
             "--models-dir".to_owned(),
-            absolute(&self.models_dir)?,
+            absolute(self.root())?,
             "--models".to_owned(),
             names,
             "--device".to_owned(),
@@ -85,6 +133,42 @@ impl Options {
         if let Some(dir) = &self.input_dir {
             args.extend(["--input-dir".to_owned(), absolute(dir)?]);
         }
+        if let Some(socket) = &self.listen {
+            args = vec![
+                "connect".into(),
+                daemon::address(socket)?
+                    .to_str()
+                    .context("non-UTF8 socket")?
+                    .to_string(),
+            ];
+        } else {
+            if let Some(n) = self.budget_mib {
+                args.extend(["--budget-mib".into(), n.to_string()]);
+            }
+            if let Some(n) = self.max_resident {
+                args.extend(["--max-resident".into(), n.to_string()]);
+            }
+            for id in &self.preload {
+                args.extend([
+                    "--preload".into(),
+                    id.to_possible_value().unwrap().get_name().into(),
+                ]);
+            }
+            args.extend([
+                "--parallelism".into(),
+                self.parallelism.to_string(),
+                "--batch-mode".into(),
+                self.batch_mode
+                    .to_possible_value()
+                    .unwrap()
+                    .get_name()
+                    .into(),
+                "--batch-size".into(),
+                self.batch_size.to_string(),
+                "--batch-wait-ms".into(),
+                self.batch_wait_ms.to_string(),
+            ]);
+        }
         let command = absolute(&std::env::current_exe()?)?;
         let config = json!({"mcpServers":{"openformosa":{"command":command, "args":args}}});
         println!("{}", serde_json::to_string_pretty(&config)?);
@@ -92,14 +176,10 @@ impl Options {
     }
 }
 
-struct Job {
-    request: Request,
-    reply: oneshot::Sender<CallToolResult>,
-}
-
+#[derive(Clone)]
 struct Server {
     catalog: Catalog,
-    jobs: SyncSender<Job>,
+    jobs: Dispatcher,
 }
 
 fn failure(message: impl Into<String>) -> CallToolResult {
@@ -143,7 +223,10 @@ impl ServerHandler for Server {
             if !args.is_empty() {
                 return Ok(failure("list_models takes no arguments").into());
             }
-            return Ok(CallToolResult::structured(json!({"models":self.catalog.models})).into());
+            return Ok(CallToolResult::structured(
+                json!({"models":self.catalog.models, "cache":self.jobs.status()}),
+            )
+            .into());
         }
         let request = match self.catalog.parse(name, args) {
             Ok(request) => request,
@@ -153,13 +236,9 @@ impl ServerHandler for Server {
                 );
             }
         };
-        let (reply, result) = oneshot::channel();
-        let result = match self.jobs.try_send(Job { request, reply }) {
-            Err(TrySendError::Full(_)) => failure("Queue full. Retry later."),
-            Err(TrySendError::Disconnected(_)) => {
-                failure("Worker unavailable. Restart the server.")
-            }
-            Ok(()) => tokio::select! {
+        let result = match self.jobs.submit(request) {
+            Err(message) => failure(message),
+            Ok(result) => tokio::select! {
                 _ = context.ct.cancelled() => failure("Cancelled"),
                 output = result => output.unwrap_or_else(|_| failure("Worker stopped. Restart the server.")),
             },
@@ -171,48 +250,37 @@ impl ServerHandler for Server {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let opts = Options::parse();
+    if let Some(Command::Connect { socket }) = &opts.command {
+        return daemon::connect(socket).await;
+    }
     let catalog = Catalog::discover(&opts)?;
-    let directory = Engine::open_directory(&opts)?;
+    let directory = engine::open_directory(&opts)?;
+    let limits = manager::Limits::new(&opts, &catalog)?;
     if opts.print_config {
         return opts.print_config(&catalog);
     }
-    let idle = Duration::from_secs(opts.idle_seconds);
-    let (jobs, incoming) = mpsc::sync_channel::<Job>(4);
-    let worker = std::thread::Builder::new()
-        .name("inference".into())
-        .spawn(move || {
-            let mut engine = Engine::new(opts, directory);
-            loop {
-                match incoming.recv_timeout(idle) {
-                    Ok(job) if !job.reply.is_closed() => {
-                        let result = engine
-                            .run(job.request, || job.reply.is_closed())
-                            .unwrap_or_else(|error| {
-                                // Keep detailed local diagnostics out of protocol replies.
-                                eprintln!("OpenFormosa: {error:#}");
-                                failure(
-                                    error
-                                        .downcast_ref::<engine::PublicError>()
-                                        .map(ToString::to_string)
-                                        .unwrap_or_else(|| {
-                                            "Inference failed. Check the server diagnostics.".into()
-                                        }),
-                                )
-                            });
-                        let _ = job.reply.send(result);
-                    }
-                    Ok(_) => {}
-                    Err(RecvTimeoutError::Timeout) => engine.unload(),
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-        })?;
-    let service = Server { catalog, jobs }
-        .serve(rmcp::transport::stdio())
-        .await?;
-    service.waiting().await?;
+    let listener = opts.listen.as_deref().map(daemon::bind).transpose()?;
+    let (jobs, worker) = manager::start(opts, directory, limits)?;
+    let server = Server {
+        catalog,
+        jobs: jobs.clone(),
+    };
+    let result = if let Some(socket) = listener {
+        daemon::listen(socket, server).await
+    } else {
+        async {
+            server
+                .serve(rmcp::transport::stdio())
+                .await?
+                .waiting()
+                .await?;
+            Ok(())
+        }
+        .await
+    };
+    jobs.shutdown();
     worker
         .join()
-        .map_err(|_| anyhow::anyhow!("Inference thread panicked"))?;
-    Ok(())
+        .map_err(|_| anyhow::anyhow!("model manager panicked"))?;
+    result
 }

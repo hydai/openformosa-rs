@@ -21,11 +21,17 @@ struct Client {
 
 impl Client {
     fn new(root: &Path, flags: &[&str]) -> Self {
-        let mut server = Command::new(BIN)
-            .current_dir(ROOT)
-            .arg("--models-dir")
-            .arg(root)
-            .args(flags)
+        Self::spawn(
+            Command::new(BIN)
+                .current_dir(ROOT)
+                .arg("--models-dir")
+                .arg(root)
+                .args(flags),
+        )
+    }
+
+    fn spawn(command: &mut Command) -> Self {
+        let mut server = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -137,6 +143,14 @@ fn generated_config_relaunches_from_another_directory() {
             "cpu",
             "--idle-seconds",
             "5",
+            "--batch-mode",
+            "continuous",
+            "--max-resident",
+            "2",
+            "--budget-mib",
+            "8192",
+            "--preload",
+            "flash",
             "--print-config",
         ])
         .output()
@@ -156,6 +170,8 @@ fn generated_config_relaunches_from_another_directory() {
         .collect();
     assert!(args.windows(2).any(|w| w == ["--device", "cpu"]));
     assert!(args.windows(2).any(|w| w == ["--idle-seconds", "5"]));
+    assert!(args.windows(2).any(|w| w == ["--batch-mode", "continuous"]));
+    assert!(args.windows(2).any(|w| w == ["--preload", "flash"]));
     let status = Command::new(server["command"].as_str().unwrap())
         .current_dir(ROOT)
         .args(args)
@@ -164,6 +180,131 @@ fn generated_config_relaunches_from_another_directory() {
         .unwrap();
     assert!(status.status.success());
     assert_eq!(status.stdout, printed.stdout);
+}
+
+#[test]
+fn invalid_shared_configuration_fails_before_loading() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fixtures();
+    let socket = root.path().join("m.sock");
+    let check = |args: &[&str], reason: &str| {
+        let output = Command::new(BIN)
+            .arg("--models-dir")
+            .arg(root.path())
+            .args(["--models", "barbet,v1", "--listen"])
+            .arg(&socket)
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains(reason),
+            "{stderr}"
+        );
+        assert!(output.stdout.is_empty());
+    };
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    check(&["--print-config"], "private socket directory");
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    check(
+        &["--preload", "barbet,v1", "--max-resident", "1"],
+        "max-resident",
+    );
+    check(&["--preload", "barbet,barbet"], "duplicate");
+    check(&["--preload", "flash"], "disabled");
+    check(
+        &["--preload", "barbet", "--budget-mib", "9215"],
+        "model budget",
+    );
+    check(&["--batch-size", "5"], "batch-size");
+    check(&["--batch-wait-ms", "51"], "batch-wait-ms");
+    check(&["--parallelism", "0"], "parallelism");
+    check(&["--preload", "barbet", "--budget-mib", "9216"], "Error:");
+    assert!(!socket.exists());
+    fs::write(&socket, b"keep").unwrap();
+    check(
+        &["--preload", "barbet", "--budget-mib", "9216"],
+        "Cannot bind socket",
+    );
+    assert_eq!(fs::read(&socket).unwrap(), b"keep");
+}
+
+#[test]
+fn bridges_share_a_daemon_and_disconnect_independently() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fixtures();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = root.path().canonicalize().unwrap().join("m.sock");
+    let mut serve = Command::new(BIN);
+    serve
+        .arg("--models-dir")
+        .arg(root.path())
+        .args(["--models", "barbet", "--budget-mib", "9215", "--listen"])
+        .arg(&socket);
+    let printed = Command::new(BIN)
+        .args(serve.get_args())
+        .arg("--print-config")
+        .output()
+        .unwrap();
+    assert!(printed.status.success());
+    let config: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    let entry = &config["mcpServers"]["openformosa"];
+    assert_eq!(entry["args"], json!(["connect", socket]));
+    let mut daemon = Client::spawn(&mut serve);
+    for _ in 0..250 {
+        if socket.exists() {
+            break;
+        }
+        assert!(daemon.server.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let bridge = || {
+        let mut c = Client::spawn(
+            Command::new(entry["command"].as_str().unwrap()).args(
+                entry["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap()),
+            ),
+        );
+        c.initialize();
+        c
+    };
+    let mut first = bridge();
+    let mut second = bridge();
+    assert_eq!(
+        fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let rejected = first.call("generate_text", json!({"prompt":"abc"}));
+    assert!(
+        rejected["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("budget")
+    );
+    first.finish();
+    let info = second.call("list_models", json!({}));
+    assert_eq!(info["structuredContent"]["models"], json!(["barbet"]));
+    assert_eq!(info["structuredContent"]["cache"]["loads"], 0);
+    assert_eq!(info["structuredContent"]["cache"]["budget_mib"], 9215);
+    // SAFETY: the child has not been reaped, so its PID cannot have been reused.
+    assert_eq!(
+        unsafe { libc::kill(daemon.server.id() as i32, libc::SIGTERM) },
+        0
+    );
+    daemon.finish();
+    assert!(!socket.exists());
+    // The bridge should exit even if its stdio peer hasn't closed stdin.
+    for _ in 0..100 {
+        if let Some(status) = second.server.try_wait().unwrap() {
+            assert!(status.success());
+            return;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    panic!("bridge did not exit on server disconnect");
 }
 
 #[test]

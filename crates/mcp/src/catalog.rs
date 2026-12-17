@@ -63,11 +63,11 @@ impl Id {
             Self::Sikadeer => "model.safetensors",
         };
         let needs_input = matches!(self.tool(), ASR | "ocr_image");
-        (!needs_input || opts.input_dir.is_some())
-            && self.path(&opts.models_dir).join(marker).is_file()
+        (!needs_input || opts.input_dir.is_some()) && self.path(opts.root()).join(marker).is_file()
     }
 }
 
+#[derive(Clone)]
 pub struct Catalog {
     pub models: Vec<Id>,
     pub tools: Vec<Tool>,
@@ -127,7 +127,7 @@ impl Catalog {
         );
         let mut tools = vec![tool(
             "list_models",
-            "List configured local models. Weights are verified on first use.",
+            "List configured local models, cache occupancy, memory budget and load count.",
             json!({}),
             &[],
         )];

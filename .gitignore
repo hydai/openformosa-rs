@@ -244,6 +244,7 @@ __pycache__/
 # Local MCP client settings may contain private paths or credentials.
 .mcp.json
 mcp.json
+*.sock
 .xcuserdata/
 xcuserdata/
 DerivedData/
