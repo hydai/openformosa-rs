@@ -4,7 +4,9 @@ mod sampling;
 pub use sampling::{Sampled, Sampling, SamplingTrace};
 
 use super::{
-    acoustic::{AudioSeal, Conditions, MAX_FRAMES, MAX_SEAL_SAMPLES, Renderer},
+    acoustic::{
+        AudioSeal, Conditions, MAX_FRAMES, MAX_SEAL_SAMPLES, Renderer, flow::FlowOutputTile,
+    },
     layout,
     plan::{self, Plan, Request},
 };
@@ -128,6 +130,7 @@ pub struct Assembly {
     index: usize,
     pending: Option<Span>,
     sampling: Option<Sampling>,
+    pub(super) flow_output: Option<FlowOutputTile>,
     tail: Vec<f32>,
     wave: Vec<f32>,
 }
@@ -156,6 +159,7 @@ impl Assembly {
             index: 0,
             pending: None,
             sampling: None,
+            flow_output: None,
             tail: vec![],
             wave: vec![],
         })
@@ -294,7 +298,7 @@ impl Assembly {
                 && c.known[self.tail.len()..].iter().all(|&x| x == 0.),
             "V2 prefix or frame count mismatch"
         );
-        let flow = model.flow(c)?;
+        let flow = model.flow_for_request(c, self.flow_output.unwrap_or(model.flow_output))?;
         let start = Instant::now();
         let latent = self.decoder_input(&flow.values, span)?;
         let prep = start.elapsed();

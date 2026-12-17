@@ -23,7 +23,7 @@ use std::{
 
 #[path = "flow.rs"]
 pub mod flow;
-use flow::{FlowOptions, Profile};
+use flow::{FlowOptions, FlowOutputTile, Profile};
 
 #[path = "acoustic_weights.rs"]
 mod acoustic_weights;
@@ -112,17 +112,17 @@ pub struct Renderer {
     pub backend: String,
     pub load: RendererLoad,
     inner: Box<dyn Run>,
+    pub(super) flow_output: FlowOutputTile,
 }
 trait Run {
     fn load_timing(&mut self, dir: &Path) -> Result<()>;
     fn predict(&self, input: &TimingInput, trace: bool) -> Result<TimingOutput>;
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput>;
-    fn flow(&self, c: &Conditions<'_>, n: usize) -> Result<Output>;
+    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output>;
     fn decode(&self, z: &[f32]) -> Result<Output>;
 }
 struct Network<E: Engine> {
     flow_options: FlowOptions,
-    flow_output: flow::FlowOutputTile,
     engine: E,
     host: Table<Vec<f32>>,
     weights: Table<E::Buffer>,
@@ -138,6 +138,7 @@ impl Renderer {
         let inner = Box::new(Network::load(Cpu, bundle, codec, mode, &mut load)?);
         Ok(Self {
             backend: "cpu".to_owned(),
+            flow_output: FlowOutputTile::Inherit,
             inner,
             load,
         })
@@ -180,9 +181,9 @@ impl Renderer {
         let backend = format!("metal:{}", e.name());
         let mut inner = Box::new(Network::load(e, bundle, codec, mode, &mut load)?);
         inner.flow_options = flow_options;
-        inner.flow_output = output;
         Ok(Self {
             backend,
+            flow_output: output,
             inner,
             load,
         })
@@ -197,11 +198,19 @@ impl Renderer {
         self.inner.score(input, trace)
     }
     pub fn flow(&self, c: &Conditions<'_>) -> Result<Output> {
+        self.flow_for_request(c, self.flow_output)
+    }
+
+    pub(super) fn flow_for_request(
+        &self,
+        c: &Conditions<'_>,
+        output: FlowOutputTile,
+    ) -> Result<Output> {
         let n = c.validate()?;
         #[cfg(target_os = "macos")]
-        return objc2::rc::autoreleasepool(|_| self.inner.flow(c, n));
+        return objc2::rc::autoreleasepool(|_| self.inner.flow(c, n, output));
         #[cfg(not(target_os = "macos"))]
-        self.inner.flow(c, n)
+        self.inner.flow(c, n, output)
     }
     /// Decoder stage only. Return rows for the upstream join and watermark stages.
     pub fn decode(&self, z: &[f32]) -> Result<Output> {
@@ -394,7 +403,6 @@ impl<E: Engine> Network<E> {
         load.speech.mask_ns = start.elapsed().as_nanos();
         Ok(Self {
             flow_options: FlowOptions::default(),
-            flow_output: flow::FlowOutputTile::Inherit,
             engine,
             host,
             weights,
@@ -468,6 +476,7 @@ impl<E: Engine> Network<E> {
         group: &str,
         n: usize,
         inject: Option<(&E::Buffer, usize)>,
+        output: FlowOutputTile,
     ) {
         let codec = inject.is_none();
         let count = match group {
@@ -487,7 +496,7 @@ impl<E: Engine> Network<E> {
         };
         let small = self.flow_options.small(codec, rows);
         let project = |buffers: [&E::Buffer; 2], key: &str, inner: usize, cols: usize| {
-            if small || self.flow_output.extend_output(codec, rows, inner) {
+            if small || output.extend_output(codec, rows, inner) {
                 // Preserve active rows for tile selection. A long first
                 // projection already covers the entire 64-row extent.
                 cmd.op(
@@ -570,13 +579,14 @@ impl<E: Engine> Network<E> {
         s: &mut Scratch<E::Buffer>,
         n: usize,
         g: &E::Buffer,
+        output: FlowOutputTile,
     ) -> Result<crate::ops::CommandProfile> {
         let cmd = if self.flow_options.profile == Profile::Stages {
             self.engine.begin_sampled()?
         } else {
             self.engine.begin()?
         };
-        self.blocks(&cmd, s, "fine", n, Some((g, 0)));
+        self.blocks(&cmd, s, "fine", n, Some((g, 0)), output);
         let pairs = n.div_ceil(2);
         cmd.op(Op::Speech(SpeechOp::Pack(n)), &[&s.up, &s.hidden]);
         self.linear(&cmd, [&s.paired, &s.up], "down", [2 * pairs, 2 * D, D]);
@@ -588,13 +598,13 @@ impl<E: Engine> Network<E> {
             }),
             &[&s.paired, &self.weights["down.bias"]],
         );
-        self.blocks(&cmd, s, "coarse", pairs, Some((g, DEPTH)));
+        self.blocks(&cmd, s, "coarse", pairs, Some((g, DEPTH)), output);
         self.linear(&cmd, [&s.up, &s.paired], "up", [2 * pairs, D, D * 2]);
         cmd.op(
             Op::Speech(SpeechOp::Merge(n)),
             &[&s.hidden, &s.up, &self.weights["up.bias"]],
         );
-        self.blocks(&cmd, s, "refine", n, Some((g, 2 * DEPTH)));
+        self.blocks(&cmd, s, "refine", n, Some((g, 2 * DEPTH)), output);
         self.norm(&cmd, &s.norm, &s.hidden, "output.0", n * 2, false);
         self.linear(&cmd, [&s.tmp, &s.norm], "output.1", [n * 2, D, LATENT]);
         cmd.op(
@@ -626,7 +636,7 @@ impl<E: Engine> Run for Network<E> {
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput> {
         self.encode_score(input, trace)
     }
-    fn flow(&self, c: &Conditions<'_>, n: usize) -> Result<Output> {
+    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output> {
         let begin = Instant::now();
         let t = &self.host;
         let mut base = project(t, "hard", c.hard, 768);
@@ -677,7 +687,7 @@ impl<E: Engine> Run for Network<E> {
             }
             s.hidden.write(&x);
             let input_ms = elapsed(start);
-            let batch = self.velocity(&mut s, n, &inject)?;
+            let batch = self.velocity(&mut s, n, &inject, output)?;
             add(&mut timing, batch.command);
             let read = Instant::now();
             let y = s.tmp.read(0..n * 2 * LATENT);
@@ -733,7 +743,7 @@ impl<E: Engine> Run for Network<E> {
         let mut s = self.scratch(2 * n.next_multiple_of(self.engine.prefill_tile()))?;
         s.hidden.write(&project(t, "stem", &input, 7 * LATENT));
         let cmd = self.engine.begin()?;
-        self.blocks(&cmd, &s, "blocks50", n, None);
+        self.blocks(&cmd, &s, "blocks50", n, None, FlowOutputTile::Inherit);
         self.linear(&cmd, [&s.tmp, &s.hidden], "upsample", [n, D, 2 * D]);
         std::mem::swap(&mut s.tmp, &mut s.hidden);
         cmd.op(
@@ -744,7 +754,7 @@ impl<E: Engine> Run for Network<E> {
             }),
             &[&s.hidden, &self.weights["upsample.bias"]],
         );
-        self.blocks(&cmd, &s, "blocks100", n * 2, None);
+        self.blocks(&cmd, &s, "blocks100", n * 2, None, FlowOutputTile::Inherit);
         self.norm(&cmd, &s.norm, &s.hidden, "norm", 2 * n, true);
         let timing = cmd.finish()?;
         let head = project(t, "head", &s.norm.read(0..2 * n * D), D);

@@ -68,6 +68,8 @@ pub(super) struct Options {
     #[arg(long, required_unless_present = "batch")]
     output: Option<PathBuf>,
     /// Read one {"text":...,"output":...,"options":{...}} request per stdin line.
+    /// With --flow-out-tile 16x32-long, a line can set "flow_out_tile":"inherit"
+    /// to use the original projection for that utterance only.
     #[arg(long,conflicts_with_all=["text","output","seed","steps","cfg","duration","max_chars","fit","continuity"])]
     batch: bool,
     #[arg(long, allow_negative_numbers = true, default_value_t = 17)]
@@ -87,9 +89,37 @@ pub(super) struct Options {
     fit: String,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(try_from = "String")]
+struct RequestTile(Option<FlowOutputTile>);
+
+impl TryFrom<String> for RequestTile {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
+        match value.as_str() {
+            "inherit" => Ok(Self(Some(FlowOutputTile::Inherit))),
+            "16x32-long" => Ok(Self(Some(FlowOutputTile::Long16x32))),
+            _ => Err("flow_out_tile must be inherit or 16x32-long"),
+        }
+    }
+}
+
+impl RequestTile {
+    fn resolve(&self, loaded: FlowOutputTile) -> Result<FlowOutputTile> {
+        ensure!(
+            self.0.is_none() || loaded == FlowOutputTile::Long16x32,
+            "per-request flow_out_tile requires --flow-out-tile 16x32-long"
+        );
+        Ok(self.0.unwrap_or(loaded))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    flow_out_tile: RequestTile,
     text: String,
     output: PathBuf,
     #[serde(default)]
@@ -117,9 +147,10 @@ impl Request {
         Ok(())
     }
 
-    fn write(self, model: &mut Synthesizer) -> Result<Value> {
+    fn write(self, model: &mut Synthesizer, output: FlowOutputTile) -> Result<Value> {
         let start = Instant::now();
-        let (audio, stats) = model.synthesize(&self.text, &self.options)?;
+        let (audio, stats) =
+            model.synthesize_with_flow_output(&self.text, &self.options, output)?;
         let receipt = wav::save(&self.output, &audio)?;
         Ok(json!({
             "ok":true,"backend":model.backend(),"voice_backend":model.voice_backend(),"seed":self.options.seed,"steps":self.options.steps,
@@ -177,6 +208,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None
     } else {
         let req = Request {
+            flow_out_tile: RequestTile::default(),
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
             options: Settings {
@@ -234,11 +266,14 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
     let mut render = |req: Request| {
-        let mut row = req.write(&mut model)?;
+        let effective = req.flow_out_tile.resolve(output)?;
+        let mut row = req.write(&mut model, effective)?;
         row["load_ms"] = json!(load);
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);
-            if let Some(tile) = &args.flow_out_tile {
+            if effective != FlowOutputTile::Inherit
+                && let Some(tile) = &args.flow_out_tile
+            {
                 row["flow_out_tile"] = json!(tile);
             }
             row["flow_fuse_silu"] = json!(args.flow_fuse_silu);
@@ -265,6 +300,39 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_tile_is_strict_and_requires_long_mode() {
+        use FlowOutputTile::*;
+        let default = json!({"text":"測試","output":"a.wav"});
+        let parsed = serde_json::from_value::<Request>(default.clone()).unwrap();
+        for loaded in [Inherit, Tile16x16, Tile16x64, Tile32x32, Long16x32] {
+            assert_eq!(parsed.flow_out_tile.resolve(loaded).unwrap(), loaded);
+            for (value, expected) in [("inherit", Inherit), ("16x32-long", Long16x32)] {
+                let mut row = default.clone();
+                row["flow_out_tile"] = json!(value);
+                let req = serde_json::from_value::<Request>(row).unwrap();
+                let result = req.flow_out_tile.resolve(loaded);
+                if loaded == Long16x32 {
+                    assert_eq!(result.unwrap(), expected);
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+        }
+        for bad in [
+            json!("16x32"),
+            json!("32x32"),
+            json!(null),
+            json!(false),
+            json!(1),
+            json!({"inherit":null}),
+        ] {
+            let mut row = default.clone();
+            row["flow_out_tile"] = bad;
+            assert!(serde_json::from_value::<Request>(row).is_err());
+        }
+    }
 
     #[test]
     fn batch_recovers_and_keeps_order() {
@@ -309,6 +377,7 @@ mod tests {
     fn refuse_existing_and_racing_destinations() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Request {
+            flow_out_tile: RequestTile::default(),
             text: "測試".into(),
             output: dir.path().join("bad.raw"),
             options: Settings::default(),

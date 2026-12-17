@@ -27,6 +27,16 @@ pub enum FlowOutputTile {
 }
 
 impl FlowOutputTile {
+    // The long kernel shares the 16x32 pipeline. Short overrides instead
+    // select a distinct pipeline when the Metal backend is constructed.
+    pub(crate) fn validate_request(self, requested: Self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self == requested || (self == Self::Long16x32 && requested == Self::Inherit),
+            "requested flow output tile incompatible with loaded model"
+        );
+        Ok(())
+    }
+
     pub(crate) fn validate(self, flow: FlowOptions, tensor: bool) -> anyhow::Result<()> {
         flow.validate_projection(tensor)?;
         anyhow::ensure!(
@@ -110,6 +120,20 @@ pub struct Step {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_long_output_can_fall_back_per_utterance() {
+        use FlowOutputTile::*;
+        let modes = [Inherit, Tile16x16, Tile16x64, Tile32x32, Long16x32];
+        for loaded in modes {
+            for request in modes {
+                assert_eq!(
+                    loaded.validate_request(request).is_ok(),
+                    loaded == request || (loaded == Long16x32 && request == Inherit)
+                );
+            }
+        }
+    }
+
     #[test]
     fn fusion_needs_explicit_small_tensor_path() {
         for small_tiles in [false, true] {

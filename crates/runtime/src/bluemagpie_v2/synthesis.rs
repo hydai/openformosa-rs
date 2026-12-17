@@ -258,7 +258,19 @@ impl Synthesizer {
     /// Drop every utterance's layout, voice and pending encoder rows on
     /// success or failure. Pronunciation and dictionary caches stay resident.
     pub fn synthesize(&mut self, text: &str, options: &Options) -> Result<(Marked, Measurements)> {
-        let result = self.render(text, options);
+        self.synthesize_with_flow_output(text, options, self.renderer.flow_output)
+    }
+
+    /// Use the loaded output tile, or bypass Long16x32 for this utterance only.
+    /// The selection belongs to the assembly, never to the resident Metal state.
+    pub fn synthesize_with_flow_output(
+        &mut self,
+        text: &str,
+        options: &Options,
+        output: FlowOutputTile,
+    ) -> Result<(Marked, Measurements)> {
+        self.renderer.flow_output.validate_request(output)?;
+        let result = self.render(text, options, output);
         self.bindings.clear();
         self.voice.clear();
         self.head.clear_states();
@@ -372,7 +384,12 @@ impl Synthesizer {
         })
     }
 
-    fn render(&mut self, text: &str, options: &Options) -> Result<(Marked, Measurements)> {
+    fn render(
+        &mut self,
+        text: &str,
+        options: &Options,
+        output: FlowOutputTile,
+    ) -> Result<(Marked, Measurements)> {
         let start = Instant::now();
         options.validate(text)?;
         let (body, tagged) = self.taiwanese.normalize(text);
@@ -381,6 +398,7 @@ impl Synthesizer {
         let layout_start = profile.as_ref().map(|_| Instant::now());
         let settings = Sampling::new(self.voice.seed()?, options.steps, options.cfg, !tagged)?;
         let (mut assembly, layout) = Assembly::scheduled(&req, options.continuity, settings)?;
+        assembly.flow_output = Some(output);
         self.bindings.schedule(&req, &layout)?;
         if let (Some(p), Some(time)) = (&mut profile, layout_start) {
             p.layout_ms = ms(time);
