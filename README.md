@@ -129,6 +129,7 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 - BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 在 CPU 上較慢（**0.54×**），切到 GPU 後 Rust 較快（**1.20×**）。
 - Flash 每句建立新 session，重用提示投影和聲學工作區，在 GPU 選字。這台 Mac 會自動啟用 TensorOps。另測 144 對，MPS 與 Rust 的中位數為 33.1 和 25.0 ms。[查看首段延遲、一般 Metal 與啟動時間](docs/records/2026-12-17-flash-optimizations.md)。
 - BlueMagpie 另測相同生成量的耗時。V1 上限 18 個區塊可能截短語音，V2 固定 2.68 秒。等長不代表音質相同。
+- [分段測試](docs/records/2026-12-17-resident-gaps.md)顯示，OCR 的 CPU 差距集中在視覺編碼，兩款語音合成的 GPU 差距集中在 Flow。V2 固定 2.68 秒另測 `--device tensor --flow-tile 16x32 --overlap-voice`，MPS 276.8 ms、Rust 183.6 ms（**1.51×**，24 對）。表格保留一般 Metal 的測值。
 
 GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。[查看各模型參數、耗時範圍與重跑命令](docs/records/2026-12-17-performance.md)。
 
