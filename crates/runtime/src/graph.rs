@@ -1,7 +1,9 @@
 // Adapts OpenFormosa Barbet to a shared Rust graph with CPU and Metal dispatch. See NOTICE.
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
+mod batch;
 use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;
+pub use batch::DecodeBatch;
 use std::{
     collections::{BTreeMap, HashMap},
     time::Instant,
@@ -118,6 +120,7 @@ pub(crate) trait Forward {
 }
 
 pub(crate) trait Network {
+    fn decode_batch(&self, width: usize) -> Result<Box<dyn DecodeBatch + '_>>;
     fn allocate(&self, capacity: usize, chunk: usize) -> Result<Box<dyn Forward + '_>>;
 }
 
@@ -208,6 +211,16 @@ impl<E: Engine> Graph<E> {
 
 impl<E: Engine> Network for Graph<E> {
     fn allocate(&self, capacity: usize, chunk: usize) -> Result<Box<dyn Forward + '_>> {
+        Ok(Box::new(self.workspace(capacity, chunk)?))
+    }
+
+    fn decode_batch(&self, width: usize) -> Result<Box<dyn DecodeBatch + '_>> {
+        batch::create(self, width)
+    }
+}
+
+impl<E: Engine> Graph<E> {
+    fn workspace(&self, capacity: usize, chunk: usize) -> Result<Work<'_, E>> {
         let zeros = |n| self.engine.zeros(n);
         let mut layers = Vec::new();
         let depth = if self.mode == Mode::V1 { 28 } else { LAYERS };
@@ -228,7 +241,7 @@ impl<E: Engine> Network for Graph<E> {
         for i in [0, 3, 28] {
             watch.insert(i, zeros(HIDDEN)?);
         }
-        Ok(Box::new(Work {
+        Ok(Work {
             model: self,
             capacity,
             chunk,
@@ -248,7 +261,7 @@ impl<E: Engine> Network for Graph<E> {
             c: zeros(chunk * 128)?,
             dt: zeros(chunk * 24)?,
             logits: zeros(VOCAB)?,
-        }))
+        })
     }
 }
 
@@ -281,6 +294,62 @@ impl<E: Engine> Forward for Work<'_, E> {
         output: bool,
         window: WindowSink<'_>,
     ) -> Result<(Vec<f32>, Timing)> {
+        self.run(input, past, output, window, &[])
+    }
+
+    fn checkpoint(&self, seen: usize) -> Checkpoint {
+        if self.model.mode == Mode::V2Encoder {
+            return self
+                .snapshots
+                .iter()
+                .map(|(k, (buf, size))| (k.clone(), buf.read(0..*size)))
+                .collect();
+        }
+        let mut values = Checkpoint::new();
+        for (i, block) in &self.watch {
+            values.insert(format!("block_last/{i}"), block.read(0..HIDDEN));
+        }
+        for (i, cache) in self.layers.iter().enumerate() {
+            match cache {
+                Cache::Attention { key, value } if i == 0 => {
+                    let range = (seen - 1) * 256..seen * 256;
+                    values.insert("key_0_last".into(), key.read(range.clone()));
+                    values.insert("value_0_last".into(), value.read(range));
+                }
+                Cache::Mamba { conv, ssm } => {
+                    if i == 3 {
+                        values.insert("conv_3".into(), conv.read(0..3328 * 4));
+                    }
+                    values.insert(format!("ssm/{i}"), ssm.read(0..3072 * 64));
+                }
+                _ => {}
+            }
+        }
+        values
+    }
+
+    fn reset(&mut self) {
+        // Old KV is unreachable after position resets to zero. Each new row is overwritten.
+        for cache in &mut self.layers {
+            if let Cache::Mamba { conv, ssm } = cache {
+                conv.clear();
+                ssm.clear();
+            }
+        }
+    }
+}
+
+impl<E: Engine> Work<'_, E> {
+    // Normal input rows are positions of one sequence. In decode mode each
+    // row is one token from a separate sequence with its own position/state.
+    fn run(
+        &mut self,
+        input: Input<'_>,
+        past: usize,
+        output: bool,
+        window: WindowSink<'_>,
+        lanes: &[&batch::Lane<'_, E>],
+    ) -> Result<(Vec<f32>, Timing)> {
         let rows = match input {
             Input::Ids(ids) => {
                 self.ids
@@ -292,7 +361,30 @@ impl<E: Engine> Forward for Work<'_, E> {
                 values.len() / HIDDEN
             }
         };
-        self.angles.write(&angles(past, rows));
+        let packed = !lanes.is_empty();
+        if packed {
+            self.angles.write(
+                &lanes
+                    .iter()
+                    .flat_map(|lane| angles(lane.position, 1))
+                    .collect::<Vec<_>>(),
+            );
+        } else {
+            self.angles.write(&angles(past, rows));
+        }
+        let dense = |rows, inner, cols, offset| {
+            if packed {
+                debug_assert_eq!(offset, 0);
+                Op::DecodeLinear { rows, inner, cols }
+            } else {
+                Op::Linear {
+                    rows,
+                    inner,
+                    cols,
+                    offset,
+                }
+            }
+        };
         let cmd = self.model.engine.begin()?;
         let weights = &self.model.weights;
         let (h, n, tmp, x, z) = (
@@ -345,25 +437,12 @@ impl<E: Engine> Forward for Work<'_, E> {
             let mix = |name: &str| w(&format!("mixer.{name}"));
             let project = |dest: &E::Buffer, name: &str, cols, offset| {
                 cmd.op(
-                    Op::Linear {
-                        rows: matrix_rows,
-                        inner: HIDDEN,
-                        cols,
-                        offset,
-                    },
+                    dense(matrix_rows, HIDDEN, cols, offset),
                     &[dest, n, w(name)],
                 );
             };
             let linear = |dest: &E::Buffer, src: &E::Buffer, weight: &E::Buffer, inner| {
-                cmd.op(
-                    Op::Linear {
-                        rows: matrix_rows,
-                        inner,
-                        cols: HIDDEN,
-                        offset: 0,
-                    },
-                    &[dest, src, weight],
-                );
+                cmd.op(dense(matrix_rows, inner, HIDDEN, 0), &[dest, src, weight]);
             };
             cmd.op(
                 Op::Norm {
@@ -411,7 +490,11 @@ impl<E: Engine> Forward for Work<'_, E> {
                         save(&format!("rotq{i}"), x, 2048)?;
                         save(&format!("rotk{i}"), key, 256)?;
                     }
-                    if self.model.mode == Mode::V1 && i % 4 != 0 {
+                    if packed {
+                        for (row, lane) in lanes.iter().enumerate() {
+                            lane.attend(&cmd, i, row, [x, key, value], z);
+                        }
+                    } else if self.model.mode == Mode::V1 && i % 4 != 0 {
                         cmd.op(
                             Op::Magpie(crate::bluemagpie::ops::Primitive::Window(rows, past, 8192)),
                             &[z, x, key, value],
@@ -432,43 +515,86 @@ impl<E: Engine> Forward for Work<'_, E> {
                     if inspect {
                         save(&format!("z{i}"), z, 3072)?;
                     }
-                    for (name, dest, width, channel) in [
-                        ("x", x, 3072, 0),
-                        ("b", &self.b, 128, 3072),
-                        ("c", &self.c, 128, 3200),
-                    ] {
+                    for (name, dest, width) in
+                        [("x", x, 3072), ("b", &self.b, 128), ("c", &self.c, 128)]
+                    {
                         project(dest, &format!("mixer.in_proj_{name}.weight"), width, 0);
                         if inspect {
                             save(&format!("{name}{i}"), dest, width)?;
                         }
+                    }
+                    let recurrent = |[gate, up, b, c, dt]: [&E::Buffer; 5],
+                                     conv: &E::Buffer,
+                                     ssm: &E::Buffer,
+                                     rows| {
+                        for (name, dest, width, channel) in [
+                            ("x", gate, 3072, 0),
+                            ("b", b, 128, 3072),
+                            ("c", c, 128, 3200),
+                        ] {
+                            cmd.op(
+                                Op::Conv {
+                                    rows,
+                                    width,
+                                    channel,
+                                },
+                                &[
+                                    dest,
+                                    conv,
+                                    mix(&format!("conv_{name}.weight")),
+                                    mix(&format!("conv_{name}.bias")),
+                                ],
+                            );
+                        }
                         cmd.op(
-                            Op::Conv {
-                                rows,
-                                width,
-                                channel,
-                            },
+                            Op::Scan { rows },
                             &[
-                                dest,
-                                conv,
-                                mix(&format!("conv_{name}.weight")),
-                                mix(&format!("conv_{name}.bias")),
+                                gate,
+                                ssm,
+                                b,
+                                c,
+                                dt,
+                                up,
+                                mix("A_log"),
+                                mix("D"),
+                                mix("dt_bias"),
                             ],
                         );
+                    };
+                    if packed {
+                        for (row, lane) in lanes.iter().enumerate() {
+                            let Cache::Mamba { conv, ssm } = &lane.work.layers[i] else {
+                                unreachable!()
+                            };
+                            let w = &lane.work;
+                            for (src, dst, count) in [
+                                (x, &w.gate, 3072),
+                                (z, &w.up, 3072),
+                                (&self.b, &w.b, 128),
+                                (&self.c, &w.c, 128),
+                                (&self.dt, &w.dt, 24),
+                            ] {
+                                cmd.op(
+                                    Op::Copy {
+                                        offset: row * count,
+                                        count,
+                                    },
+                                    &[dst, src],
+                                );
+                            }
+                            recurrent([&w.gate, &w.up, &w.b, &w.c, &w.dt], conv, ssm, 1);
+                            cmd.op(
+                                Op::CopyRange {
+                                    src: 0,
+                                    dst: row * 3072,
+                                    count: 3072,
+                                },
+                                &[x, &w.gate],
+                            );
+                        }
+                    } else {
+                        recurrent([x, z, &self.b, &self.c, &self.dt], conv, ssm, rows);
                     }
-                    cmd.op(
-                        Op::Scan { rows },
-                        &[
-                            x,
-                            ssm,
-                            &self.b,
-                            &self.c,
-                            &self.dt,
-                            z,
-                            mix("A_log"),
-                            mix("D"),
-                            mix("dt_bias"),
-                        ],
-                    );
                     cmd.op(
                         Op::Norm {
                             rows,
@@ -552,74 +678,29 @@ impl<E: Engine> Forward for Work<'_, E> {
             let timing = cmd.finish_with_window(window)?;
             return Ok((n.read(0..rows * HIDDEN), timing));
         }
+        let heads = if packed { rows } else { 1 };
         if output {
             cmd.op(
                 Op::Norm {
-                    rows: 1,
+                    rows: heads,
                     groups: 1,
-                    offset: last,
+                    offset: if packed { 0 } else { last },
                 },
                 &[n, h, &weights["model.norm.weight"]],
             );
             cmd.op(
-                Op::Linear {
-                    rows: 1,
-                    inner: HIDDEN,
-                    cols: VOCAB,
-                    offset: 0,
-                },
+                dense(heads, HIDDEN, VOCAB, 0),
                 &[&self.logits, n, &weights["model.embed_tokens.weight"]],
             );
         }
         let timing = cmd.finish()?;
         Ok((
             if output {
-                self.logits.read(0..VOCAB)
+                self.logits.read(0..heads * VOCAB)
             } else {
                 Vec::new()
             },
             timing,
         ))
-    }
-
-    fn checkpoint(&self, seen: usize) -> Checkpoint {
-        if self.model.mode == Mode::V2Encoder {
-            return self
-                .snapshots
-                .iter()
-                .map(|(k, (buf, size))| (k.clone(), buf.read(0..*size)))
-                .collect();
-        }
-        let mut values = Checkpoint::new();
-        for (i, block) in &self.watch {
-            values.insert(format!("block_last/{i}"), block.read(0..HIDDEN));
-        }
-        for (i, cache) in self.layers.iter().enumerate() {
-            match cache {
-                Cache::Attention { key, value } if i == 0 => {
-                    let range = (seen - 1) * 256..seen * 256;
-                    values.insert("key_0_last".into(), key.read(range.clone()));
-                    values.insert("value_0_last".into(), value.read(range));
-                }
-                Cache::Mamba { conv, ssm } => {
-                    if i == 3 {
-                        values.insert("conv_3".into(), conv.read(0..3328 * 4));
-                    }
-                    values.insert(format!("ssm/{i}"), ssm.read(0..3072 * 64));
-                }
-                _ => {}
-            }
-        }
-        values
-    }
-
-    fn reset(&mut self) {
-        // Old KV is unreachable after position resets to zero. Each new row is overwritten.
-        for cache in &mut self.layers {
-            if let Cache::Mamba { conv, ssm } = cache {
-                conv.clear();
-                ssm.clear();
-            }
-        }
     }
 }

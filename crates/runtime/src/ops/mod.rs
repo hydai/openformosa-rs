@@ -104,6 +104,17 @@ pub(crate) enum Op {
         cols: usize,
         offset: usize,
     },
+    /// Two to four independent Barbet decode rows sharing the same weight tile.
+    DecodeLinear {
+        rows: usize,
+        inner: usize,
+        cols: usize,
+    },
+    CopyRange {
+        src: usize,
+        dst: usize,
+        count: usize,
+    },
     Norm {
         rows: usize,
         groups: usize,

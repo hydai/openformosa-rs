@@ -137,6 +137,7 @@ crates/runtime/src/flash/tests.rs
 crates/runtime/src/flash/tests/release.rs
 crates/runtime/src/flash/weights.rs
 crates/runtime/src/graph.rs
+crates/runtime/src/graph/batch.rs
 crates/runtime/src/lib.rs
 crates/runtime/src/ops/barbet.metal
 crates/runtime/src/ops/counters.rs

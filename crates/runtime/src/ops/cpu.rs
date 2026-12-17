@@ -427,6 +427,20 @@ impl Encoder<Buffer> for Cpu {
 fn execute<const BF: bool>(op: Op, b: &[&Buffer]) {
     let out = &mut *b[0].borrow_mut();
     match op {
+        Op::DecodeLinear { rows, inner, cols } => {
+            gemm(
+                out,
+                &b[1].borrow(),
+                &b[2].borrow(),
+                [rows, cols, inner],
+                [inner, inner, cols],
+                true,
+                1.,
+            );
+        }
+        Op::CopyRange { src, dst, count } => {
+            out[dst..dst + count].copy_from_slice(&b[1].borrow()[src..src + count])
+        }
         Op::Flash(op) => op.cpu(out, b),
         Op::Magpie(op) => op.cpu(out, b),
         Op::Speech(op) => op.cpu(out, b),

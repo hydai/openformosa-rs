@@ -35,6 +35,23 @@ kernel void gemv(device float *out, device const PROJ4 *x, device const PROJ4 *w
     if (lane == 0) out[p.w + row*p.z + col] = sum;
 }
 
+// Each lane reads a weight once for all active sequences. Retain gemv's
+// reduction order within a sequence. This path only receives FP32 weights.
+kernel void decode_rows(device float *out, device const float4 *x, device const float4 *w,
+                        PARAMS, INDEX, LANE) {
+    uint col = i / 32, k4 = p.y / 4;
+    float sums[4] = {0, 0, 0, 0};
+    for (uint k = lane; k < k4; k += 32) {
+        float4 tile = w[col*k4 + k];
+        for (uint row = 0; row < p.x; ++row)
+            sums[row] += dot(x[row*k4 + k], tile);
+    }
+    for (uint row = 0; row < p.x; ++row) {
+        float value = simd_sum(sums[row]);
+        if (lane == 0) out[row*p.z + col] = value;
+    }
+}
+
 // One SIMD group accumulates a 16x32 tile. Non-divisible shapes use gemv.
 kernel void gemm(device float *out, device const PROJ *x, device const PROJ *w,
                  PARAMS, uint2 tile [[threadgroup_position_in_grid]]) {
@@ -147,7 +164,7 @@ kernel void residual(device float *x, device const float *y, INDEX) { x[i] += y[
 
 #endif
 kernel void last_row(device float *out, device const float *x, PARAMS, INDEX) {
-    out[i] = x[p.x+i];
+    out[p.y+i] = x[p.x+i];
 }
 
 // Decode only. Partition KV across SIMD groups before reducing the partial

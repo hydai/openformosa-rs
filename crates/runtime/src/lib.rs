@@ -13,7 +13,7 @@ pub use bluemagpie::noise::TtsRng;
 mod graph;
 mod ops;
 use anyhow::{Result, ensure};
-pub use graph::Checkpoint;
+pub use graph::{Checkpoint, DecodeBatch};
 use graph::{Forward, Graph, Input, Network};
 pub use ops::Timing;
 use std::path::Path;
@@ -77,6 +77,11 @@ impl Runtime {
     }
 }
 impl Model {
+    /// Independent prompts sharing Barbet's read-only projections at decode time.
+    pub fn decode_batch(&self, width: usize) -> Result<Box<dyn DecodeBatch + '_>> {
+        self.network.decode_batch(width)
+    }
+
     pub fn cpu(artifact: Artifact) -> Result<Self> {
         let network = Box::new(Graph::new(ops::cpu::Cpu, &artifact)?);
         Ok(Self {

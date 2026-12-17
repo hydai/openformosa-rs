@@ -104,6 +104,7 @@ impl Metal {
             "embed",
             "gemm",
             "gemv",
+            "decode_rows",
             "rms",
             "rotary",
             "attention",
@@ -410,6 +411,11 @@ impl Encoder<Buffer> for Commands<'_> {
             #[cfg(feature = "ocr")]
             Op::Vision(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
+            Op::DecodeLinear { rows, inner, cols } => {
+                assert!((2..=4).contains(&rows) && inner.is_multiple_of(4));
+                ("decode_rows", [rows, inner, cols, 0], cols * 32)
+            }
+            Op::CopyRange { src, dst, count } => ("last_row", [src, dst, 0, 0], count),
             // Only the V1 DiT pads to 32 on this engine. The shared kernel
             // has no output offset. In particular it cannot append KV rows.
             Op::Linear {
@@ -604,6 +610,10 @@ impl Commands<'_> {
             )
         } else if name == "gemm" {
             (size(params[2] / 32, params[0] / 16), size(32, 1))
+        } else if name == "last_row" && threads == 24 {
+            // Mamba dt has exactly 24 elements per lane. Copying a full SIMD
+            // group would overrun the final row. This kernel has no reductions.
+            (size(1, 1), size(24, 1))
         } else {
             let width = if threads.is_multiple_of(128) { 128 } else { 32 };
             assert!(threads.is_multiple_of(width));
