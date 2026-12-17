@@ -540,8 +540,8 @@ fn command_window(
 
 impl Commands<'_> {
     fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
-        // The long output override reuses v2_flow_gemm. It needs no
-        // extra pipeline. Count only the calls that switched from 64x64.
+        // Both long products reuse v2_flow_gemm. Count the output override
+        // separately, even when the preceding projection was compact as well.
         let (name, flow_rows, flow_cols) = if let ("v2_flow_gemm", [rows, 4096, 1024, _]) =
             (name, params)
             && let Some((height, width)) = self.backend.flow_output_tile.for_rows(rows)
@@ -551,9 +551,12 @@ impl Commands<'_> {
             ("v2_flow_out", height, width)
         } else if name == "v2_flow_gemm" && params[0] > 512 {
             debug_assert_eq!(self.backend.flow_output_tile, FlowOutputTile::Long16x32);
-            debug_assert_eq!((params[1], params[2]), (4096, 1024));
-            self.flow_output_dispatches
-                .set(self.flow_output_dispatches.get() + 1);
+            if (params[1], params[2]) == (4096, 1024) {
+                self.flow_output_dispatches
+                    .set(self.flow_output_dispatches.get() + 1);
+            } else {
+                debug_assert_eq!((params[1], params[2]), (1024, 4096));
+            }
             (name, 16, 32)
         } else {
             (name, 16, 32)
@@ -981,7 +984,7 @@ fn check_flow_tile(tile: FlowOutputTile) -> Result<()> {
     let x = generate(if long { 2048 * 4096 } else { 512 * 4096 })?;
     let w = generate(1024 * 4096)?;
     for (inner, cols) in [(1024, 4096), (4096, 1024)] {
-        let limit = if long && inner == 4096 { 2048 } else { 512 };
+        let limit = if long { 2048 } else { 512 };
         let baseline = m.zeros(limit * cols)?;
         let cmd = m.begin()?;
         cmd.op(

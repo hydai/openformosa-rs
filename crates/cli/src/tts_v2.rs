@@ -137,6 +137,8 @@ struct Request {
     seal_threads: Option<SealThreads>,
     #[serde(default)]
     flow_out_tile: RequestTile,
+    #[serde(default)]
+    long_input: bool,
     text: String,
     output: PathBuf,
     #[serde(default)]
@@ -144,6 +146,19 @@ struct Request {
 }
 
 impl Request {
+    fn projection(&self, loaded: FlowOutputTile) -> Result<FlowOutputTile> {
+        let output = self.flow_out_tile.resolve(loaded)?;
+        if self.long_input {
+            ensure!(
+                output == FlowOutputTile::Long16x32,
+                "long_input requires an active 16x32-long output"
+            );
+            Ok(FlowOutputTile::LongBoth16x32)
+        } else {
+            Ok(output)
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         self.options.validate(&self.text)?;
         let path = &self.output;
@@ -246,6 +261,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let req = Request {
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
+            long_input: false,
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
             options: Settings {
@@ -319,7 +335,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         }
     });
     let mut render = |req: Request| {
-        let effective = req.flow_out_tile.resolve(output)?;
+        let effective = req.projection(output)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
         let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
@@ -333,6 +349,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
                 && let Some(tile) = &args.flow_out_tile
             {
                 row["flow_out_tile"] = json!(tile);
+                row["long_input"] = json!(effective == FlowOutputTile::LongBoth16x32);
             }
             row["flow_fuse_silu"] = json!(args.flow_fuse_silu);
         }
@@ -419,6 +436,26 @@ mod tests {
     }
 
     #[test]
+    fn long_input_is_scoped_to_the_active_long_output() {
+        use FlowOutputTile::*;
+        let mut data = json!({"text":"測試","output":"a.wav","long_input":true});
+        let load = |v: &Value| serde_json::from_value::<Request>(v.clone());
+        assert!(load(&data).unwrap().projection(Inherit).is_err());
+        assert_eq!(
+            load(&data).unwrap().projection(Long16x32).unwrap(),
+            LongBoth16x32
+        );
+        data["flow_out_tile"] = json!("inherit");
+        assert!(load(&data).unwrap().projection(Long16x32).is_err());
+        data["long_input"] = json!(false);
+        assert_eq!(load(&data).unwrap().projection(Long16x32).unwrap(), Inherit);
+        for bad in [json!(null), json!(1), json!("true")] {
+            data["long_input"] = bad;
+            assert!(load(&data).is_err());
+        }
+    }
+
+    #[test]
     fn batch_recovers_and_keeps_order() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("new.wav");
@@ -463,6 +500,7 @@ mod tests {
         let mut r = Request {
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
+            long_input: false,
             text: "測試".into(),
             output: dir.path().join("bad.raw"),
             options: Settings::default(),

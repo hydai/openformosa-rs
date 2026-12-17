@@ -13,7 +13,7 @@ pub enum Profile {
     Stages,
 }
 
-/// Override only the 4096 -> 1024 projection of the acoustic flow.
+/// Override FFN projections of the acoustic flow.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowOutputTile {
     #[default]
@@ -24,6 +24,8 @@ pub enum FlowOutputTile {
     Tile32x32,
     /// Reuse the short projection kernel above 512 rows as well.
     Long16x32,
+    /// D86 per-request experiment. Both long products use the same 16-row extent.
+    LongBoth16x32,
 }
 
 impl FlowOutputTile {
@@ -31,7 +33,9 @@ impl FlowOutputTile {
     // select a distinct pipeline when the Metal backend is constructed.
     pub(crate) fn validate_request(self, requested: Self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self == requested || (self == Self::Long16x32 && requested == Self::Inherit),
+            self == requested
+                || (self == Self::Long16x32
+                    && matches!(requested, Self::Inherit | Self::LongBoth16x32)),
             "requested flow output tile incompatible with loaded model"
         );
         Ok(())
@@ -39,6 +43,7 @@ impl FlowOutputTile {
 
     pub(crate) fn validate(self, flow: FlowOptions, tensor: bool) -> anyhow::Result<()> {
         flow.validate_projection(tensor)?;
+        anyhow::ensure!(self != Self::LongBoth16x32, "request-only tile");
         anyhow::ensure!(
             self == Self::Inherit || flow.small_tiles,
             "--flow-out-tile requires --flow-tile 16x32"
@@ -49,15 +54,21 @@ impl FlowOutputTile {
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn dimensions(self) -> Option<(usize, usize)> {
         match self {
-            Self::Inherit | Self::Long16x32 => None,
+            Self::Inherit | Self::Long16x32 | Self::LongBoth16x32 => None,
             Self::Tile16x16 => Some((16, 16)),
             Self::Tile16x64 => Some((16, 64)),
             Self::Tile32x32 => Some((32, 32)),
         }
     }
 
-    pub(super) fn extend_output(self, codec: bool, rows: usize, inner: usize) -> bool {
-        self == Self::Long16x32 && !codec && inner == 4096 && (513..=2048).contains(&rows)
+    pub(super) fn extend_projection(self, codec: bool, rows: usize, inner: usize) -> bool {
+        !codec
+            && (513..=2048).contains(&rows)
+            && match self {
+                Self::Long16x32 => inner == 4096,
+                Self::LongBoth16x32 => matches!(inner, 1024 | 4096),
+                _ => false,
+            }
     }
 
     // The short first projection only populates rows rounded up to 16. A larger
@@ -135,6 +146,46 @@ mod tests {
     }
 
     #[test]
+    fn long_input_needs_matching_output_and_never_enables_fusion() {
+        use FlowOutputTile::*;
+        let opt = FlowOptions {
+            small_tiles: true,
+            fuse_silu: true,
+            ..Default::default()
+        };
+        assert!(LongBoth16x32.validate(opt, true).is_err());
+        for loaded in [Inherit, Tile16x16, Tile16x64, Tile32x32, Long16x32] {
+            assert_eq!(
+                loaded.validate_request(LongBoth16x32).is_ok(),
+                loaded == Long16x32
+            );
+        }
+        for rows in 0usize..=2049 {
+            for inner in [1024, 4096] {
+                assert_eq!(
+                    LongBoth16x32.extend_projection(false, rows, inner),
+                    (513..=2048).contains(&rows)
+                );
+                assert!(!LongBoth16x32.extend_projection(true, rows, inner));
+            }
+            assert!(!LongBoth16x32.extend_projection(false, rows, 3072));
+            if (513..=2048).contains(&rows) {
+                assert!(!opt.small(false, rows));
+                for mode in [Inherit, Long16x32, LongBoth16x32] {
+                    let end = |k| {
+                        rows.next_multiple_of(if mode.extend_projection(false, rows, k) {
+                            16
+                        } else {
+                            64
+                        })
+                    };
+                    assert!(end(1024) >= end(4096));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn fusion_needs_explicit_small_tensor_path() {
         for small_tiles in [false, true] {
             for fuse_silu in [false, true] {
@@ -204,11 +255,11 @@ mod tests {
         for rows in 0..=2049 {
             let long = FlowOutputTile::Long16x32;
             assert_eq!(
-                long.extend_output(false, rows, 4096),
+                long.extend_projection(false, rows, 4096),
                 (513..=2048).contains(&rows)
             );
-            assert!(!long.extend_output(true, rows, 4096));
-            assert!(!long.extend_output(false, rows, 1024));
+            assert!(!long.extend_projection(true, rows, 4096));
+            assert!(!long.extend_projection(false, rows, 1024));
             assert_eq!(long.for_rows(rows), None);
             for other in [
                 FlowOutputTile::Inherit,
@@ -216,7 +267,7 @@ mod tests {
                 FlowOutputTile::Tile16x64,
                 FlowOutputTile::Tile32x32,
             ] {
-                assert!(!other.extend_output(false, rows, 4096));
+                assert!(!other.extend_projection(false, rows, 4096));
             }
         }
     }

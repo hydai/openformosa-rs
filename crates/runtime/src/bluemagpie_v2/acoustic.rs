@@ -501,9 +501,9 @@ impl<E: Engine> Network<E> {
         };
         let small = self.flow_options.small(codec, rows);
         let project = |buffers: [&E::Buffer; 2], key: &str, inner: usize, cols: usize| {
-            if small || output.extend_output(codec, rows, inner) {
-                // Preserve active rows for tile selection. A long first
-                // projection already covers the entire 64-row extent.
+            if small || output.extend_projection(codec, rows, inner) {
+                // Only LongBoth16x32 can compact a long first projection.
+                // The next projection then reads exactly the same extent.
                 cmd.op(
                     Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
                     &[
