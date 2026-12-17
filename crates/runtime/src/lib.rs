@@ -1,5 +1,6 @@
 //! Native Barbet, BlackBear-Flash and BlackBear inference.
 mod artifact;
+pub mod blackbear;
 pub mod flash;
 pub use artifact::*;
 

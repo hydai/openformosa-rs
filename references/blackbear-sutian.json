@@ -1,0 +1,99 @@
+{
+  "source": "https://sutian.moe.edu.tw",
+  "title": "教育部《臺灣台語常用詞辭典》",
+  "license": "CC BY-ND 3.0 TW",
+  "accessed": "2026-12-13",
+  "selection": "First ten distinct recorded examples with at least six Han characters in the parallel Mandarin label, ordered by entry number then page order.",
+  "cases": {
+    "sutian-45550": {
+      "entry": 1,
+      "path": "/media/senn/mp3/imtong/leku/45/45550.mp3",
+      "audio_sha256": "c6875898342844b706bdf7aa734d6aa7f65a48361ddad04858cd04acacdb674d",
+      "label_sha256": "a4b8fa958e32a98938ff00e9c20f6cdf3b2249f53302b6fe28cf3461ee8cc487",
+      "language": "nan",
+      "samples": 53516,
+      "pcm_sha256": "9a8f881afe3d1ea8f17dcc20ab2eddd788962be602dd0b07b75eb13ff0726fc4"
+    },
+    "sutian-45552": {
+      "entry": 2,
+      "path": "/media/senn/mp3/imtong/leku/45/45552.mp3",
+      "audio_sha256": "ae74929c5bdd1d078e63f59280c216e950488acf89c64434e2879acaa45ce0c3",
+      "label_sha256": "eeeb249b5d35e88788983f7a68333cf647ba5270728df7ca7c01959795126a6a",
+      "language": "nan",
+      "samples": 59367,
+      "pcm_sha256": "35679a7d2aa878558321c74ef4f260fbdc59026044b89aa6362eaa8c08918234"
+    },
+    "sutian-45555": {
+      "entry": 3,
+      "path": "/media/senn/mp3/imtong/leku/45/45555.mp3",
+      "audio_sha256": "5a57b4343dc39cad15070b845d47f6b977965fdae0dd3e40c6e0813d9a94523e",
+      "label_sha256": "eed7dc35356b3c3ef0a931767c5d9872ebf400235f321aae056bcf5fd872d1ce",
+      "language": "nan",
+      "samples": 112030,
+      "pcm_sha256": "a47246db5e99003894e38ca34f6476e4bbae8921157a008ddc8d8076458c10b1"
+    },
+    "sutian-45557": {
+      "entry": 4,
+      "path": "/media/senn/mp3/imtong/leku/45/45557.mp3",
+      "audio_sha256": "51ceca6815f940797188ca600bea9004c9ec6fa135bfc281caa7d64d6bc93c6b",
+      "label_sha256": "08a401dd7494c64b0114bf57a7573cda1795fc0b741d0be68ae712e112192081",
+      "language": "nan",
+      "samples": 63965,
+      "pcm_sha256": "a22d86ed210afffd6dd1d0ab964f413c92750692fa92198e508452a600e0b316"
+    },
+    "sutian-45558": {
+      "entry": 4,
+      "path": "/media/senn/mp3/imtong/leku/45/45558.mp3",
+      "audio_sha256": "38e738f5bafd9f032701aa78130fae124fd78acf55341d37afb60f5fd9d62cca",
+      "label_sha256": "40670fa621616e6c882df81e060d6d94611120cfa322e8898add4a96adfeb88e",
+      "language": "nan",
+      "samples": 37634,
+      "pcm_sha256": "47990359fe3afc3c382021b04d8a990b0faeaadd5bf846dec2a5b39ee65ab9ce"
+    },
+    "sutian-45559": {
+      "entry": 5,
+      "path": "/media/senn/mp3/imtong/leku/45/45559.mp3",
+      "audio_sha256": "c4659190dd6796df7dce382d37c5f61a047fb2b32229686754e1c32cf4ad2913",
+      "label_sha256": "62e917533823fa85d663c3f8aebfaa34dd9e21f20225f6bf2062c8099d2ddd62",
+      "language": "nan",
+      "samples": 48083,
+      "pcm_sha256": "663dc15f2eb192dbfb56589529645da44e821bfde1cfd507ef4836039cfbdd24"
+    },
+    "sutian-45560": {
+      "entry": 6,
+      "path": "/media/senn/mp3/imtong/leku/45/45560.mp3",
+      "audio_sha256": "f1c630861a89d3e5a8419f5458820f02b1290f576a58511373a2bcc4fecd6cf4",
+      "label_sha256": "76c527139200f55038c96e720634de1d08850d812c0bb8a1d77c15ce4fac2d2a",
+      "language": "nan",
+      "samples": 48500,
+      "pcm_sha256": "6c7fafe7c7c2cb467e42c1f40113563c253f23a967c13d7dd10d7e8c25b05718"
+    },
+    "sutian-45561": {
+      "entry": 7,
+      "path": "/media/senn/mp3/imtong/leku/45/45561.mp3",
+      "audio_sha256": "cbb4df711a653a3cf8a8c98c150becabc622d0057e112baf5ed727d58f2de714",
+      "label_sha256": "74280414f127bc3061cbd08d76c1c931f7c06d53246482cbeb2b51d0abab3e3b",
+      "language": "nan",
+      "samples": 69398,
+      "pcm_sha256": "7a7eabfae4636d3f5cf16159b648f1e46f9a2b446b0b62d48179593309c73012"
+    },
+    "sutian-45562": {
+      "entry": 8,
+      "path": "/media/senn/mp3/imtong/leku/45/45562.mp3",
+      "audio_sha256": "fbbc28b48eb72045ebfcd339ea893a9140c316fcb9c2dd378e731670e88a7bf9",
+      "label_sha256": "dbab3008712e557c2d92f95b4c49c208b781885598a87ea9f972d727485333e9",
+      "language": "nan",
+      "samples": 58949,
+      "pcm_sha256": "1caace578a5e757bb32b06b983dc59f7a5524a71713a023b4b1b8fe97fc132e5"
+    },
+    "sutian-45563": {
+      "entry": 8,
+      "path": "/media/senn/mp3/imtong/leku/45/45563.mp3",
+      "audio_sha256": "6c57399aa88370a58156ec5314bc950f9238b894928f97a50239570808600119",
+      "label_sha256": "17c49ab5b00c274d4c855325c1adc0d7c9446583e743339e989328fb51d15ffb",
+      "language": "nan",
+      "samples": 64383,
+      "pcm_sha256": "7d5ee0bdf0c2ac81962ee458dbb5bebece07989ad70a1bf81d28d9b8c4a0b370"
+    }
+  }
+}

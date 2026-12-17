@@ -1,0 +1,298 @@
+//! Offline FP32 speech validation. Only hashes and measurements leave the process.
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, ValueEnum};
+use openformosa_runtime::{
+    MetalOptions,
+    blackbear::{self, Mode, Model, Options, Session, Snapshot},
+    sha256,
+};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const STEP: usize = 10240;
+const NS_PER_SAMPLE: u64 = 62500;
+
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
+enum Trial {
+    Whole,
+    Paced,
+    Compare,
+}
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long)]
+    model: PathBuf,
+    /// Folder with already converted mono PCM16 samples, one file per reference case.
+    #[arg(long)]
+    audio: PathBuf,
+    #[arg(long)]
+    reference: PathBuf,
+    #[arg(long)]
+    output: PathBuf,
+    #[arg(long, value_enum)]
+    trial: Trial,
+    #[arg(long)]
+    tensor_ops: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn memory() -> Result<Value> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::uninit();
+    // SAFETY: the flavor selects rusage_info_v4. The kernel copies the
+    // structure into this aligned allocation on success, for our PID only.
+    let usage = unsafe {
+        if libc::proc_pid_rusage(
+            libc::getpid(),
+            libc::RUSAGE_INFO_V4,
+            info.as_mut_ptr().cast(),
+        ) != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        info.assume_init()
+    };
+    Ok(json!({"bytes":usage.ri_phys_footprint,"peak_bytes":usage.ri_lifetime_max_phys_footprint}))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn memory() -> Result<Value> {
+    anyhow::bail!("requires macOS")
+}
+
+struct Clip {
+    name: String,
+    nan: bool,
+    pcm: Vec<i16>,
+    expected: String,
+}
+
+fn inputs(args: &Args, card: &Value) -> Result<Vec<Clip>> {
+    let pins: Value = serde_json::from_str(blackbear::REFERENCE)?;
+    ensure!(
+        card["revision"] == pins["revision"]
+            && card["source"] == pins["commit"]
+            && card["max_new_tokens"] == 448,
+        "unexpected speech reference"
+    );
+    let mut clips = Vec::new();
+    for (name, row) in card["cases"].as_object().context("missing cases")? {
+        ensure!(
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+            "bad case name"
+        );
+        let bytes = fs::read(args.audio.join(format!("{name}.s16le")))?;
+        let (pairs, tail) = bytes.as_chunks::<2>();
+        ensure!(
+            tail.is_empty()
+                && !pairs.is_empty()
+                && pairs.len() <= blackbear::CAPACITY
+                && row["samples"] == pairs.len()
+                && row["pcm_sha256"] == sha256(&bytes),
+            "wrong PCM {name}"
+        );
+        ensure!(
+            row["language"] == "nan" || row["language"] == "zh",
+            "invalid language"
+        );
+        clips.push(Clip {
+            name: name.clone(),
+            nan: row["language"] == "nan",
+            pcm: pairs.iter().map(|b| i16::from_le_bytes(*b)).collect(),
+            expected: row["text_sha256"]
+                .as_str()
+                .context("missing output")?
+                .to_owned(),
+        });
+    }
+    ensure!(!clips.is_empty(), "empty reference");
+    Ok(clips)
+}
+
+fn run(
+    session: &mut Session<'_>,
+    clip: &Clip,
+    mode: Mode,
+    clock: Instant,
+    base: Option<u64>,
+) -> Result<Value> {
+    session.reset();
+    let mut events = Vec::new();
+    let mut committed = String::new();
+    let mut pos = 0;
+    let stride = if mode == Mode::Whole {
+        clip.pcm.len()
+    } else {
+        STEP
+    };
+    let mut final_hash = None;
+    for packet in clip.pcm.chunks(stride) {
+        pos += packet.len();
+        let due = base.map(|start| (start + pos as u64) * NS_PER_SAMPLE);
+        if let Some(ns) = due {
+            thread::sleep(
+                (clock + Duration::from_nanos(ns)).saturating_duration_since(Instant::now()),
+            );
+        }
+        let start = clock.elapsed().as_nanos() as u64;
+        let mut emitted = session.push(packet)?;
+        let last = pos == clip.pcm.len();
+        let has_partial = mode != Mode::Whole && packet.len() == STEP;
+        ensure!(
+            emitted.len() == usize::from(has_partial),
+            "unexpected partial count"
+        );
+        // EOF and a final full block can share an arrival time. Keep separate timings.
+        let mut end = clock.elapsed().as_nanos() as u64;
+        let mut begin = start;
+        let mut partial = emitted.pop();
+        for eof in [false, true] {
+            let e = if eof {
+                if !last {
+                    continue;
+                }
+                if has_partial {
+                    begin = clock.elapsed().as_nanos() as u64;
+                }
+                let result = session.finish()?;
+                end = clock.elapsed().as_nanos() as u64;
+                result
+            } else if let Some(event) = partial.take() {
+                event
+            } else {
+                continue;
+            };
+            ensure!(
+                e.sequence == events.len()
+                    && e.final_text.is_some() == eof
+                    && e.decoder_timing.gpu_ms > 0.,
+                "bad event"
+            );
+            if eof {
+                ensure!(
+                    e.partial.is_empty() && e.final_text.as_deref() == Some(&e.committed),
+                    "bad final"
+                );
+                final_hash = Some(sha256(e.committed.as_bytes()));
+            } else {
+                ensure!(
+                    e.committed.starts_with(&committed),
+                    "committed text changed"
+                );
+                committed.clone_from(&e.committed);
+            }
+            events.push(json!({"due_ns":due,"start_ns":begin,"end_ns":end,
+                "steps":e.decoder_steps,"rows":e.audio_rows,
+                "partial":sha256(e.partial.as_bytes()),"committed":sha256(e.committed.as_bytes()),
+                "decoder":e.decoder_timing,"encoder":e.encoder_timing}));
+        }
+    }
+    let output = final_hash.context("no final")?;
+    Ok(
+        json!({"name":clip.name,"mode":format!("{mode:?}"),"ok":output==clip.expected,
+        "events":events,"memory":memory()?}),
+    )
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let raw = fs::read(&args.reference)?;
+    let card: Value = serde_json::from_slice(&raw)?;
+    let clips = inputs(&args, &card)?;
+    let mut file = File::create_new(&args.output)?;
+    let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let start = Instant::now();
+    let snapshot = Snapshot::open(&args.model)?;
+    let verified = start.elapsed();
+    let model = Model::metal(
+        snapshot,
+        false,
+        MetalOptions {
+            split_k: false,
+            tensor_ops: args.tensor_ops,
+        },
+    )?;
+    let ready = start.elapsed();
+    let make = |lang: &str, mode| {
+        model.session(
+            Options {
+                language: lang.into(),
+                ..Options::default()
+            },
+            mode,
+        )
+    };
+    let mode = if args.trial == Trial::Whole {
+        Mode::Whole
+    } else {
+        Mode::Incremental
+    };
+    let mut zh = make("zh", mode)?;
+    let mut nan = make("nan", mode)?;
+    let mut replay = (args.trial == Trial::Compare)
+        .then(|| make("zh", Mode::Replay))
+        .transpose()?;
+    writeln!(
+        file,
+        "{}",
+        json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
+        "revision":card["revision"],"device":model.backend(),"tensor_ops":args.tensor_ops,
+        "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
+        "sessions_ms":(start.elapsed()-ready).as_secs_f64()*1000.,"memory":memory()?})
+    )?;
+    let rounds = match args.trial {
+        Trial::Paced => 4,
+        Trial::Whole => 1,
+        Trial::Compare => 7,
+    };
+    let clock = Instant::now();
+    let mut base = 0;
+    let mut mismatches = 0;
+    for round in 0..rounds {
+        let mut order: Vec<_> = clips.iter().collect();
+        if args.trial == Trial::Compare {
+            let item = clips
+                .iter()
+                .find(|c| c.name == "zh-00" && !c.nan)
+                .context("missing zh-00")?;
+            order = vec![item, item];
+        } else if args.trial == Trial::Paced {
+            ensure!(clips.len() == 30, "expected 30 speech inputs");
+            // Interleave groups and rotate the first clip across passes.
+            order.sort_by_key(|c| (&c.name[c.name.len().saturating_sub(2)..], &c.name));
+            order.rotate_left(7 * round);
+        }
+        for (slot, clip) in order.into_iter().enumerate() {
+            let (session, method) = if let Some(other) = replay.as_mut()
+                && (round + slot) % 2 == 1
+            {
+                (other, Mode::Replay)
+            } else if clip.nan {
+                (&mut nan, mode)
+            } else {
+                (&mut zh, mode)
+            };
+            let mut row = run(
+                session,
+                clip,
+                method,
+                clock,
+                (args.trial == Trial::Paced).then_some(base),
+            )?;
+            row["round"] = json!(round);
+            row["slot"] = json!(slot);
+            base += clip.pcm.len() as u64;
+            mismatches += usize::from(row["ok"] != true);
+            writeln!(file, "{row}")?;
+        }
+        eprintln!("pass {} complete, {} mismatches", round + 1, mismatches);
+    }
+    ensure!(mismatches == 0, "{mismatches} final mismatches");
+    Ok(())
+}

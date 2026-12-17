@@ -112,3 +112,18 @@ fn flash_wave() {
         3,
     );
 }
+
+#[test]
+fn blackbear_rejects_invalid_flags_and_missing_snapshot() {
+    let base = ["blackbear", "--model", "missing", "--input", "-"];
+    for (flags, code) in [
+        (vec![], 3),
+        (vec!["--max-new-tokens", "0"], 2),
+        (vec!["--device", "coreml"], 4),
+        (vec!["--tensor-ops"], 2),
+        (vec!["--replay"], 2),
+        (vec!["--instruction", "text", "--hotword", "語音"], 2),
+    ] {
+        run(&[&base[..], &flags].concat(), code);
+    }
+}

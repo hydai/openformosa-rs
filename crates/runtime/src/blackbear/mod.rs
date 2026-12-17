@@ -1,0 +1,290 @@
+//! Experimental full BlackBear-ASR. The 18-block acoustic network produces
+//! embeddings for its own FP32 Barbet decoder. Flash has a separate CTC API.
+mod condition;
+mod encoder;
+#[cfg(test)]
+mod tests;
+mod text;
+mod weights;
+mod windows;
+
+use crate::{
+    MAX_CONTEXT, MetalOptions, State, Timing,
+    flash::{CHUNK, Frontend},
+};
+use anyhow::{Result, ensure};
+use encoder::{Forward, Graph, Network, States};
+pub use text::{NO_SPEECH, Options};
+pub use weights::{REFERENCE, Snapshot};
+
+/// The one-pass window used by the upstream checkpoint.
+pub const CAPACITY: usize = 30 * 16000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Whole,
+    Incremental,
+    Replay,
+}
+
+pub struct Model {
+    net: Box<dyn Network>,
+    decoder: crate::Model,
+    tables: condition::Tables,
+    frontend: Frontend,
+    pub fallback: Option<String>,
+}
+
+impl Model {
+    pub fn cpu(snapshot: Snapshot) -> Result<Self> {
+        let (net, tables) = Graph::new(crate::ops::cpu::Cpu, &snapshot.acoustic)?;
+        let decoder = crate::Model::cpu(snapshot.decoder)?;
+        Ok(Self {
+            net: Box::new(net),
+            tables,
+            decoder,
+            frontend: snapshot.acoustic.frontend()?,
+            fallback: None,
+        })
+    }
+
+    pub fn metal(snapshot: Snapshot, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        let failure = match crate::ops::metal::Metal::flash(options.tensor_ops) {
+            Ok(engine) => {
+                let decoder = crate::Model::metal(snapshot.decoder, allow_cpu, options)?;
+                let fallback = decoder.fallback.clone();
+                let (net, tables): (Box<dyn Network>, _) = if fallback.is_some() {
+                    let (graph, host) = Graph::new(crate::ops::cpu::Cpu, &snapshot.acoustic)?;
+                    (Box::new(graph), host)
+                } else {
+                    let (graph, host) = Graph::new(engine, &snapshot.acoustic)?;
+                    (Box::new(graph), host)
+                };
+                return Ok(Self {
+                    net,
+                    decoder,
+                    tables,
+                    frontend: snapshot.acoustic.frontend()?,
+                    fallback,
+                });
+            }
+            Err(e) => e,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let failure = anyhow::anyhow!("Metal requires macOS ({options:?})");
+        if !allow_cpu {
+            return Err(failure);
+        }
+        let mut model = Self::cpu(snapshot)?;
+        model.fallback = Some(failure.to_string());
+        Ok(model)
+    }
+
+    pub fn backend(&self) -> &str {
+        &self.decoder.backend
+    }
+
+    pub fn session(&self, options: Options, mode: Mode) -> Result<Session<'_>> {
+        #[cfg(target_os = "macos")]
+        {
+            objc2::rc::autoreleasepool(|_| self.prepare(options, mode))
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.prepare(options, mode)
+    }
+
+    fn prepare(&self, options: Options, mode: Mode) -> Result<Session<'_>> {
+        let prompt = options.prompt()?;
+        let routed =
+            condition::condition(&self.tables, &self.decoder.artifact, &options.acoustic()?)?;
+        let work = self.net.start(&routed, mode == Mode::Incremental)?;
+        let lm = self.decoder.session(MAX_CONTEXT, 256)?;
+        Ok(Session {
+            model: self,
+            options,
+            mode,
+            work,
+            lm,
+            prompt,
+            state: State::Ready,
+            sequence: 0,
+            #[cfg(test)]
+            trace: Default::default(),
+            pcm: Vec::new(),
+            states: States::default(),
+            prev: String::new(),
+            committed: String::new(),
+        })
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct Event {
+    pub sequence: usize,
+    /// Cumulative partial agreement. On the final event show final_text instead.
+    pub committed: String,
+    pub partial: String,
+    #[serde(rename = "final")]
+    pub final_text: Option<String>,
+    pub audio_rows: usize,
+    pub decoder_steps: usize,
+    pub encoder_timing: Timing,
+    pub decoder_timing: Timing,
+}
+
+pub struct Session<'a> {
+    model: &'a Model,
+    options: Options,
+    mode: Mode,
+    work: Box<dyn Forward + 'a>,
+    lm: crate::Session<'a>,
+    prompt: String,
+    state: State,
+    sequence: usize,
+    pcm: Vec<i16>,
+    #[cfg(test)]
+    trace: (Vec<f32>, Vec<u32>),
+    states: States,
+    prev: String,
+    committed: String,
+}
+
+impl Session<'_> {
+    pub fn state(&self) -> State {
+        self.state
+    }
+    fn active(&self) -> Result<()> {
+        ensure!(
+            matches!(self.state, State::Ready | State::Running),
+            "BlackBear session {:?}",
+            self.state
+        );
+        Ok(())
+    }
+    /// Start the same task again. Prior acoustic cache rows become unreachable
+    /// when the per-stage prefix lengths are zero, and are overwritten on use.
+    pub fn reset(&mut self) {
+        self.lm.reset();
+        self.pcm.clear();
+        self.states = States::default();
+        self.state = State::Ready;
+        self.prev.clear();
+        self.committed.clear();
+        self.sequence = 0;
+        #[cfg(test)]
+        {
+            self.trace = Default::default();
+        }
+    }
+    pub fn cancel(&mut self) -> Result<()> {
+        self.active()?;
+        self.state = State::Cancelled;
+        Ok(())
+    }
+    pub fn push(&mut self, mut packet: &[i16]) -> Result<Vec<Event>> {
+        self.active()?;
+        ensure!(
+            packet.len() <= CAPACITY - self.pcm.len(),
+            "BlackBear single window exceeds 30 seconds"
+        );
+        if packet.is_empty() {
+            return Ok(vec![]);
+        }
+        self.state = State::Running;
+        if self.mode == Mode::Whole {
+            self.pcm.extend_from_slice(packet);
+            return Ok(vec![]);
+        }
+        let mut output = vec![];
+        while !packet.is_empty() {
+            let n = packet.len().min(CHUNK - self.pcm.len() % CHUNK);
+            self.pcm.extend_from_slice(&packet[..n]);
+            packet = &packet[n..];
+            if self.pcm.len().is_multiple_of(CHUNK) {
+                output.push(self.event(false)?);
+            }
+        }
+        Ok(output)
+    }
+    pub fn finish(&mut self) -> Result<Event> {
+        self.active()?;
+        let event = self.event(true)?;
+        self.state = State::Finished;
+        Ok(event)
+    }
+    fn event(&mut self, eof: bool) -> Result<Event> {
+        #[cfg(target_os = "macos")]
+        let result = objc2::rc::autoreleasepool(|_| self.predict(eof));
+        #[cfg(not(target_os = "macos"))]
+        let result = self.predict(eof);
+        result.inspect_err(|_| self.state = State::Failed)
+    }
+    fn predict(&mut self, eof: bool) -> Result<Event> {
+        let incremental = self.mode == Mode::Incremental;
+        if !incremental {
+            self.states = States::default();
+        }
+        let encoder_timing = self.states.update(
+            &mut *self.work,
+            &self.model.frontend,
+            &self.model.tables,
+            &self.pcm,
+            eof || !incremental,
+        )?;
+        let (result, decoder_timing, steps) = if self.pcm.is_empty() {
+            (NO_SPEECH.to_string(), Timing::default(), 0)
+        } else {
+            let (prompt, answer, limit) = if eof {
+                (&self.prompt[..], "", self.options.limit)
+            } else {
+                (
+                    text::STREAM,
+                    if incremental {
+                        text::forced(&self.committed)
+                    } else {
+                        ""
+                    },
+                    160.min(self.options.limit),
+                )
+            };
+            let result = text::decode(
+                &self.model.decoder,
+                &mut self.lm,
+                &self.states.audio,
+                prompt,
+                answer,
+                limit,
+            )?;
+            #[cfg(test)]
+            {
+                self.trace = (result.first, result.ids);
+            }
+            (result.text, result.timing, result.steps)
+        };
+        let (partial, final_text) = if eof {
+            (String::new(), Some(result))
+        } else {
+            let part = if text::drift(&self.options.language, &result) {
+                String::new()
+            } else {
+                result
+            };
+            self.committed = text::agree(&self.committed, &self.prev, &part);
+            self.prev.clone_from(&part);
+            (part, None)
+        };
+        let event = Event {
+            sequence: self.sequence,
+            committed: final_text.clone().unwrap_or_else(|| self.committed.clone()),
+            partial,
+            final_text,
+            audio_rows: self.states.audio.len() / crate::HIDDEN,
+            decoder_steps: steps,
+            encoder_timing,
+            decoder_timing,
+        };
+        self.sequence += 1;
+        Ok(event)
+    }
+}

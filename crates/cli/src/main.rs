@@ -5,6 +5,7 @@ use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Instant};
 mod asr;
 mod bench;
+mod blackbear;
 mod rss;
 
 #[derive(Parser)]
@@ -45,6 +46,8 @@ struct Inference {
 enum Command {
     /// Stream 16 kHz mono PCM through BlackBear-Flash, or check the audio frontend.
     Asr(asr::Options),
+    /// Full BlackBear-ASR, including the task-specific Barbet decoder (experimental).
+    Blackbear(blackbear::Options),
     /// Verify the pinned snapshot and report tensor and cache sizes.
     Inspect {
         #[arg(long)]
@@ -128,6 +131,7 @@ fn execute(code: &mut u8) -> Result<()> {
     *code = 3;
     match options.command {
         Command::Asr(args) => asr::run(args, code)?,
+        Command::Blackbear(args) => blackbear::run(args, code)?,
         Command::Inspect { model, prompt } => {
             let artifact = Artifact::open(&model)?;
             let mut info = json!(artifact.inventory);

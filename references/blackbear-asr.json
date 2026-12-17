@@ -1,0 +1,132 @@
+{
+  "repo": "OpenFormosa/blackbear-asr",
+  "revision": "fb9e3fb4b2fa596eb7222d17755205b800ac83ce",
+  "source": "https://github.com/OpenFormosa/blackbear-asr",
+  "commit": "504dd66659859d184ad48d6aa502c74898298830",
+  "files": {
+    ".gitattributes": {
+      "bytes": 1519,
+      "git_blob": "a6344aac8c09253b3b630fb776ae94478aa0275b"
+    },
+    "LICENSE": {
+      "bytes": 11307,
+      "git_blob": "1d454c54c5de2da5ca05d6928165c7c1bffcb97c"
+    },
+    "NOTICE": {
+      "bytes": 559,
+      "git_blob": "325824b9641de76033f5ec809f830d529e2268d0"
+    },
+    "README.md": {
+      "bytes": 11055,
+      "git_blob": "6f69e58ba30b57ec825e05824a1dfa938d8ea71b"
+    },
+    "SHA256SUMS": {
+      "bytes": 1694,
+      "git_blob": "a820a2572ac4a6b9e98d7977988d4fe44230c1f1",
+      "sha256": "adac403b990242e21456e749251f04aa46afb0672ad6d0c5223f7bcac5efa52c"
+    },
+    "acoustic.safetensors": {
+      "bytes": 880327208,
+      "git_blob": "9f3117c285cedeb5896fd31aaf6c077d65e06b3c",
+      "sha256": "0129fbf1274794e53608124ef64f9990740b23dd776bae0a3f78ccaba94632fb"
+    },
+    "acoustic_tokenizer.json": {
+      "bytes": 626253,
+      "git_blob": "2093f596fb5d426ce71d12f788ed9c31dc59eede",
+      "sha256": "c6b8ad6041b9d56450337240503488d3cdf1a61deacee4cfb713a654d0f37c02"
+    },
+    "aux.safetensors": {
+      "bytes": 42509204,
+      "git_blob": "11232f773dbe3e9390f00cbc370d3a15d9c71e2e"
+    },
+    "barbet/added_tokens.json": {
+      "bytes": 4892,
+      "git_blob": "043d9313404584092b640a7b3e9eb6b639f45e74",
+      "sha256": "7fc39f07f558e1f128c0e1943e95e8ec663c48b75427949ebe0ce69c71e7d48f"
+    },
+    "barbet/config.json": {
+      "bytes": 1484,
+      "git_blob": "b3ea37829f416947e9cb4bb5ae00a7de9b3f6c33",
+      "sha256": "2b7b9f1cdfc39805084dcf8e668390c4e2aec390054957b227c31f9bf0b6e983"
+    },
+    "barbet/configuration_barbet.py": {
+      "bytes": 14300,
+      "git_blob": "f41bc400bfd9da3cc175938bfa783a642dc8e065"
+    },
+    "barbet/generation_config.json": {
+      "bytes": 129,
+      "git_blob": "05b35279d88894de5bb67f157579c280a442f662",
+      "sha256": "71811ea5f068ed870d7a2dbcb08042983c5ce0bde31db862a402bea60b71c742"
+    },
+    "barbet/load_barbet.py": {
+      "bytes": 3795,
+      "git_blob": "f538e37da15e129c51b6d69b970df4c7b9dd605a"
+    },
+    "barbet/megatron_long_context.py": {
+      "bytes": 38993,
+      "git_blob": "b554e90ad777095ebfca2dfd72e95c22f38a58b5"
+    },
+    "barbet/merges.txt": {
+      "bytes": 1624712,
+      "git_blob": "f1f23e3eafebfafff6a5d1cab3d0c0cbff7294f2",
+      "sha256": "71b21271ebda9008f888f29b49a1c650fb7ea2a979e692ae7da9e84553018605"
+    },
+    "barbet/model.safetensors": {
+      "bytes": 4475239768,
+      "git_blob": "1411737c7b507cef05e1aa650dd63c5ac28d7062",
+      "sha256": "cab269678c669736a422d6fba788eb90b005f4b3813ffc80fc4a2e415b6f8687"
+    },
+    "barbet/modeling_barbet.py": {
+      "bytes": 71834,
+      "git_blob": "4edf1993f4aead7c74ca2ba36c984ddf54b1598e"
+    },
+    "barbet/special_tokens_map.json": {
+      "bytes": 3959,
+      "git_blob": "7cb64114f8577fc357bd0d4c230b0c08f364f934",
+      "sha256": "3a103475b2e37804a94004c0069d081c6d4305e4026b74572df29833be906cfb"
+    },
+    "barbet/tokenizer.json": {
+      "bytes": 9356673,
+      "git_blob": "017889acde87761362a7a1b0c6bef295f9fbed38",
+      "sha256": "f84754e42cc4b08d5573a6b7306635e86ed04fff68ee707662d76d7044917176"
+    },
+    "barbet/tokenizer_config.json": {
+      "bytes": 2495,
+      "git_blob": "47b518332b062393161d6bdf20206005758a59ad",
+      "sha256": "5a62abf107fa405a2fb7a1bfec43036fae9b874ca0cf624f992b79542e9aedc4"
+    },
+    "barbet/vocab.json": {
+      "bytes": 2892025,
+      "git_blob": "f723b2fa61082ba611d0f14d541829e433b7340e",
+      "sha256": "7e4d59d06c74d2f947bc84fd67c05b5f3bdaa2a57aaf84e876cbb6d330815b3f"
+    },
+    "blackbear_asr.json": {
+      "bytes": 211,
+      "git_blob": "2052b8d561114a08ead2ec9b739cbade4b4eabd0"
+    },
+    "config.json": {
+      "bytes": 211,
+      "git_blob": "2052b8d561114a08ead2ec9b739cbade4b4eabd0",
+      "sha256": "633b1f9d9bcab6b86fc6fc40deb0e3010d9530b40d90011f4639930231834c9e"
+    },
+    "encoder_config.yaml": {
+      "bytes": 455,
+      "git_blob": "e269d3ff58a89405d74b62a8c1017cbeb4acd478",
+      "sha256": "88dd639891d222ebfcb95c0c556232311db8547050c6f2458b6efb9e7c52792e"
+    }
+  },
+  "source_sha256": {
+    "configs/encoder.yaml": "88dd639891d222ebfcb95c0c556232311db8547050c6f2458b6efb9e7c52792e",
+    "src/blackbear_ice/api.py": "867285d4a77c41d5d47bc1ca207ed841096914fcb7c76a56f5abab35090e566f",
+    "src/blackbear_ice/config.py": "b4768e93cef8c8e86306f0a37d5457a4b0b9ecee534d4d4a74369cb5a0de4c58",
+    "src/blackbear_ice/instruction.py": "2e6cc71d22fb2e3cc992e9fe3b4539cf174b83bd3f021bb4945b2192f78df33c",
+    "src/blackbear_ice/model.py": "cd935682e4c64d86a750bf032cb2a20ca06c7d6d2f0180b99f29aca3013aa976",
+    "src/blackbear_ice/frontend.py": "81d6a5b7c82e815e896e0e5ddf86cf640396cceeb49c96a7788588939a9724ed",
+    "src/blackbear_ice/bridge.py": "f439b5ab17347d0da901c4fd90821e7f4c69b3e788a4382cefb1cd9b7ef70669",
+    "src/blackbear_ice/blocks.py": "1b856b21bc99da1a98d581de09dfdbf15c7d272ac9a36f5c3b081b90b70b0c37",
+    "src/blackbear_ice/encoder.py": "f2caaf4191c2a443e893278136b8e10317af4b04fba44a713559d2ba05fcfb1a",
+    "src/blackbear_ice/training/twtrain.py": "aa7e77acc2cd11b66427684870657ebc836196b7a4e432974258a49dc507f8ad",
+    "src/blackbear_ice/training/batched.py": "958771ef9bb2c048a053fbb7f65cc24b1beec00cc7886602d3821a967fe28e66",
+    "src/blackbear_ice/training/text.py": "887d84c291c7e26cb3f3ef5c92080728a3c47b33a2d4a35b84963dfed3fcf98c"
+  }
+}
