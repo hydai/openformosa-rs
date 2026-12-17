@@ -228,67 +228,106 @@ impl AudioSeal {
     }
 
     fn residual(&self, x: &mut [f32], key: &str, c: usize, mut d: Option<&mut SealDetail>) {
-        let mut tmp = x.to_vec();
-        measure(d.as_deref_mut().map(|p| &mut p.residual_elu_ms), || {
+        let mut block = d.as_ref().map(|_| profile::Residual {
+            channels: c,
+            width: x.len() / c,
+            ..Default::default()
+        });
+        let mut tmp = measure(block.as_mut().map(|p| &mut p.copy_ms), || x.to_vec());
+        measure(block.as_mut().map(|p| &mut p.input_elu_ms), || {
             activate(&mut tmp)
         });
         let mut y = measure(d.as_deref_mut().map(|p| &mut p.residual_conv_ms), || {
-            self.conv(&tmp, &format!("{key}.block.1"), c, 3, 1)
+            self.conv_inner(
+                &tmp,
+                &format!("{key}.block.1"),
+                [c, 3, 1],
+                block.as_mut().map(|p| &mut p.three),
+            )
         });
-        measure(d.as_deref_mut().map(|p| &mut p.residual_elu_ms), || {
+        measure(block.as_mut().map(|p| &mut p.middle_elu_ms), || {
             activate(&mut y)
         });
-        let out = measure(d.map(|p| &mut p.residual_conv_ms), || {
-            self.conv(&y, &format!("{key}.block.3"), c / 2, 1, 1)
+        let out = measure(d.as_deref_mut().map(|p| &mut p.residual_conv_ms), || {
+            self.conv_inner(
+                &y,
+                &format!("{key}.block.3"),
+                [c / 2, 1, 1],
+                block.as_mut().map(|p| &mut p.one),
+            )
         });
-        add(x, &out);
+        measure(block.as_mut().map(|p| &mut p.add_ms), || add(x, &out));
+        if let (Some(p), Some(b)) = (d, block) {
+            p.residual_elu_ms += b.input_elu_ms + b.middle_elu_ms;
+            p.blocks.push(b);
+        }
     }
 
-    // The released convolution starts the BLAS accumulation with the bias.
-    // Left padding takes the odd extra tap. The last frame gets zero fill.
     fn conv(&self, x: &[f32], key: &str, c: usize, k: usize, s: usize) -> Vec<f32> {
+        self.conv_inner(x, key, [c, k, s], None)
+    }
+
+    // Keep output initialization and the BLAS reduction identical in all modes.
+    fn conv_inner(
+        &self,
+        x: &[f32],
+        key: &str,
+        [c, k, s]: [usize; 3],
+        mut stats: Option<&mut profile::Conv>,
+    ) -> Vec<f32> {
         let w = &self.weights[&format!("{key}.weight")];
         let b = &self.weights[&format!("{key}.bias")];
-        let n = x.len() / c;
-        let t = n.div_ceil(s);
+        let t = (x.len() / c).div_ceil(s);
         let m = b.len();
-        let mut y = vec![0.; m * t];
-        for (row, bias) in y.chunks_exact_mut(t).zip(b) {
-            row.fill(*bias);
-        }
+        let mut y = measure(stats.as_deref_mut().map(|v| &mut v.bias_ms), || {
+            let mut y = vec![0.; m * t];
+            for (row, bias) in y.chunks_exact_mut(t).zip(b) {
+                row.fill(*bias);
+            }
+            y
+        });
         let cols;
         let mat = if k == 1 {
             x
         } else {
-            let left = (k - s).div_ceil(2);
-            cols = {
-                let mut v = vec![0.; c * k * t];
-                v.par_chunks_exact_mut(t).enumerate().for_each(|(i, row)| {
-                    let ch = &x[(i / k) * n..(i / k + 1) * n];
-                    let tap = i % k;
-                    let start = left.saturating_sub(tap).div_ceil(s).min(t);
-                    let end = (n + left).saturating_sub(tap).div_ceil(s).min(t);
-                    if start >= end {
-                        return;
-                    }
-                    let offset = start * s + tap - left;
-                    if s == 1 {
-                        row[start..end].copy_from_slice(&ch[offset..offset + end - start]);
-                    } else {
-                        for (d, a) in row[start..end]
-                            .iter_mut()
-                            .zip(ch[offset..].iter().step_by(s))
-                        {
-                            *d = *a;
-                        }
-                    }
-                });
-                v
-            };
+            cols = measure(stats.as_deref_mut().map(|v| &mut v.columns_ms), || {
+                Self::columns(x, c, k, s)
+            });
             &cols
         };
-        gemm_into::<true, false>(&mut y, w, mat, [m, t, c * k], [c * k, t, t], false, 1.);
+        measure(stats.map(|v| &mut v.gemm_ms), || {
+            gemm_into::<true, false>(&mut y, w, mat, [m, t, c * k], [c * k, t, t], false, 1.);
+        });
         y
+    }
+
+    // Left padding takes the odd extra tap. The last frame gets zero fill.
+    fn columns(x: &[f32], c: usize, k: usize, s: usize) -> Vec<f32> {
+        let n = x.len() / c;
+        let t = n.div_ceil(s);
+        let left = (k - s).div_ceil(2);
+        let mut v = vec![0.; c * k * t];
+        v.par_chunks_exact_mut(t).enumerate().for_each(|(i, row)| {
+            let ch = &x[(i / k) * n..(i / k + 1) * n];
+            let tap = i % k;
+            let start = left.saturating_sub(tap).div_ceil(s).min(t);
+            let end = (n + left).saturating_sub(tap).div_ceil(s).min(t);
+            if start >= end {
+                return;
+            }
+            let offset = start * s + tap - left;
+            if s == 1 {
+                row[start..end].copy_from_slice(&ch[offset..offset + end - start]);
+            } else {
+                for (d, a) in row[start..end]
+                    .iter_mut()
+                    .zip(ch[offset..].iter().step_by(s))
+                {
+                    *d = *a;
+                }
+            }
+        });
+        v
     }
 
     fn upsample(&self, x: &[f32], key: &str, c: usize, s: usize) -> Vec<f32> {
@@ -449,6 +488,59 @@ mod tests {
             let expected = if x >= 0. { x } else { x.exp_m1() };
             assert!((elu(x) - expected).abs() < 2e-7);
         }
+    }
+
+    // Diagnostic controls. The two extended signals are repeated input
+    // samples, not newly synthesized speech or service-time benchmarks.
+    #[test]
+    #[ignore = "requires AudioSeal export and local V2 reference"]
+    fn residual_costs() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let model = AudioSeal::cpu(&root.join(".local/magpie-v2-seal"))?;
+        let reference: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/bluemagpie/seal/reference.json"
+        ))?;
+        let mut cases = Vec::new();
+        for (name, frames) in [("plain", 93), ("mixed", 288), ("mixed", 602)] {
+            let bytes = fs::read(root.join(format!(".local/magpie-seal/reference/{name}.input")))?;
+            let expected = reference["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["name"] == name)
+                .unwrap();
+            assert_eq!(crate::sha256(&bytes), expected["input"]);
+            let x = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|v| f32::from_le_bytes(*v))
+                .cycle()
+                .take(frames * 320)
+                .collect::<Vec<_>>();
+            let y = model.apply(&x)?;
+            let hash = crate::sha256(&y.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            if name == "plain" {
+                assert_eq!(hash, expected["output"]);
+            }
+            cases.push((frames, x, hash));
+        }
+        for round in 0..6 {
+            for i in 0..3 {
+                let (frames, x, expected) = &cases[(i + round) % 3];
+                let mut p = SealProfile::default();
+                let now = Instant::now();
+                let y = model.apply_with(x, SealThreads::Four, Some(&mut p))?;
+                let seal_ms = now.elapsed().as_secs_f64() * 1000.;
+                p.finish(seal_ms);
+                let hash =
+                    crate::sha256(&y.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+                assert_eq!(&hash, expected);
+                let r = serde_json::json!({"round":round,"frames":frames,"sha256":hash,"seal_ms":seal_ms,"seal_profile":p});
+                eprintln!("D90_COST {r}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

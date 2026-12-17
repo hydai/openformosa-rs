@@ -12,11 +12,31 @@ pub struct SealStage {
 
 #[derive(Default, Debug, Serialize)]
 pub struct SealDetail {
+    pub blocks: Vec<Residual>,
     pub residual_elu_ms: f64,
     pub residual_conv_ms: f64,
     pub lstm_input_ms: f64,
     pub lstm_hidden_ms: f64,
     pub lstm_gates_ms: f64,
+}
+
+#[derive(Default, Debug, Serialize)]
+pub struct Conv {
+    pub bias_ms: f64,
+    pub columns_ms: f64,
+    pub gemm_ms: f64,
+}
+
+#[derive(Default, Debug, Serialize)]
+pub struct Residual {
+    pub channels: usize,
+    pub width: usize,
+    pub copy_ms: f64,
+    pub input_elu_ms: f64,
+    pub middle_elu_ms: f64,
+    pub three: Conv,
+    pub one: Conv,
+    pub add_ms: f64,
 }
 
 #[derive(Default, Debug, Serialize)]
