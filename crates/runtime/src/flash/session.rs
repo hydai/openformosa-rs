@@ -54,6 +54,61 @@ fn select_metal<T>(
     }
 }
 
+/// Compile the pipelines on the calling thread while another thread verifies a snapshot.
+/// Loading keeps verification errors ahead of backend errors and uploads only verified weights.
+pub struct PreparedMetal {
+    #[cfg(target_os = "macos")]
+    options: MetalOptions,
+    #[cfg(target_os = "macos")]
+    selection: Result<(crate::ops::metal::Metal, bool, Option<String>)>,
+}
+
+impl PreparedMetal {
+    pub fn new(options: MetalOptions) -> Self {
+        #[cfg(not(target_os = "macos"))]
+        let _ = options;
+        Self {
+            #[cfg(target_os = "macos")]
+            options,
+            #[cfg(target_os = "macos")]
+            selection: select_metal(options.tensor_ops, crate::ops::metal::Metal::flash),
+        }
+    }
+
+    pub fn load(self, snapshot: Snapshot, allow_cpu: bool) -> Result<Model> {
+        #[cfg(target_os = "macos")]
+        let error = match self.selection {
+            Ok((engine, tensor_ops, tensor_fallback)) => {
+                let backend = format!("metal:{}", engine.name());
+                let network = Box::new(Graph::configured(
+                    engine,
+                    &snapshot.0,
+                    self.options.reuse_workspace,
+                    self.options.gpu_argmax,
+                )?);
+                return Ok(Model {
+                    network,
+                    frontend: Frontend::default(),
+                    tokenizer: snapshot.1,
+                    backend,
+                    fallback: None,
+                    tensor_ops,
+                    tensor_fallback,
+                });
+            }
+            Err(e) => e,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let error = anyhow::anyhow!("Metal requires macOS");
+        if !allow_cpu {
+            return Err(error);
+        }
+        let mut model = Model::cpu(snapshot)?;
+        model.fallback = Some(error.to_string());
+        Ok(model)
+    }
+}
+
 pub struct Model {
     network: Box<dyn Network>,
     frontend: Frontend,
@@ -94,36 +149,7 @@ impl Model {
         allow_cpu: bool,
         options: MetalOptions,
     ) -> Result<Self> {
-        #[cfg(target_os = "macos")]
-        let error = match select_metal(options.tensor_ops, crate::ops::metal::Metal::flash) {
-            Ok((engine, tensor_ops, tensor_fallback)) => {
-                let backend = format!("metal:{}", engine.name());
-                let network = Box::new(Graph::configured(
-                    engine,
-                    &snapshot.0,
-                    options.reuse_workspace,
-                    options.gpu_argmax,
-                )?);
-                return Ok(Self {
-                    network,
-                    frontend: Frontend::default(),
-                    tokenizer: snapshot.1,
-                    backend,
-                    fallback: None,
-                    tensor_ops,
-                    tensor_fallback,
-                });
-            }
-            Err(e) => e,
-        };
-        #[cfg(not(target_os = "macos"))]
-        let error = anyhow::anyhow!("Metal requires macOS ({options:?})");
-        if !allow_cpu {
-            return Err(error);
-        }
-        let mut model = Self::cpu(snapshot)?;
-        model.fallback = Some(error.to_string());
-        Ok(model)
+        PreparedMetal::new(options).load(snapshot, allow_cpu)
     }
     /// A session owns one fixed prompt and a private, bounded acoustic workspace.
     pub fn session(&self, language: &str) -> Result<Session<'_>> {

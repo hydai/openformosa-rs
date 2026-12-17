@@ -22,4 +22,4 @@ fn argmax(row: &[f32; CLASSES]) -> u32 {
     best as u32
 }
 mod session;
-pub use session::{Event, MetalOptions, Model, Session, Snapshot};
+pub use session::{Event, MetalOptions, Model, PreparedMetal, Session, Snapshot};

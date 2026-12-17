@@ -2,7 +2,10 @@ use super::Device;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use openformosa_rs_runtime::{
-    flash::{CAPACITY, CHUNK, Event, Frontend, MELS, MetalOptions, Model, SAMPLE_RATE, Snapshot},
+    flash::{
+        CAPACITY, CHUNK, Event, Frontend, MELS, MetalOptions, Model, PreparedMetal, SAMPLE_RATE,
+        Snapshot,
+    },
     sha256,
 };
 use serde_json::json;
@@ -39,8 +42,11 @@ pub(super) struct Options {
     /// Copy scores to the CPU for greedy CTC selection.
     #[arg(long)]
     cpu_argmax: bool,
+    /// Complete snapshot verification before starting Metal setup.
+    #[arg(long)]
+    serial_load: bool,
     /// Inspect up to 286720 samples with the CPU frontend. No weights or transcription.
-    #[arg(long,conflicts_with_all=["model","stream","tensor_ops","no_tensor_ops","no_workspace_cache","cpu_argmax","language","device"])]
+    #[arg(long,conflicts_with_all=["model","stream","tensor_ops","no_tensor_ops","no_workspace_cache","cpu_argmax","serial_load","language","device"])]
     features_only: bool,
 }
 
@@ -166,19 +172,35 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         "Flash Core ML unavailable, use cpu or metal"
     );
     *code = 3;
-    let snapshot = Snapshot::open(&dir).context("verifying local Flash FP32 snapshot")?;
-    *code = 4;
+    let verify = || Snapshot::open(&dir).context("verifying local Flash FP32 snapshot");
     let model = match args.device {
-        Device::Cpu => Model::cpu(snapshot)?,
-        Device::Metal | Device::Auto => Model::metal_with_options(
-            snapshot,
-            matches!(args.device, Device::Auto),
-            MetalOptions {
+        Device::Cpu => {
+            let snapshot = verify()?;
+            *code = 4;
+            Model::cpu(snapshot)?
+        }
+        Device::Metal | Device::Auto => std::thread::scope(|scope| {
+            let options = MetalOptions {
                 reuse_workspace: !args.no_workspace_cache,
                 gpu_argmax: !args.cpu_argmax,
                 tensor_ops: (args.tensor_ops || args.no_tensor_ops).then_some(args.tensor_ops),
-            },
-        )?,
+            };
+            // Keep the Metal device on this thread. Failure to start a verifier
+            // only disables overlap and never bypasses snapshot validation.
+            let (snapshot, prepared) = if !args.serial_load
+                && let Ok(task) = std::thread::Builder::new().spawn_scoped(scope, verify)
+            {
+                let prepared = PreparedMetal::new(options);
+                let snapshot = task
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Flash snapshot verifier panicked"))??;
+                (snapshot, prepared)
+            } else {
+                (verify()?, PreparedMetal::new(options))
+            };
+            *code = 4;
+            prepared.load(snapshot, matches!(args.device, Device::Auto))
+        })?,
         Device::Coreml => unreachable!(),
     };
     if let Some(reason) = &model.fallback {
@@ -251,11 +273,22 @@ mod tests {
                 && !defaults.tensor_ops
                 && !defaults.cpu_argmax
                 && !defaults.no_workspace_cache
+                && !defaults.serial_load
         );
-        let plain = parse(&["--no-tensor-ops", "--cpu-argmax", "--no-workspace-cache"])
-            .unwrap()
-            .opts;
-        assert!(plain.no_tensor_ops && plain.cpu_argmax && plain.no_workspace_cache);
+        let plain = parse(&[
+            "--no-tensor-ops",
+            "--cpu-argmax",
+            "--no-workspace-cache",
+            "--serial-load",
+        ])
+        .unwrap()
+        .opts;
+        assert!(
+            plain.no_tensor_ops
+                && plain.cpu_argmax
+                && plain.no_workspace_cache
+                && plain.serial_load
+        );
         assert!(parse(&["--tensor-ops", "--no-tensor-ops"]).is_err());
     }
 
