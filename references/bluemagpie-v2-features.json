@@ -1,0 +1,29 @@
+{
+  "source": "458703a48557e323c15956ba1819e5e9877a9567",
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "format": "OFfeats1",
+  "cut": {
+    "keys": 937701,
+    "slots": 2097152,
+    "longest_probe": 31,
+    "utf8": 12735832
+  },
+  "postag": {
+    "keys": 166261,
+    "slots": 524288,
+    "longest_probe": 16,
+    "utf8": 2774804
+  },
+  "unigram": {
+    "keys": 43100,
+    "slots": 131072,
+    "longest_probe": 11,
+    "utf8": 326843
+  },
+  "files": {
+    "features.bin": {
+      "bytes": 31435831,
+      "sha256": "a288a8f5febbf8797ec6d90c4894a65f40dc6abd1d414eef577118f648895280"
+    }
+  }
+}

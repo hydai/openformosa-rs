@@ -662,6 +662,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "openformosa-pku"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "openformosa-runtime"
 version = "0.1.0"
 dependencies = [
@@ -673,6 +680,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "onig",
+ "openformosa-pku",
  "rayon",
  "rustfft",
  "serde",

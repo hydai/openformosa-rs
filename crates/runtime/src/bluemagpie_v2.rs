@@ -12,6 +12,7 @@ pub mod plain;
 pub mod plan;
 pub mod rules;
 pub mod split;
+pub use openformosa_pku as viterbi;
 pub(crate) mod voice_ops;
 use crate::{
     Artifact, HIDDEN, TOKENS, Timing,

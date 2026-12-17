@@ -1,0 +1,14 @@
+{
+  "cut": {
+    "tags": 5,
+    "features": 937701,
+    "weights_sha256": "a2f89f24ab6155b839fc08783c11180e8a481b95e7464af69ccf18e724146090",
+    "labels_sha256": "7812844618300b5ef6de733022c9755a0887bb19421d23c43e8f7017db118ff2"
+  },
+  "postag": {
+    "tags": 35,
+    "features": 166261,
+    "weights_sha256": "c2b991a0c237342524801ebdc97da39210820d36970c2995e5913d361fa04ed8",
+    "labels_sha256": "2ed9fa11863ac8119cde29983066246534964469f70e8cb52021c315bc11ae41"
+  }
+}

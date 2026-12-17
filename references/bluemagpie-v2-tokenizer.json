@@ -1,0 +1,69 @@
+{
+  "source": "458703a48557e323c15956ba1819e5e9877a9567",
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "default_sha256": "3cf450d95719d51883fa49291302b9032372064d86805b130bb2ea0223196c67",
+  "dictionary": {
+    "keys": 389925,
+    "slots": 1048576,
+    "longest_probe": 18,
+    "utf8": 4136025
+  },
+  "files": {
+    "dictionary.bin": {
+      "bytes": 9890053,
+      "sha256": "5f1811827518caa641b7cd5f907cfee6c1fabb2682c7491c5616fe5cf6446d93"
+    },
+    "cut.f64": {
+      "bytes": 37508240,
+      "sha256": "a2f89f24ab6155b839fc08783c11180e8a481b95e7464af69ccf18e724146090"
+    },
+    "postag.f64": {
+      "bytes": 46562880,
+      "sha256": "c2b991a0c237342524801ebdc97da39210820d36970c2995e5913d361fa04ed8"
+    }
+  },
+  "cut": [
+    "B",
+    "B_single",
+    "I",
+    "I_end",
+    "I_first"
+  ],
+  "postag": [
+    "a",
+    "ad",
+    "an",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l",
+    "m",
+    "n",
+    "nr",
+    "ns",
+    "nt",
+    "nx",
+    "nz",
+    "o",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "v",
+    "vd",
+    "vn",
+    "vx",
+    "w",
+    "x",
+    "y",
+    "z"
+  ]
+}

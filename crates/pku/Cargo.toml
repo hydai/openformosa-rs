@@ -1,0 +1,13 @@
+[package]
+name = "openformosa-pku"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+
+# Keep the host bridge independent of the renderer and optional OpenCV.
+[[example]]
+name = "bluemagpie_v2_viterbi"
+crate-type = ["cdylib"]
