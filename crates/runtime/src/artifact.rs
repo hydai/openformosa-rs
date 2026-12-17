@@ -226,10 +226,19 @@ fn validate_index(index: &Index) -> Result<()> {
 
 fn verify(bytes: &[u8], pin: &FilePin) -> Result<()> {
     ensure!(
-        format!("{:x}", Sha256::digest(bytes)) == pin.sha256,
+        sha256(bytes) == pin.sha256,
         "SHA-256 mismatch, restore pinned file"
     );
     Ok(())
+}
+
+pub fn sha256(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(&mut out, "{byte:02x}").unwrap();
+    }
+    out
 }
 
 impl Artifact {
