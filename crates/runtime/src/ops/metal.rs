@@ -38,6 +38,7 @@ enum Encoding {
 
 enum Tts {
     MixedText,
+    V1,
 }
 impl Metal {
     pub(crate) fn mixed_text(tensor_ops: bool) -> Result<Self> {
@@ -52,6 +53,9 @@ impl Metal {
     #[cfg(feature = "ocr")]
     pub(crate) fn vision(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, true, None)
+    }
+    pub(crate) fn magpie(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false, false, Some(Tts::V1))
     }
     fn compile(tensor_ops: bool, flash: bool, vision: bool, magpie: Option<Tts>) -> Result<Self> {
         ensure!(
@@ -129,6 +133,14 @@ impl Metal {
                     "ocr_attention",
                 ];
             }
+        }
+        if let Some(Tts::V1) = magpie {
+            ensure!(
+                device.recommendedMaxWorkingSetSize() >= 8_000_000_000,
+                "insufficient working set for BlueMagpie"
+            );
+            source.push_str(include_str!("../bluemagpie/acoustic.metal"));
+            kernels.extend(["magpie_rms", "magpie_rope", "magpie_attention"]);
         }
         if tensor_ops {
             ensure!(
@@ -319,6 +331,7 @@ impl Encoder<Buffer> for Commands<'_> {
         // small norms and paired Q/K, for which one SIMD group is sufficient.
         let (name, params, threads) = match op {
             Op::Flash(op) => op.dispatch(),
+            Op::Magpie(op) => op.dispatch(),
             #[cfg(feature = "ocr")]
             Op::Vision(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),

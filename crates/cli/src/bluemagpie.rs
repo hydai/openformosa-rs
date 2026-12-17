@@ -1,0 +1,147 @@
+use super::Device;
+use anyhow::{Context, Result, ensure};
+use clap::Args;
+use openformosa_runtime::{
+    bluemagpie::{self, Model, SAMPLE_RATE, Snapshot},
+    sha256,
+};
+use serde_json::json;
+use std::{
+    fs::File,
+    io::{Cursor, Write},
+    path::PathBuf,
+    time::Instant,
+};
+
+#[derive(Args)]
+pub(super) struct Options {
+    /// Directory produced by convert_bluemagpie.py.
+    #[arg(long)]
+    model: PathBuf,
+    #[arg(long)]
+    text: String,
+    /// Create a mono WAV file. Existing paths are never overwritten.
+    #[arg(long)]
+    output: PathBuf,
+    #[arg(long, value_enum, default_value = "auto")]
+    device: Device,
+    /// Enable experimental Metal 4 FP32 tiles. Requires --device metal.
+    #[arg(long)]
+    tensor_ops: bool,
+    /// Use the bundled Speaker B vector. The vector and its speech are for research only.
+    #[arg(long)]
+    research_speaker_b: bool,
+    /// Reuse this seed at the beginning of each text chunk.
+    #[arg(long, default_value_t = 314159)]
+    seed: u32,
+    #[arg(long, default_value_t = 10)]
+    steps: usize,
+    #[arg(long, default_value_t = 2.)]
+    cfg: f32,
+    /// Per chunk. One patch spans 160 ms.
+    #[arg(long, default_value_t = 160)]
+    max_patches: usize,
+    #[arg(long, default_value_t = 80)]
+    max_chars: usize,
+}
+
+fn pcm16(samples: &[f32]) -> Result<Vec<u8>> {
+    let mut bytes = Cursor::new(Vec::new());
+    let mut writer = hound::WavWriter::new(
+        &mut bytes,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for &x in samples {
+        ensure!(x.is_finite(), "nonfinite waveform");
+        writer.write_sample((x * 32768.).round() as i16)?;
+    }
+    writer.finalize()?;
+    Ok(bytes.into_inner())
+}
+
+pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
+    *code = 2;
+    let opt = bluemagpie::Options {
+        seed: args.seed,
+        steps: args.steps,
+        cfg: args.cfg,
+        max_patches: args.max_patches,
+        max_chars: args.max_chars,
+    };
+    opt.chunks(&args.text)?;
+    ensure!(
+        !args.tensor_ops || matches!(args.device, Device::Metal),
+        "--tensor-ops requires --device metal"
+    );
+    ensure!(!args.output.try_exists()?, "output path already exists");
+    *code = 4;
+    ensure!(
+        !matches!(args.device, Device::Coreml),
+        "BlueMagpie V1 has no Core ML backend"
+    );
+    *code = 3;
+    let start = Instant::now();
+    let voice = if args.research_speaker_b {
+        eprintln!("Speaker B and speech synthesized with it are for research only.");
+        Some(bluemagpie::research_speaker_b(&args.model)?)
+    } else {
+        None
+    };
+    let s = Snapshot::open(&args.model)?;
+    let verified_ms = start.elapsed().as_secs_f64() * 1000.;
+    *code = 4;
+    let model = match args.device {
+        Device::Cpu => Model::cpu(s)?,
+        Device::Metal | Device::Auto => {
+            Model::metal(s, matches!(args.device, Device::Auto), args.tensor_ops)?
+        }
+        Device::Coreml => unreachable!(),
+    };
+    let load_ms = start.elapsed().as_secs_f64() * 1000.;
+    *code = 5;
+    if let Some(reason) = &model.fallback {
+        eprintln!("Metal unavailable, using CPU: {reason}");
+    }
+    let begin = Instant::now();
+    let speech = model.speak(&args.text, voice.as_ref(), opt)?;
+    let wall_ms = begin.elapsed().as_secs_f64() * 1000.;
+    let capped = speech.chunks.iter().any(|c| c.reason == "max_len");
+    if capped {
+        eprintln!("Reached --max-patches. Speech may be truncated.");
+    }
+    let wav = pcm16(&speech.audio)?;
+    File::create_new(&args.output)
+        .context("cannot create WAV")?
+        .write_all(&wav)?;
+    let seconds = speech.audio.len() as f64 / f64::from(SAMPLE_RATE);
+    println!(
+        "{}",
+        json!({"model":"bluemagpie-v1","backend":model.backend,"fallback":model.fallback,
+        "tensor_ops":args.tensor_ops,"audio_vae":"cpu","research_speaker_b":args.research_speaker_b,
+        "seed":args.seed,"steps":args.steps,"cfg":args.cfg,"max_patches":args.max_patches,"max_chars":args.max_chars,
+        "sample_rate":SAMPLE_RATE,"samples":speech.audio.len(),"seconds":seconds,"wav_sha256":sha256(&wav),
+        "peak":speech.audio.iter().copied().map(f32::abs).fold(0.,f32::max),
+        "clipped":speech.audio.iter().filter(|x|x.abs()>=1.).count(),"capped":capped,"chunks":speech.chunks,
+        "verified_ms":verified_ms,"load_ms":load_ms,"wall_ms":wall_ms,"rtf":wall_ms/1000./seconds,
+        "peak_rss_bytes":super::rss::peak_rss_bytes()})
+    );
+    Ok(())
+}
+
+#[test]
+fn pcm16_is_mono_and_saturates() -> Result<()> {
+    let mut reader = hound::WavReader::new(Cursor::new(pcm16(&[-1., 0., 0.5, 1.])?))?;
+    assert_eq!(reader.spec().channels, 1);
+    assert_eq!(reader.spec().sample_rate, 48000);
+    assert_eq!(
+        reader.samples::<i16>().collect::<Result<Vec<_>, _>>()?,
+        [-32768, 0, 16384, 32767]
+    );
+    assert!(pcm16(&[f32::NAN]).is_err());
+    Ok(())
+}

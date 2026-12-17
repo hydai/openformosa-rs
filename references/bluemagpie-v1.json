@@ -1,0 +1,94 @@
+{
+  "repo": "OpenFormosa/BlueMagpie-TTS",
+  "commit": "1aef3579454af9bea0323a35f68a916684012759",
+  "revision": "b395556e062d45131d7df27d81a62c02f3a85783",
+  "barbet": "576e9aefb0f0571d93c839bda01c94ac8abd20a2",
+  "files": {
+    "audiovae.pth": {
+      "bytes": 376972749,
+      "sha256": "cc01a2d5d817910f185d959f8bb23d1a5ab80c9a03b7398ac86d7457cb663332",
+      "git_blob": "ef05647ce411bffb4dcb1c4d19faf69357f3053f"
+    },
+    "checkpoints/speaker_b_embedding.pt": {
+      "bytes": 2621,
+      "sha256": "e9556e14723c140985a104c1659d1ff8a5078d2fa28ce2fb756f04906641a8a7",
+      "git_blob": "e4ecb25a6e50b54c9587b3b60482c8dd4f8e551d"
+    },
+    "config.json": {
+      "bytes": 7667,
+      "sha256": "b299f68aa8ee5f11953fc708b305a7db35b931ce0fa68b564199e0b82c8c4e68",
+      "git_blob": "867f3f5a8eae1aa8dff973b83a8c41f5941b1a09"
+    },
+    "pytorch_model.bin": {
+      "bytes": 7800079543,
+      "sha256": "075a553b0981ca0ce8fe77bd9f802fe253bdf0e9f17fbc88fc2b8ae74ad11d3f",
+      "git_blob": "4053d6eb075df0f36037d32f3e8954e5da29e6a4"
+    },
+    "release_metadata.json": {
+      "bytes": 4958,
+      "sha256": "edb8aa1c90d27a5b68bb746c7314149e67e16ccd44a10ad88adc75425b38288f",
+      "git_blob": "6f09857b77d9e98292ea25e649517e2040101415"
+    },
+    "tokenizer.json": {
+      "bytes": 9357159,
+      "sha256": "17719160807d4450cd86f9267039d8f72a054b055c768fbbd9261b6bcc95eba3",
+      "git_blob": "93eb11cd3ad1935a7b0012c0abda9ce5495d2c3d"
+    },
+    "tokenizer_config.json": {
+      "bytes": 5980,
+      "sha256": "ec4f4ed2b5d61d8cbb706670059df76edbf214b5345d3b257711272e5f12965b",
+      "git_blob": "f2027478c451b2ca97a06a670033a5ba52f1ad5e"
+    }
+  },
+  "research_only": [
+    "checkpoints/speaker_b_embedding.pt"
+  ],
+  "source_sha256": {
+    "src/bluemagpie/__init__.py": "f67921bd6ecc2248929c9d4a22d124f76785195d337cb3c4625f5a932dcab654",
+    "src/bluemagpie/_vendor/__init__.py": "faef90c5308aa674ca496bf4e200fca32474b8d0cc7e9d8a8dada2b614c7af5b",
+    "src/bluemagpie/_vendor/voxcpm/__init__.py": "ea91c0bddd32dfac4b063a94cad6055f26805bb2387f4ef2985cdd4fecb2eafa",
+    "src/bluemagpie/_vendor/voxcpm/model/__init__.py": "5d342ddaf5bc12965a817de0e970f703a343e4f1859c3ed67e3c23329da0a92e",
+    "src/bluemagpie/_vendor/voxcpm/model/utils.py": "cea16e1ab57f15129a7f5dec13c428bd14a771221abcf17dd0a90b3d65e763a2",
+    "src/bluemagpie/_vendor/voxcpm/model/voxcpm2.py": "9c4f1e08495e727ce339e5da93347237b81f386398a783b79c66eb206c3397f6",
+    "src/bluemagpie/_vendor/voxcpm/modules/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/bluemagpie/_vendor/voxcpm/modules/audiovae/__init__.py": "bf72e27063eac02f332ae0489696ecca8c0ceb7a0a41f0af54ca8f1c6f145abf",
+    "src/bluemagpie/_vendor/voxcpm/modules/audiovae/audio_vae.py": "cabe57717c94437ace644b8da7fa4db811a5bdacb437e341a875f890bf8308f9",
+    "src/bluemagpie/_vendor/voxcpm/modules/audiovae/audio_vae_v2.py": "4a8c6f30ad3aa1e18c405cc103de617c125b21894d84d98a377930ca0ca7c429",
+    "src/bluemagpie/_vendor/voxcpm/modules/layers/__init__.py": "4578ed00894dce44a30e2cb153f9ade69382391a0530d718a52634a1beb43c1a",
+    "src/bluemagpie/_vendor/voxcpm/modules/layers/lora.py": "8071035d19057bee86f61c3261c63193b234e49312b122eb635074984375b534",
+    "src/bluemagpie/_vendor/voxcpm/modules/layers/scalar_quantization_layer.py": "3e8c661a0eae8ecbf5abbebbea8971a962e95ebef8ea887b5ca4796d9436ca9d",
+    "src/bluemagpie/_vendor/voxcpm/modules/locdit/__init__.py": "a22d80973102835a5edcca027e59cefc611a6d2afec1af98690727bcfc4b3685",
+    "src/bluemagpie/_vendor/voxcpm/modules/locdit/local_dit.py": "d6e82cee3f5157724b1c998325163c96fe1fff5f11a733c89faacafe9987223b",
+    "src/bluemagpie/_vendor/voxcpm/modules/locdit/local_dit_v2.py": "7ea51eb5acc8475ffa41649852ee8d5d3f2a601b962f313f9e1c7eb109542b2f",
+    "src/bluemagpie/_vendor/voxcpm/modules/locdit/unified_cfm.py": "94fb6a87cdb8a869107e188232914745cdbb74997b5c73e7492fc398318e1946",
+    "src/bluemagpie/_vendor/voxcpm/modules/locenc/__init__.py": "257ee6d2ee516f7065573180c7c2b175b06e7c59b8b89998b34b6ffafd7bb332",
+    "src/bluemagpie/_vendor/voxcpm/modules/locenc/local_encoder.py": "ab1d3c5b4028573495e2bc57d548af0310a577cee04c57055aaafcf94a1e1729",
+    "src/bluemagpie/_vendor/voxcpm/modules/minicpm4/__init__.py": "c2d6c1a428844a709d88e0312f07a79f337b4cfd58334756013786510e399f11",
+    "src/bluemagpie/_vendor/voxcpm/modules/minicpm4/cache.py": "644acd3bf7cf8313f2ba285f68c41967fcedb57e5f5d8f38a883acc385ee030d",
+    "src/bluemagpie/_vendor/voxcpm/modules/minicpm4/config.py": "5bed3ea87242f0ad5d0e8d80d602eea4373c9d175e26f5bb324b3c93ad7db36d",
+    "src/bluemagpie/_vendor/voxcpm/modules/minicpm4/model.py": "0733349295d13b2ec57e979058fa64becec821b9bd475e188eb4033fc016d2d2",
+    "src/bluemagpie/adapter.py": "b400ff3b6795d4d0d8f8a146478ab42f733e2526c56a005ef8c13eb8825887e6",
+    "src/bluemagpie/audio.py": "ac89f862da42e22f5c72ccbe6f7e7bc855d51ff5130684bdaad76a67fbf82245",
+    "src/bluemagpie/audio_wsola.py": "1c70afd64480211d864623f3fa91ed5d41362beffe4a09f0aaaaa33aaf47cffc",
+    "src/bluemagpie/centroid.py": "bfbd26da10618fd3cff7bc9a760bf12ffe5570425b5c9b4b7da2e16728ecf1c8",
+    "src/bluemagpie/conditioning.py": "59d93abefa085896f5c4f8dbdd0ea1543fa1cad3d4774a2f2ea2b9623d3f2e99",
+    "src/bluemagpie/config.py": "7a72a4ce346287906574c7d57db5f516dfe1d8f2602a319a1e6b48de04b0ffff",
+    "src/bluemagpie/duration_prior.py": "7f492327515bfd4808d72493ea1aab149cd74b048db328c6a183686ccef21b86",
+    "src/bluemagpie/loading.py": "3f329dd54e2d323855e536aceceb902b4d8dd599af7d2c8a02305bd2471b0478",
+    "src/bluemagpie/long_text.py": "a1b07863698e2742f045d53791a830cfe082da274211f1fecb70e3ea9636ee5e",
+    "src/bluemagpie/model.py": "449908331b7e0a4588c4ab8347890cf2ca95ad161520effac40bebff5139ce7c",
+    "src/bluemagpie/pace.py": "20a0f0dde7a4b126e9c253c6289a0c81cf76654f3863fbc35893a4bf1db796a7",
+    "src/bluemagpie/prompt_transcript.py": "37d3d7dbd737bf901a2cd7a9b6a3ed7518a7cb530e9c4ec86e64cc0eebf4d381",
+    "src/bluemagpie/prompting.py": "a315fba01ceb7b9d89030acffc913858f17822fd1e1f4b31d50a0a9d36f67643",
+    "src/bluemagpie/speaker_verifier.py": "65a09f6c06ce14dd43ba89f25892d494b8a64b88240697c6ec927318830c50f7",
+    "src/bluemagpie/text_normalization.py": "b48d07078ed21954406c55a0b191e534bda2e7875d6587c4e3a060ede7e5e3b8",
+    "src/bluemagpie/tslm.py": "8477d2defdc2be865695493ab7f34da4e18f356b5a8ee967f6b97ee7e8bb285d",
+    "NOTICE": "679df1301671611cb5983d6e9986e5e8b57f7237ae7770e4ecd9471930d31b96"
+  },
+  "barbet_sha256": {
+    "src/barbet/__init__.py": "97beba2e7237d739f6b6337555c26dc44a6e1213c99e6f6c645e2b2c8cd0828f",
+    "src/barbet/configuration_barbet.py": "73543c3d912821a16331a84ee258e6e334f229dadf16263c29f033ed8d7e25d9",
+    "src/barbet/megatron_long_context.py": "a240096200718588df4d4307d2a2013eb7bffd8b142b1aae97cff1815056851c",
+    "src/barbet/modeling_barbet.py": "d2ae9f736b8def9ff1c8e592e60e94dc4e3042838cf28311b1d9060b4c1316ee"
+  }
+}

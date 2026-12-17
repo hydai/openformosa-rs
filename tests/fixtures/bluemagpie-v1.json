@@ -1,0 +1,10 @@
+{
+  "seed": 314159,
+  "cases": [
+    {"name":"plain","text":"早安，臺灣。","speaker":false,"steps":10,"max":32},
+    {"name":"speaker","text":"早安，臺灣。","speaker":true,"steps":10,"max":32},
+    {"name":"mixed","text":"今天的 meeting 改到下午三點。","speaker":true,"steps":10,"max":48},
+    {"name":"cap","text":"今天是星期天。","speaker":true,"steps":4,"max":2}
+  ],
+  "inputs": ["你好 ,  世界!!?", "時間 10:30, 價格 3.14。", "ＡＢＣ１２３... 你好！", "ㄅㄆㄇˇ", "Hi... OK?!", "‘Hello’（臺灣）", "OpenFormosa v1.0", "天氣很好。今天天氣很好！明天一起出門，好嗎？"]
+}

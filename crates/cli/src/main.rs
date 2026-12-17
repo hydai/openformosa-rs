@@ -6,6 +6,7 @@ use std::{path::PathBuf, process::ExitCode, time::Instant};
 mod asr;
 mod bench;
 mod blackbear;
+mod bluemagpie;
 mod rss;
 #[cfg(feature = "ocr")]
 mod sikadeer;
@@ -46,6 +47,8 @@ struct Inference {
 
 #[derive(Subcommand)]
 enum Command {
+    /// BlueMagpie V1 text to 48 kHz PCM16 WAV (experimental).
+    Tts(bluemagpie::Options),
     /// SikaDeer OCR with optional line and form checks (experimental).
     #[cfg(feature = "ocr")]
     Ocr(sikadeer::Options),
@@ -137,6 +140,7 @@ fn execute(code: &mut u8) -> Result<()> {
     match options.command {
         #[cfg(feature = "ocr")]
         Command::Ocr(args) => sikadeer::run(args, code)?,
+        Command::Tts(args) => bluemagpie::run(args, code)?,
         Command::Asr(args) => asr::run(args, code)?,
         Command::Blackbear(args) => blackbear::run(args, code)?,
         Command::Inspect { model, prompt } => {

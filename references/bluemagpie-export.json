@@ -1,0 +1,24 @@
+{
+  "revision": "b395556e062d45131d7df27d81a62c02f3a85783",
+  "format": 1,
+  "files": {
+    "model.safetensors": {
+      "bytes": 7983048000,
+      "sha256": "66104fc1997f20e9d6e0dc1f18ec1ca19c23822fc54027d51a473e6c1c680cde",
+      "tensors": 923
+    },
+    "config.json": {
+      "bytes": 7667,
+      "sha256": "b299f68aa8ee5f11953fc708b305a7db35b931ce0fa68b564199e0b82c8c4e68"
+    },
+    "tokenizer.json": {
+      "bytes": 9357159,
+      "sha256": "17719160807d4450cd86f9267039d8f72a054b055c768fbbd9261b6bcc95eba3"
+    },
+    "research-speaker-b.f32": {
+      "bytes": 768,
+      "sha256": "67cd20e7ebdde857913f2e0bd722626fdb3224ec2f3bc9d5d0635c7b5272aa3d",
+      "usage": "research-only"
+    }
+  }
+}

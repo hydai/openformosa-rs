@@ -405,6 +405,7 @@ fn execute<const BF: bool>(op: Op, b: &[&Buffer]) {
     let out = &mut *b[0].borrow_mut();
     match op {
         Op::Flash(op) => op.cpu(out, b),
+        Op::Magpie(op) => op.cpu(out, b),
         #[cfg(feature = "ocr")]
         Op::Vision(op) => op.cpu(out, b),
         Op::Embed { rows } => {

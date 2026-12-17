@@ -395,7 +395,14 @@ impl<E: Engine> Forward for Work<'_, E> {
                         save(&format!("rotq{i}"), x, 2048)?;
                         save(&format!("rotk{i}"), key, 256)?;
                     }
-                    cmd.op(Op::Attention { rows, past }, &[z, x, key, value, tmp]);
+                    if self.model.mode == Mode::V1 && i % 4 != 0 {
+                        cmd.op(
+                            Op::Magpie(crate::bluemagpie::ops::Primitive::Window(rows, past, 8192)),
+                            &[z, x, key, value],
+                        );
+                    } else {
+                        cmd.op(Op::Attention { rows, past }, &[z, x, key, value, tmp]);
+                    }
                     if inspect {
                         save(&format!("attention{i}"), z, 2048)?;
                     } else if detail {

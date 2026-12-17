@@ -1,6 +1,7 @@
 //! Native Barbet, BlackBear-Flash and BlackBear inference.
 mod artifact;
 pub mod blackbear;
+pub mod bluemagpie;
 pub mod flash;
 #[cfg(feature = "ocr")]
 pub mod sikadeer;
