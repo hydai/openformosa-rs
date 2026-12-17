@@ -1,0 +1,24 @@
+SikaDeer-OCR
+Copyright 2026 OpenFormosa contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The code, documentation and model weights are covered by that license.
+
+The decoder is Barbet 1B by OpenFormosa (Apache License 2.0); its configuration,
+code and tokenizer are included in the barbet/ folder of the model release.
+
+Runtime dependencies (PyTorch, Transformers, Tokenizers, Safetensors, OpenCV,
+RapidFuzz, jsonschema, and optionally mamba-ssm and causal-conv1d) are installed
+separately and keep their own licenses.
+
+The example images in examples/ are synthetic: the names, phone numbers and
+other contents are made up and do not describe real people.
+
+Local modifications in this directory
+The SikaDeer-OCR inference algorithms from OpenFormosa/sikadeer-ocr
+at 79a74331ff611cd45c6935a15fe7464139fbca0d were adapted to Rust,
+C++ and Metal for single-image processing. The native implementation
+uses a different compute backend, line scheduling and output interface.
+Weights, upstream Python code and example images are not bundled.
+The test fixture tests/fixtures/sikadeer-print.txt is a manual
+transcription of the upstream synthetic_printed_page.jpg at that revision.

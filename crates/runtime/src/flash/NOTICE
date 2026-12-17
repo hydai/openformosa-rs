@@ -1,0 +1,14 @@
+BlackBear-Flash-ASR
+Copyright 2026 OpenFormosa Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The encoder layers, front end and CTC head are taken from BlackBear-ASR
+(github.com/OpenFormosa/blackbear-asr, Apache License 2.0).
+
+Acknowledgements
+We thank Taipei-1, NTU Speech Lab (臺大語音實驗室) and NTU SPML Lab for their support.
+
+
+openformosa-rs（2026-12-17）
+依 093daca8dead58a745c62c57f6e38db6e12dd088，將Flash 的音訊前端、編碼器、CTC 解碼與串流介面移植到 Rust，重寫 CPU 與 Metal 運算及記憶體配置。未隨附權重或 Triton 程式。

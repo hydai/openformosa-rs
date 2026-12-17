@@ -1,0 +1,128 @@
+{
+  "barbet-sft": {
+    "repo": "OpenFormosa/barbet-1b-structured-sft",
+    "revision": "75c13b17b811475afbffa7fd390b2acf19ed8f1a",
+    "files": {
+      "LICENSE": {
+        "path": "licenses/barbet-sft/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "bytes": 11358
+      },
+      "LICENSE_DATA.md": {
+        "path": "licenses/barbet-sft/LICENSE_DATA.md",
+        "sha256": "4e4376efb2f1d7290c297902beb8d6af7213ca4d83a5ac19a347acb4b624a99a",
+        "bytes": 604
+      },
+      "NOTICE": {
+        "path": "licenses/barbet-sft/NOTICE",
+        "sha256": "8548e388707a2db8f3cfc6be08a809d67104410a2bf97a00e205bea9d1fcb23c",
+        "bytes": 1302
+      },
+      "NOTICE.md": {
+        "path": "licenses/barbet-sft/NOTICE.md",
+        "sha256": "0c7a165361ff088af2ac453d71249f10e534e349172dd22c9fc56b35dcbc4eaa",
+        "bytes": 1302
+      }
+    }
+  },
+  "blackbear-asr": {
+    "repo": "OpenFormosa/blackbear-asr",
+    "revision": "fb9e3fb4b2fa596eb7222d17755205b800ac83ce",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/blackbear/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/blackbear/NOTICE",
+        "sha256": "94902dcb935d27e9a6a61cf3c1fb2e321b2711ad797696ed252236a077f723be",
+        "bytes": 559
+      }
+    }
+  },
+  "blackbear-flash": {
+    "repo": "OpenFormosa/blackbear-flash-asr",
+    "revision": "a5e204d67e99cf551a0036d79b6b72a770c4190b",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/flash/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/flash/NOTICE",
+        "sha256": "153085a0fd44fe4f8135941f098bc1ae5bd700afeded4dc5e52078b8f1a3f39b",
+        "bytes": 384
+      }
+    }
+  },
+  "sikadeer-ocr": {
+    "repo": "OpenFormosa/sikadeer-ocr",
+    "revision": "e6c04dcb17a9a38ddc8fbdcb53152b5087dc5012",
+    "files": {
+      "barbet/LICENSE": {
+        "path": "crates/runtime/src/sikadeer/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "bytes": 11358
+      }
+    }
+  },
+  "bluemagpie-v1": {
+    "repo": "OpenFormosa/BlueMagpie-TTS",
+    "revision": "b395556e062d45131d7df27d81a62c02f3a85783",
+    "files": {}
+  },
+  "bluemagpie-v2": {
+    "repo": "OpenFormosa/BlueMagpie-TTS-v2",
+    "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/bluemagpie_v2/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE.md": {
+        "path": "crates/runtime/src/bluemagpie_v2/NOTICE.md",
+        "sha256": "1fa3db868e4fb61a1b4a444baf6cc6e0d658595db550b21995dd4c2053b042e6",
+        "bytes": 2494
+      },
+      "third_party/mfa_mandarin/ATTRIBUTION.md": {
+        "path": "licenses/bluemagpie-v2/mfa_mandarin/ATTRIBUTION.md",
+        "sha256": "174e6d1b0c378432b30f1da0171ffc1280d4661a89fcc144679b3e093a1d8bae",
+        "bytes": 360
+      },
+      "watermark/LICENSE": {
+        "path": "crates/runtime/vendor/audioseal/LICENSE",
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+        "bytes": 1088
+      }
+    }
+  },
+  "barbet-v2": {
+    "repo": "OpenFormosa/barbet-1b-structured-sft",
+    "revision": "25f6d3f1b6e0ce24e14c6f57ea12fc5d461df521",
+    "files": {
+      "LICENSE": {
+        "path": "licenses/barbet-sft/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "bytes": 11358
+      },
+      "LICENSE_DATA.md": {
+        "path": "licenses/barbet-sft/LICENSE_DATA.md",
+        "sha256": "4e4376efb2f1d7290c297902beb8d6af7213ca4d83a5ac19a347acb4b624a99a",
+        "bytes": 604
+      },
+      "NOTICE": {
+        "path": "licenses/barbet-sft/NOTICE",
+        "sha256": "8548e388707a2db8f3cfc6be08a809d67104410a2bf97a00e205bea9d1fcb23c",
+        "bytes": 1302
+      },
+      "NOTICE.md": {
+        "path": "licenses/barbet-sft/NOTICE.md",
+        "sha256": "0c7a165361ff088af2ac453d71249f10e534e349172dd22c9fc56b35dcbc4eaa",
+        "bytes": 1302
+      }
+    }
+  }
+}

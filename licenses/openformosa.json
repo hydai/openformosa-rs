@@ -1,0 +1,102 @@
+{
+  "Barbet": {
+    "revision": "576e9aefb0f0571d93c839bda01c94ac8abd20a2",
+    "files": {
+      "LICENSE": {
+        "path": "licenses/Barbet/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      }
+    }
+  },
+  "blackbear-asr": {
+    "revision": "504dd66659859d184ad48d6aa502c74898298830",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/blackbear/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/blackbear/NOTICE",
+        "sha256": "94902dcb935d27e9a6a61cf3c1fb2e321b2711ad797696ed252236a077f723be",
+        "bytes": 559
+      },
+      "third_party/mamba_ssm_triton/LICENSE": {
+        "path": "licenses/mamba_ssm_triton/LICENSE",
+        "sha256": "760939b000194d04548ede6a857bbe735d1695d8422ec85955c8e2bd7f4b95c5",
+        "bytes": 11348
+      }
+    }
+  },
+  "blackbear-flash-asr": {
+    "revision": "093daca8dead58a745c62c57f6e38db6e12dd088",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/flash/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/flash/NOTICE",
+        "sha256": "153085a0fd44fe4f8135941f098bc1ae5bd700afeded4dc5e52078b8f1a3f39b",
+        "bytes": 384
+      }
+    }
+  },
+  "sikadeer-ocr": {
+    "revision": "79a74331ff611cd45c6935a15fe7464139fbca0d",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/sikadeer/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "bytes": 11358
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/sikadeer/NOTICE",
+        "sha256": "21fd481eb0bf1b0038cace4add4f2a5dfaac2d956d6096cf77ec6ed4d4d123b2",
+        "bytes": 698
+      }
+    }
+  },
+  "BlueMagpie-TTS": {
+    "revision": "1aef3579454af9bea0323a35f68a916684012759",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/bluemagpie/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE": {
+        "path": "crates/runtime/src/bluemagpie/NOTICE",
+        "sha256": "679df1301671611cb5983d6e9986e5e8b57f7237ae7770e4ecd9471930d31b96",
+        "bytes": 1731
+      },
+      "src/bluemagpie/_vendor/voxcpm/LICENSE": {
+        "path": "crates/runtime/src/bluemagpie/VOXCPM-LICENSE",
+        "sha256": "4f10acc209addacfad28293315c74c4cd648f771ee1263a748f1781d1e0265e4",
+        "bytes": 11298
+      },
+      "src/bluemagpie/_vendor/voxcpm/PROVENANCE.md": {
+        "path": "crates/runtime/src/bluemagpie/VOXCPM-PROVENANCE.md",
+        "sha256": "5d3e4c72a3c637418dad8c64e611c7401453667f9bb125851a0ce25045190539",
+        "bytes": 1699
+      }
+    }
+  },
+  "BlueMagpie-TTS-v2": {
+    "revision": "458703a48557e323c15956ba1819e5e9877a9567",
+    "files": {
+      "LICENSE": {
+        "path": "crates/runtime/src/bluemagpie_v2/LICENSE",
+        "sha256": "1ab68b1b0b6ed0540236dd5d0d6f7b5639c81ad683d7a6eaa0b6effeeba59a9d",
+        "bytes": 11307
+      },
+      "NOTICE.md": {
+        "path": "crates/runtime/src/bluemagpie_v2/NOTICE.md",
+        "sha256": "1fa3db868e4fb61a1b4a444baf6cc6e0d658595db550b21995dd4c2053b042e6",
+        "bytes": 2494
+      }
+    }
+  }
+}

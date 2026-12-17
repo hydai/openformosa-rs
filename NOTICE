@@ -1,0 +1,138 @@
+openformosa-rs
+Copyright 2026 openformosa-rs contributors
+
+Independent Rust port for Apple silicon. This distribution adapts the
+OpenFormosa projects listed below. OpenFormosa is not the publisher of
+this distribution. The port changes tensor storage, CPU and Metal kernels,
+scheduling, model conversion, validation, and the CLI. No model weights,
+speaker embeddings or evaluation recordings are included.
+
+For the complete upstream notices (including third-party credits),
+modifications, attribution and scope, see THIRD_PARTY_NOTICES.md, the
+component notices in crates/runtime, and licenses/. Retain these notices
+and the applicable license texts with redistributions.
+
+========================================================================
+OpenFormosa/Barbet @ 576e9aefb0f0571d93c839bda01c94ac8abd20a2
+
+Copyright 2026 OpenFormosa. Apache License 2.0.
+
+========================================================================
+OpenFormosa/blackbear-asr @ 504dd66659859d184ad48d6aa502c74898298830
+
+BlackBear-ASR
+Copyright 2026 OpenFormosa Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components
+- third_party/mamba_ssm_triton: Triton kernels of mamba-ssm 2.3.2.post1 (Tri Dao, Albert Gu), Apache License 2.0, unmodified.
+- The language model is a fine-tuned Barbet 1B; its code (modeling_barbet.py, configuration_barbet.py)
+  is from github.com/OpenFormosa/Barbet, Apache License 2.0.
+
+Acknowledgements
+We thank Taipei-1, NTU Speech Lab (臺大語音實驗室) and NTU SPML Lab for their support.
+
+========================================================================
+OpenFormosa/blackbear-flash-asr @ 093daca8dead58a745c62c57f6e38db6e12dd088
+
+BlackBear-Flash-ASR
+Copyright 2026 OpenFormosa Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The encoder layers, front end and CTC head are taken from BlackBear-ASR
+(github.com/OpenFormosa/blackbear-asr, Apache License 2.0).
+
+Acknowledgements
+We thank Taipei-1, NTU Speech Lab (臺大語音實驗室) and NTU SPML Lab for their support.
+
+========================================================================
+OpenFormosa/sikadeer-ocr @ 79a74331ff611cd45c6935a15fe7464139fbca0d
+
+SikaDeer-OCR
+Copyright 2026 OpenFormosa contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The code, documentation and model weights are covered by that license.
+
+The decoder is Barbet 1B by OpenFormosa (Apache License 2.0); its configuration,
+code and tokenizer are included in the barbet/ folder of the model release.
+
+Runtime dependencies (PyTorch, Transformers, Tokenizers, Safetensors, OpenCV,
+RapidFuzz, jsonschema, and optionally mamba-ssm and causal-conv1d) are installed
+separately and keep their own licenses.
+
+The example images in examples/ are synthetic: the names, phone numbers and
+other contents are made up and do not describe real people.
+
+========================================================================
+OpenFormosa/BlueMagpie-TTS @ 1aef3579454af9bea0323a35f68a916684012759
+
+BlueMagpie-TTS
+Copyright 2026 OpenFormosa contributors
+
+This product includes software developed by OpenBMB (VoxCPM,
+https://github.com/OpenBMB/VoxCPM), licensed under the Apache License 2.0.
+See src/bluemagpie/_vendor/voxcpm/LICENSE and PROVENANCE.md.
+
+License scope
+-------------
+
+Licensed under the Apache License, Version 2.0:
+- the source code and documentation in this repository;
+- the BlueMagpie V1 model weights and files published at
+  https://huggingface.co/OpenFormosa/BlueMagpie-TTS
+  (pytorch_model.bin, audiovae.pth, config.json, tokenizer.json,
+  tokenizer_config.json, release_metadata.json).
+
+NOT licensed under the Apache License 2.0 (research use only):
+- the bundled speaker vectors in the Hugging Face repository under
+  checkpoints/:
+    checkpoints/speaker_centroids.pt
+    checkpoints/hung_yi_lee_speaker_centroids.pt
+    checkpoints/speaker_b_embedding.pt
+
+The bundled speaker vectors, and speech synthesized with them, may be used
+for research only. They may not be used commercially or for any other
+purpose. For other uses, extract a speaker vector from your own voice, or
+from a voice whose owner has consented, and do not use the bundled vectors.
+
+授權範圍（中文）
+----------------
+
+以 Apache License 2.0 釋出：本 repository 的程式碼與文件，以及 Hugging Face
+上 BlueMagpie V1 的模型權重與檔案（同上列）。
+
+不在 Apache License 2.0 範圍內（僅限研究用途）：Hugging Face 上 checkpoints/
+底下的三個語者向量檔（同上列）。內附語者向量與用它們合成的語音，僅限研究用途，
+不得商用，也不得用於研究以外的用途。其他用途請用你自己或已取得本人同意的聲音，
+自行抽取語者向量。
+
+========================================================================
+OpenFormosa/BlueMagpie-TTS-v2 @ 458703a48557e323c15956ba1819e5e9877a9567
+
+# Notices
+
+BlueMagpie-TTS V2. Code, documentation and weights: Apache License 2.0 (`LICENSE`).
+The weights and the frozen text encoder are downloaded separately (`scripts/download_assets.py`).
+
+| Component | Where | Use | License |
+|---|---|---|---|
+| Barbet 1B structured SFT (`OpenFormosa/barbet-1b-structured-sft`) | downloaded by `scripts/download_assets.py` | frozen text encoder | Apache-2.0 |
+| CAM++ speaker verification model (3D-Speaker project): the ONNX file distributed with FunAudioLLM/CosyVoice, unchanged (sha256 `a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73`) | weights `third_party/campplus.onnx` | speaker embedding input; also scores voice similarity in `eval/` | Apache-2.0 |
+| CMU Pronouncing Dictionary | weights `third_party/cmudict.dict` | English lexicon | BSD-2-Clause |
+| Montreal Forced Aligner Mandarin dictionary `mandarin_taiwan_mfa` and G2P model | weights `third_party/mfa_mandarin/` | Mandarin readings of words | CC BY 4.0 (see its `ATTRIBUTION.md`) |
+| Montreal Forced Aligner 3.4.3: `PhonetisaurusRewriter`, `ChineseTokenizer` (copied) | `renderer-v5/mfa_lite/` | text front end without Kaldi | MIT |
+| Pynini (with OpenFst), spacy-pkuseg, dragonmapper, hanziconv | main environment (`requirements.txt`) | text front end | their own licenses |
+| Montreal Forced Aligner, Kaldi | fine-tuning environment (`environment-frontend.yml`) | forced alignment for fine-tuning | their own licenses |
+| 教育部《臺灣台語常用詞辭典》(Ministry of Education, Taiwan), open-data file `kautian.ods`, edition of 2026-12-06, unchanged | weights `tables/kautian.ods` | place accents for Taiwanese: `scripts/install_assets.py` builds `nan/models/accent_regions.json` from it on the user's machine; that table is not distributed | CC BY-ND 3.0 TW, <https://sutian.moe.edu.tw> |
+| AudioSeal (Meta) | weights `watermark/generator.pth`, package `audioseal` | watermark on every output (to have a clip checked, e-mail it to hello@openformosa.com) | MIT (code and weights) |
+| PyTorch, Transformers, ONNX Runtime and the other packages of `requirements.txt` | main environment | runtime | their own licenses |
+
+Which 3D-Speaker checkpoint the CAM++ ONNX file was exported from is not stated upstream.
+
+Part of the readings and words in `tables/han2tl.json`, `tables/tl_words.json` and `tables/tailo_syllables.json` come
+from 教育部《臺灣台語常用詞辭典》.
+
+Every other weight file was trained from scratch by the OpenFormosa community.

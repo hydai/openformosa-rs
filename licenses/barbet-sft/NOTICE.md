@@ -1,0 +1,26 @@
+# Provenance and third-party notices
+
+Copyright 2026 voidful.
+
+The project code, released SFT weights, documentation and bundled examples
+are licensed under the Apache License, Version 2.0. See LICENSE.
+This notice records attribution and scope; it does not modify the License.
+
+Barbet Structured SFT is distributed by voidful / OpenFormosa. The
+architecture follows the Open Formosa R2 family; the original tokenizer
+derives from `voidful/PangolinTokenizer`. The SFT dataset is
+`voidful/barbet-sft`. Exact revisions and source-report hashes are recorded
+in `provenance.json`.
+
+The HF runtime uses PyTorch, Transformers, Safetensors, Tokenizers,
+Hugging Face Hub, Mamba-SSM, causal-conv1d and Triton. These packages
+are installed as dependencies and retain their own upstream terms;
+this publication does not relicense them. Review their package notices
+when redistributing an environment.
+
+Dataset names and people in the bundled examples come from deterministic
+synthetic scenarios and do not describe real events. The original
+data-access statement is preserved in `LICENSE_DATA.md`. The
+owner separately licensed the examples bundled here under Apache-2.0; the
+full dataset remains a separate publication under its own terms.
+Historical private development text is not included in this repository.

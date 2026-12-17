@@ -1,0 +1,16 @@
+BlackBear-ASR
+Copyright 2026 OpenFormosa Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components
+- third_party/mamba_ssm_triton: Triton kernels of mamba-ssm 2.3.2.post1 (Tri Dao, Albert Gu), Apache License 2.0, unmodified.
+- The language model is a fine-tuned Barbet 1B; its code (modeling_barbet.py, configuration_barbet.py)
+  is from github.com/OpenFormosa/Barbet, Apache License 2.0.
+
+Acknowledgements
+We thank Taipei-1, NTU Speech Lab (臺大語音實驗室) and NTU SPML Lab for their support.
+
+
+openformosa-rs（2026-12-17）
+依 504dd66659859d184ad48d6aa502c74898298830，將BlackBear 的聲學編碼器、Barbet 接合層與串流解碼器移植到 Rust，重寫 CPU 與 Metal 運算及記憶體配置。未隨附權重或 Triton 程式。
