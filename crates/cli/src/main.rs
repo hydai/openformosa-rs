@@ -7,6 +7,8 @@ mod asr;
 mod bench;
 mod blackbear;
 mod rss;
+#[cfg(feature = "ocr")]
+mod sikadeer;
 
 #[derive(Parser)]
 #[command(version, about = "Local inference for OpenFormosa models")]
@@ -44,6 +46,9 @@ struct Inference {
 
 #[derive(Subcommand)]
 enum Command {
+    /// SikaDeer OCR with optional line and form checks (experimental).
+    #[cfg(feature = "ocr")]
+    Ocr(sikadeer::Options),
     /// Stream 16 kHz mono PCM through BlackBear-Flash, or check the audio frontend.
     Asr(asr::Options),
     /// Full BlackBear-ASR, including the task-specific Barbet decoder (experimental).
@@ -130,6 +135,8 @@ fn execute(code: &mut u8) -> Result<()> {
 
     *code = 3;
     match options.command {
+        #[cfg(feature = "ocr")]
+        Command::Ocr(args) => sikadeer::run(args, code)?,
         Command::Asr(args) => asr::run(args, code)?,
         Command::Blackbear(args) => blackbear::run(args, code)?,
         Command::Inspect { model, prompt } => {

@@ -406,6 +406,57 @@ impl Artifact {
 
     // SikaDeer stores just one copy of tied weights. Its entire decoder,
     // including A_log and D, was exported as BF16, unlike the SFT and ASR.
+    #[cfg(feature = "ocr")]
+    pub(crate) fn ocr_decoder(
+        pin: &Value,
+        tokenizer_bytes: &[u8],
+        config: &Value,
+        mmap: Mmap,
+        start: usize,
+        index: Index,
+    ) -> Result<Self> {
+        let mut manifest: Manifest = serde_json::from_str(MANIFEST)?;
+        validate_config(config, &manifest.profile)?;
+        let expected = expected();
+        ensure!(
+            index.len() == expected.len(),
+            "unexpected SikaDeer decoder tensor count"
+        );
+        for (name, (_, shape)) in expected {
+            let t = index
+                .get(&name)
+                .with_context(|| format!("missing decoder tensor {name}"))?;
+            ensure!(
+                t.dtype == Dtype::BF16 && t.shape == shape,
+                "unexpected decoder tensor {name}"
+            );
+        }
+        manifest.repo = pin["repo"].as_str().context("OCR repo")?.into();
+        manifest.revision = pin["revision"].as_str().context("OCR revision")?.into();
+        let tokenizer = Tokenizer::from_bytes(tokenizer_bytes)
+            .map_err(|e| anyhow::anyhow!("OCR tokenizer: {e}"))?;
+        ensure!(
+            tokenizer.get_vocab_size(true) == TOKENS,
+            "unexpected OCR vocabulary"
+        );
+        for (marker, id) in [
+            ("<s>", 114689),
+            ("</s>", EOS),
+            ("<|image_start|>", 114684),
+            ("<|image_end|>", 114685),
+            ("<|user_channel|>", 114658),
+            ("<|assistant_channel|>", 114659),
+            ("<|ocr|>", 114810),
+            ("<|bbox|>", 114811),
+        ] {
+            ensure!(
+                tokenizer.token_to_id(marker) == Some(id),
+                "unexpected id for {marker}"
+            );
+        }
+        Self::from_index(manifest, tokenizer, mmap, start, index)
+    }
+
     fn from_index(
         manifest: Manifest,
         tokenizer: Tokenizer,

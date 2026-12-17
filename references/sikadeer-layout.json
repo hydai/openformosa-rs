@@ -1,0 +1,282 @@
+{
+  "ctc.norm.bias": [
+    512
+  ],
+  "ctc.norm.weight": [
+    512
+  ],
+  "ctc.out.bias": [
+    13245
+  ],
+  "ctc.out.weight": [
+    13245,
+    512
+  ],
+  "ctc.up.bias": [
+    1024
+  ],
+  "ctc.up.weight": [
+    1024,
+    768
+  ],
+  "encoder.down1.0.bias": [
+    128
+  ],
+  "encoder.down1.0.weight": [
+    128
+  ],
+  "encoder.down1.1.bias": [
+    256
+  ],
+  "encoder.down1.1.weight": [
+    256,
+    128,
+    2,
+    2
+  ],
+  "encoder.down2.0.bias": [
+    256
+  ],
+  "encoder.down2.0.weight": [
+    256
+  ],
+  "encoder.down2.1.bias": [
+    768
+  ],
+  "encoder.down2.1.weight": [
+    768,
+    256,
+    2,
+    2
+  ],
+  "encoder.norm.bias": [
+    768
+  ],
+  "encoder.norm.weight": [
+    768
+  ],
+  "encoder.stage1.0.dw.bias": [
+    128
+  ],
+  "encoder.stage1.0.dw.weight": [
+    128,
+    1,
+    7,
+    7
+  ],
+  "encoder.stage1.0.fc1.bias": [
+    512
+  ],
+  "encoder.stage1.0.fc1.weight": [
+    512,
+    128
+  ],
+  "encoder.stage1.0.fc2.bias": [
+    128
+  ],
+  "encoder.stage1.0.fc2.weight": [
+    128,
+    512
+  ],
+  "encoder.stage1.0.gamma": [
+    128
+  ],
+  "encoder.stage1.0.norm.bias": [
+    128
+  ],
+  "encoder.stage1.0.norm.weight": [
+    128
+  ],
+  "encoder.stage1.1.dw.bias": [
+    128
+  ],
+  "encoder.stage1.1.dw.weight": [
+    128,
+    1,
+    7,
+    7
+  ],
+  "encoder.stage1.1.fc1.bias": [
+    512
+  ],
+  "encoder.stage1.1.fc1.weight": [
+    512,
+    128
+  ],
+  "encoder.stage1.1.fc2.bias": [
+    128
+  ],
+  "encoder.stage1.1.fc2.weight": [
+    128,
+    512
+  ],
+  "encoder.stage1.1.gamma": [
+    128
+  ],
+  "encoder.stage1.1.norm.bias": [
+    128
+  ],
+  "encoder.stage1.1.norm.weight": [
+    128
+  ],
+  "encoder.stage2.0.dw.bias": [
+    256
+  ],
+  "encoder.stage2.0.dw.weight": [
+    256,
+    1,
+    7,
+    7
+  ],
+  "encoder.stage2.0.fc1.bias": [
+    1024
+  ],
+  "encoder.stage2.0.fc1.weight": [
+    1024,
+    256
+  ],
+  "encoder.stage2.0.fc2.bias": [
+    256
+  ],
+  "encoder.stage2.0.fc2.weight": [
+    256,
+    1024
+  ],
+  "encoder.stage2.0.gamma": [
+    256
+  ],
+  "encoder.stage2.0.norm.bias": [
+    256
+  ],
+  "encoder.stage2.0.norm.weight": [
+    256
+  ],
+  "encoder.stage2.1.dw.bias": [
+    256
+  ],
+  "encoder.stage2.1.dw.weight": [
+    256,
+    1,
+    7,
+    7
+  ],
+  "encoder.stage2.1.fc1.bias": [
+    1024
+  ],
+  "encoder.stage2.1.fc1.weight": [
+    1024,
+    256
+  ],
+  "encoder.stage2.1.fc2.bias": [
+    256
+  ],
+  "encoder.stage2.1.fc2.weight": [
+    256,
+    1024
+  ],
+  "encoder.stage2.1.gamma": [
+    256
+  ],
+  "encoder.stage2.1.norm.bias": [
+    256
+  ],
+  "encoder.stage2.1.norm.weight": [
+    256
+  ],
+  "encoder.stem.0.bias": [
+    64
+  ],
+  "encoder.stem.0.weight": [
+    64,
+    3,
+    3,
+    3
+  ],
+  "encoder.stem.1.bias": [
+    64
+  ],
+  "encoder.stem.1.weight": [
+    64
+  ],
+  "encoder.stem.3.bias": [
+    128
+  ],
+  "encoder.stem.3.weight": [
+    128,
+    64,
+    3,
+    3
+  ],
+  "encoder.stem.4.bias": [
+    128
+  ],
+  "encoder.stem.4.weight": [
+    128
+  ],
+  "projector.fc1.bias": [
+    1536
+  ],
+  "projector.fc1.weight": [
+    1536,
+    3072
+  ],
+  "projector.fc2.bias": [
+    1536
+  ],
+  "projector.fc2.weight": [
+    1536,
+    1536
+  ],
+  "projector.gain": [],
+  "projector.row_sep": [
+    1536
+  ],
+  "block": {
+    "fc1.bias": [
+      3072
+    ],
+    "fc1.weight": [
+      3072,
+      768
+    ],
+    "fc2.bias": [
+      768
+    ],
+    "fc2.weight": [
+      768,
+      3072
+    ],
+    "g1": [
+      768
+    ],
+    "g2": [
+      768
+    ],
+    "norm1.bias": [
+      768
+    ],
+    "norm1.weight": [
+      768
+    ],
+    "norm2.bias": [
+      768
+    ],
+    "norm2.weight": [
+      768
+    ],
+    "proj.bias": [
+      768
+    ],
+    "proj.weight": [
+      768,
+      768
+    ],
+    "qkv.bias": [
+      2304
+    ],
+    "qkv.weight": [
+      2304,
+      768
+    ]
+  }
+}

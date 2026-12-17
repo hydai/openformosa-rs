@@ -1,0 +1,10 @@
+開放原始碼的臺灣文字辨識
+這是一頁合成的範例文件，用來展示 SikaDeer-OCR
+如何把印刷文件轉成 Markdown。文中的內容皆為
+虛構，不對應任何真實的人、事或機構。
+一、使用方式
+把文件拍照或掃描後上傳，選擇「轉成 Markdown」，
+就能得到保留標題與段落的文字。
+二、注意事項
+照片請盡量拍正、拍清楚。字很小時，先裁切再讀。
+English text such as OCR, JSON and Markdown is also supported.

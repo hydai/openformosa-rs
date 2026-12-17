@@ -49,7 +49,11 @@ impl Metal {
     pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, true, false, None)
     }
-    fn compile(tensor_ops: bool, flash: bool, _vision: bool, magpie: Option<Tts>) -> Result<Self> {
+    #[cfg(feature = "ocr")]
+    pub(crate) fn vision(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false, true, None)
+    }
+    fn compile(tensor_ops: bool, flash: bool, vision: bool, magpie: Option<Tts>) -> Result<Self> {
         ensure!(
             objc2::available!(macos = 15.0),
             "Metal backend requires macOS 15+"
@@ -108,6 +112,23 @@ impl Metal {
                 "flash_depth",
                 "flash_half_add",
             ];
+        }
+        if vision {
+            #[cfg(feature = "ocr")]
+            {
+                source.push_str(include_str!("../sikadeer/vision.metal"));
+                kernels = vec![
+                    "gemm",
+                    "gemv",
+                    "ocr_patch",
+                    "ocr_depth",
+                    "ocr_norm",
+                    "ocr_bias",
+                    "ocr_add",
+                    "ocr_rotate",
+                    "ocr_attention",
+                ];
+            }
         }
         if tensor_ops {
             ensure!(
@@ -298,6 +319,8 @@ impl Encoder<Buffer> for Commands<'_> {
         // small norms and paired Q/K, for which one SIMD group is sufficient.
         let (name, params, threads) = match op {
             Op::Flash(op) => op.dispatch(),
+            #[cfg(feature = "ocr")]
+            Op::Vision(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
             Op::Linear {
                 rows,

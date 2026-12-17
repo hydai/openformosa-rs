@@ -1,0 +1,63 @@
+{
+  "repo": "OpenFormosa/sikadeer-ocr",
+  "commit": "79a74331ff611cd45c6935a15fe7464139fbca0d",
+  "revision": "e6c04dcb17a9a38ddc8fbdcb53152b5087dc5012",
+  "manifest_blob": "0f2c390b30f7b0b7eab8ba387d233d98f608069f",
+  "files": {
+    "SHA256SUMS": {
+      "bytes": 1506,
+      "sha256": "21741284c84fda83400aaf49eef933f43881de57e5732115296a1a288c35462c"
+    },
+    "config.json": {
+      "bytes": 88,
+      "sha256": "56c32151407265ffd2df0d950f7a9ec38748a2a0df61ebbdd65f7b5e9515543b"
+    },
+    "charset.json": {
+      "bytes": 92515,
+      "sha256": "e3a9045f034e8485c93ba5a8b59cbd6ad2a9a810911f5e129ed512b9e8d751a8"
+    },
+    "barbet/config.json": {
+      "bytes": 1484,
+      "sha256": "2b7b9f1cdfc39805084dcf8e668390c4e2aec390054957b227c31f9bf0b6e983"
+    },
+    "barbet/tokenizer.json": {
+      "bytes": 9356673,
+      "sha256": "f84754e42cc4b08d5573a6b7306635e86ed04fff68ee707662d76d7044917176"
+    },
+    "model.safetensors": {
+      "bytes": 2441847396,
+      "sha256": "7e991955044df8c5529995313950162d6811313f38e7d672c47670c11b20472d"
+    }
+  },
+  "reference_only": {
+    "barbet/configuration_barbet.py": {
+      "bytes": 13246,
+      "sha256": "fdd956158d9f7c96bf3b5a90f95ddc4470a074032be99d32536964a0b6a5c042"
+    },
+    "barbet/modeling_barbet.py": {
+      "bytes": 70035,
+      "sha256": "68101aa44ca98009e2ec1d9bb33c9110e77c76d1bd9d57ef6ddbe0a11e18d541"
+    },
+    "barbet/megatron_long_context.py": {
+      "bytes": 38993,
+      "sha256": "a240096200718588df4d4307d2a2013eb7bffd8b142b1aae97cff1815056851c"
+    }
+  },
+  "source_sha256": {
+    "examples/answers.txt": "32b86f09f32545eddc630896081a0fb1c44b949a9f74e98d648d07e72459f038",
+    "examples/handwriting_line.jpg": "129a972f0cdb5a8010456ed28239da5d543230a2285278255a65b3c93c8d34a1",
+    "examples/handwriting_phone.jpg": "40e68812d79d98f65703dd734ca763cdcc4f8dc35594b44b3765aef7b05422fe",
+    "examples/synthetic_form.jpg": "5482bd9c4650c64bd0024dcbf418eb6c26e0a9d7d518386ce0abe466f747259d",
+    "examples/synthetic_printed_page.jpg": "1ac358d04194a8ff6a18119151fba6d1d05a925f1c9215c11f939b52e3e76b06",
+    "scripts/export_release.py": "7d54925e78284b030a92388acc6f752424659221b2ce9f4d58768df03f814b34",
+    "scripts/ocr.py": "620b14cdcd3474ece541addaf37519d7457abbf1f6717f388ea30162a6040393",
+    "sikadeer_ocr/__init__.py": "9b46eb2a3ec5e2081b22e843f5ad3d3078507db9736b3be9f74f3229d647aa27",
+    "sikadeer_ocr/api.py": "a0a4f980c6948f4989c881d83304bdb5a3e8a238accd72d0f2d11f49045f101f",
+    "sikadeer_ocr/encoder.py": "d021e3506d32aaec39a68fd5f3ee64f3291d9aa3ea460ee771ee187640d098a9",
+    "sikadeer_ocr/infer.py": "94ab11c92387bf9cdc9bb19b430b35f401390b57a8a48972d4016ad2b53766d6",
+    "sikadeer_ocr/metrics.py": "165595ca053698cde20af9904928d6caafe2a4adc9dbfe1af41c76fb88183fe9",
+    "sikadeer_ocr/model.py": "d06d57714f5129ccab79a38b8f0e8f843c4841842393354de994ff6eb9ebdf0b",
+    "sikadeer_ocr/preprocess.py": "69859af66d5f191df3ac368b31d3daab38ec4d707c00fb7d2de3daeb2ade7ce0",
+    "sikadeer_ocr/tasks.py": "d5431c74dc169ff9d3adfca438fca46539746e3ad959aeec1a824e7df67bc804"
+  }
+}

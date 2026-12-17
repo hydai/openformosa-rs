@@ -2,6 +2,8 @@
 mod artifact;
 pub mod blackbear;
 pub mod flash;
+#[cfg(feature = "ocr")]
+pub mod sikadeer;
 pub use artifact::*;
 
 mod graph;

@@ -3,6 +3,9 @@ name = "openformosa"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+ocr = ["openformosa-runtime/ocr"]
+
 [dependencies]
 anyhow.workspace = true
 hound = "3.5"
@@ -14,3 +17,7 @@ serde.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+
+[[example]]
+name = "sikadeer_bench"
+required-features = ["ocr"]

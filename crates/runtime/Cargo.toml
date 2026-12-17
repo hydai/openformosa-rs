@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+# Optional native OpenCV image I/O and image processing for SikaDeer.
+ocr = []
 # Only opt-in tests need the authorized snapshot and local reference audio.
 flash-validation = []
 

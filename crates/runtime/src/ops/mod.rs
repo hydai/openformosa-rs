@@ -42,6 +42,8 @@ pub(crate) trait Engine {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
     Flash(crate::flash::ops::FlashOp),
+    #[cfg(feature = "ocr")]
+    Vision(crate::sikadeer::ops::VisionOp),
     Embed {
         rows: usize,
     },
