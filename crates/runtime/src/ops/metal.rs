@@ -1,7 +1,7 @@
 //! Metal resources are private to this module. Commands complete synchronously
 //! before a session can read, reset or release its shared storage.
 use super::*;
-use crate::bluemagpie_v2::acoustic::flow::{FlowOptions, FlowOutputTile};
+use crate::bluemagpie_v2::acoustic::flow::{FlowOptions, FlowOutputTile, FlowWeights};
 use anyhow::{Context, anyhow, ensure};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::NSString;
@@ -21,13 +21,20 @@ pub(crate) struct Metal {
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
 }
 
-pub(crate) struct Buffer(Handle<dyn MTLBuffer>);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Standard,
+    FlowBf16,
+}
+
+pub(crate) struct Buffer(Handle<dyn MTLBuffer>, Binding);
 pub(crate) struct Commands<'a> {
     backend: &'a Metal,
     batch: Handle<dyn MTLCommandBuffer>,
     encoding: Encoding,
     start: Instant,
     tensor_dispatches: std::cell::Cell<usize>,
+    flow_bf16_dispatches: [std::cell::Cell<usize>; 2],
     flow_small_dispatches: std::cell::Cell<usize>,
     flow_fused_dispatches: std::cell::Cell<usize>,
     flow_output_dispatches: std::cell::Cell<usize>,
@@ -196,6 +203,10 @@ impl Metal {
                     ));
                     kernels.push("v2_flow_out");
                 }
+                if flow.weights != FlowWeights::Fp32 {
+                    source.push_str("\n#define V2_FLOW_BF16_WEIGHTS 1\n");
+                    kernels.extend(["v2_flow_bf16_small", "v2_flow_bf16_large"]);
+                }
                 source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
                 kernels.push("v2_flow_gemm");
                 if flow.fuse_silu {
@@ -242,7 +253,11 @@ impl Metal {
 }
 
 impl Storage for Buffer {
+    fn metal_bytes(&self) -> usize {
+        MTLResource::allocatedSize(&*self.0)
+    }
     fn read(&self, range: Range<usize>) -> Vec<f32> {
+        assert!(self.1 == Binding::Standard);
         assert!(range.start <= range.end && range.end <= self.0.length() / 4);
         // SAFETY: shared MTLBuffer storage is aligned for float. Reads follow
         // waitUntilCompleted and return a copy, never a view into a pending batch.
@@ -255,6 +270,7 @@ impl Storage for Buffer {
         }
     }
     fn write(&mut self, values: &[f32]) {
+        assert!(self.1 == Binding::Standard);
         assert!(values.len() <= self.0.length() / 4);
         // SAFETY: the buffer is exclusively held and idle. Source is a Rust slice.
         unsafe {
@@ -266,12 +282,24 @@ impl Storage for Buffer {
         }
     }
     fn clear(&mut self) {
+        assert!(self.1 == Binding::Standard);
         // SAFETY: after completion and before encoding, the CPU owns the bytes.
         unsafe {
             std::ptr::write_bytes(self.0.contents().cast::<u8>().as_ptr(), 0, self.0.length())
         }
     }
 }
+fn pack_exact(src: &[f32], dst: &mut [u16]) -> Result<()> {
+    ensure!(
+        src.len() == dst.len() && src.iter().all(|v| v.to_bits() & 0xffff == 0),
+        "flow matrix cannot round-trip through BF16"
+    );
+    for (w, x) in dst.iter_mut().zip(src) {
+        *w = (x.to_bits() >> 16) as u16;
+    }
+    Ok(())
+}
+
 impl Engine for Metal {
     fn prefill_tile(&self) -> usize {
         if self.pipelines.contains_key("tensor_gemm") {
@@ -288,11 +316,29 @@ impl Engine for Metal {
             .device
             .newBufferWithLength_options(len, MTLResourceOptions::StorageModeShared)
             .with_context(|| format!("cannot allocate {len} shared bytes"))?;
-        Ok(Buffer(buf))
+        Ok(Buffer(buf, Binding::Standard))
     }
     fn upload(&self, data: Vec<f32>) -> Result<Buffer> {
         let mut buf = self.zeros(data.len())?;
         buf.write(&data);
+        Ok(buf)
+    }
+    fn upload_flow_bf16(&self, values: &[f32]) -> Result<Buffer> {
+        ensure!(
+            self.pipelines.contains_key("v2_flow_bf16_small")
+                && self.pipelines.contains_key("v2_flow_bf16_large")
+                && self.packed.is_none()
+                && values.len() == 1024 * 4096,
+            "unsupported packed flow weight"
+        );
+        let mut buf = self.zeros(values.len() / 2)?;
+        // SAFETY: This is a new, exclusively owned shared allocation. The
+        // element count is even and the byte length is exactly 2 * len.
+        let dst = unsafe {
+            std::slice::from_raw_parts_mut(buf.0.contents().cast::<u16>().as_ptr(), values.len())
+        };
+        pack_exact(values, dst)?;
+        buf.1 = Binding::FlowBf16;
         Ok(buf)
     }
     fn upload_matrix(&self, data: Vec<f32>) -> Result<Buffer> {
@@ -332,7 +378,7 @@ impl Engine for Metal {
             )
         }
         .context("cannot allocate packed BF16 text matrix")?;
-        Ok(Buffer(buffer))
+        Ok(Buffer(buffer, Binding::Standard))
     }
     fn begin(&self) -> Result<Commands<'_>> {
         self.commands(false)
@@ -361,6 +407,7 @@ impl Metal {
         Ok(Commands {
             backend: self,
             tensor_dispatches: Default::default(),
+            flow_bf16_dispatches: Default::default(),
             flow_small_dispatches: Default::default(),
             flow_fused_dispatches: Default::default(),
             flow_output_dispatches: Default::default(),
@@ -580,9 +627,27 @@ impl Commands<'_> {
             assert!(threads.is_multiple_of(width));
             (size(threads / width, 1), size(width, 1))
         };
+        // Preserve the original grid, counters and profiling labels. The
+        // tagged third argument is created only by upload_flow_bf16.
+        let pipeline = if let Some(w) = b.get(2).filter(|w| w.1 == Binding::FlowBf16) {
+            let [rows, inner, cols, offset] = params;
+            assert!(matches!((inner, cols), (1024, 4096) | (4096, 1024)));
+            assert_eq!((b.len(), offset, w.0.length()), (3, 0, inner * cols * 2));
+            let (i, pipeline, extent) = match name {
+                "v2_flow_gemm" => (0, "v2_flow_bf16_small", rows.next_multiple_of(16)),
+                "tensor_gemm" if rows.is_multiple_of(64) => (1, "v2_flow_bf16_large", rows),
+                _ => panic!("incompatible packed flow projection"),
+            };
+            assert!(b[0].0.length() >= extent * cols * 4 && b[1].0.length() >= extent * inner * 4);
+            let counter = &self.flow_bf16_dispatches[i];
+            counter.set(counter.get() + 1);
+            pipeline
+        } else {
+            name
+        };
         let params = params.map(|v| u32::try_from(v).unwrap());
         let run = |encoder: &ProtocolObject<dyn MTLComputeCommandEncoder>| {
-            encoder.setComputePipelineState(&self.backend.pipelines[name]);
+            encoder.setComputePipelineState(&self.backend.pipelines[pipeline]);
             // SAFETY: fixed graph bindings 0..=8 have the layout in barbet.metal.
             // Slot 9 is an inline uint4 copied by Metal. The command buffer retains
             // every MTLBuffer until completion. All offsets above count float elements.
@@ -662,6 +727,7 @@ impl Commands<'_> {
                 flow_small_dispatches: self.flow_small_dispatches.get(),
                 flow_fused_dispatches: self.flow_fused_dispatches.get(),
                 flow_output_dispatches: self.flow_output_dispatches.get(),
+                flow_bf16_dispatches: self.flow_bf16_dispatches.map(|n| n.get()),
                 split_attention_calls: self.split_attention_calls.get(),
             },
         })
@@ -1141,6 +1207,100 @@ fn v2_flow_fusion_parity() -> Result<()> {
                 actual[i].to_bits(),
                 expected[i].to_bits()
             );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn v2_flow_exact_pack_rejects_truncation() {
+    let mut dst = [0_u16; 4];
+    pack_exact(&[0., -0., 1., -2.], &mut dst).unwrap();
+    assert_eq!(dst, [0, 0x8000, 0x3f80, 0xc000]);
+    for bits in [1, 0x8000, 0x3f800001, 0x3f80ffff] {
+        let mut untouched = [42; 4];
+        assert!(pack_exact(&[1., 2., 3., f32::from_bits(bits)], &mut untouched).is_err());
+        assert_eq!(untouched, [42; 4]);
+    }
+    assert!(pack_exact(&[1., 2.], &mut dst).is_err());
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Metal 4 TensorOps"]
+fn v2_flow_weights_parity() -> Result<()> {
+    use crate::bluemagpie_v2::ops::SpeechOp;
+    let m = Metal::speech(
+        true,
+        FlowOptions {
+            weights: FlowWeights::Dual,
+            small_tiles: true,
+            ..Default::default()
+        },
+        FlowOutputTile::Long16x32,
+    )?;
+    assert!(m.upload_flow_bf16(&[1., 1.]).is_err());
+    let mut seed = 17_u32;
+    let mut generate = |len: usize, mask: u32| -> Vec<f32> {
+        (0..len)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                f32::from_bits(((seed as i32) as f32 / 2147483648.).to_bits() & mask)
+            })
+            .collect()
+    };
+    let x = m.upload(generate(2048 * 4096, u32::MAX))?;
+    let mut values = generate(1024 * 4096, 0xffff0000);
+    let packed = m.upload_flow_bf16(&values)?;
+    let w = m.upload(values.clone())?;
+    *values.last_mut().unwrap() = f32::from_bits(1);
+    assert!(m.upload_flow_bf16(&values).is_err());
+    assert_eq!(w.metal_bytes(), 2 * packed.metal_bytes());
+    for (inner, cols) in [(1024, 4096), (4096, 1024)] {
+        for rows in [
+            2_usize, 186, 288, 510, 512, 514, 576, 578, 602, 1204, 2046, 2048,
+        ] {
+            for small in [true, false] {
+                if small && rows > 512 && inner == 1024 {
+                    continue;
+                }
+                let extent = rows.next_multiple_of(if small { 16 } else { 64 });
+                let count = extent * cols;
+                let op = if small {
+                    Op::Speech(SpeechOp::FlowGemm { rows, inner, cols })
+                } else {
+                    Op::Linear {
+                        rows: extent,
+                        inner,
+                        cols,
+                        offset: 0,
+                    }
+                };
+                let run = |weight: &Buffer, expected: [usize; 2]| -> Result<Vec<f32>> {
+                    let out = m.upload(vec![f32::from_bits(u32::MAX); count + 64 * cols])?;
+                    let cmd = m.begin()?;
+                    cmd.op(op, &[&out, &x, weight]);
+                    let timing = cmd.finish()?;
+                    assert_eq!(timing.tensor_dispatches, 1);
+                    assert_eq!(timing.flow_small_dispatches, usize::from(small));
+                    assert_eq!(timing.flow_bf16_dispatches, expected);
+                    assert!(
+                        out.read(count..count + 64 * cols)
+                            .iter()
+                            .all(|x| x.to_bits() == u32::MAX)
+                    );
+                    Ok(out.read(0..count))
+                };
+                let base = run(&w, [0, 0])?;
+                let next = run(&packed, if small { [1, 0] } else { [0, 1] })?;
+                assert!(
+                    base.iter()
+                        .zip(next)
+                        .all(|(a, b)| a.is_finite() && a.to_bits() == b.to_bits()),
+                    "rows {rows}, inner {inner}, small {small}"
+                );
+            }
         }
     }
     Ok(())

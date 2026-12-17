@@ -23,7 +23,7 @@ use std::{
 
 #[path = "flow.rs"]
 pub mod flow;
-use flow::{FlowOptions, FlowOutputTile, Profile};
+use flow::{FlowOptions, FlowOutputTile, FlowWeights, Profile, Selection};
 
 #[path = "acoustic_weights.rs"]
 mod acoustic_weights;
@@ -106,6 +106,7 @@ pub struct RendererLoad {
     pub metal: Duration,
     pub decoder: Duration,
     pub speech: SpeechLoad,
+    pub storage: flow::FlowStorage,
 }
 
 pub struct Renderer {
@@ -123,7 +124,7 @@ trait Run {
         window: crate::ops::WindowSink<'_>,
     ) -> Result<TimingOutput>;
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput>;
-    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output>;
+    fn flow(&self, c: &Conditions<'_>, n: usize, output: Selection) -> Result<Output>;
     fn decode(&self, z: &[f32]) -> Result<Output>;
 }
 struct Network<E: Engine> {
@@ -131,6 +132,7 @@ struct Network<E: Engine> {
     engine: E,
     host: Table<Vec<f32>>,
     weights: Table<E::Buffer>,
+    bf16: Table<E::Buffer>,
 }
 
 /// The two pinned safetensors must remain immutable during construction.
@@ -183,6 +185,7 @@ impl Renderer {
             metal: start.elapsed(),
             ..Default::default()
         };
+        load.storage.mode = flow_options.weights;
         let backend = format!("metal:{}", e.name());
         let mut inner = Box::new(Network::load(e, bundle, codec, mode, &mut load)?);
         inner.flow_options = flow_options;
@@ -203,15 +206,22 @@ impl Renderer {
         self.inner.score(input, trace)
     }
     pub fn flow(&self, c: &Conditions<'_>) -> Result<Output> {
-        self.flow_for_request(c, self.flow_output)
+        self.flow_for_request(c, self.default_selection())
+    }
+    pub(super) fn default_selection(&self) -> Selection {
+        Selection {
+            output: self.flow_output,
+            bf16: self.load.storage.mode == FlowWeights::Bf16,
+        }
     }
 
-    pub(super) fn flow_for_request(
-        &self,
-        c: &Conditions<'_>,
-        output: FlowOutputTile,
-    ) -> Result<Output> {
+    pub(super) fn flow_for_request(&self, c: &Conditions<'_>, output: Selection) -> Result<Output> {
         let n = c.validate()?;
+        ensure!(
+            self.load.storage.mode == FlowWeights::Dual
+                || output.bf16 == self.default_selection().bf16,
+            "requested Flow weight format was not loaded"
+        );
         #[cfg(target_os = "macos")]
         return objc2::rc::autoreleasepool(|_| self.inner.flow(c, n, output));
         #[cfg(not(target_os = "macos"))]
@@ -277,6 +287,28 @@ fn add(t: &mut Timing, a: Timing) {
     t.flow_small_dispatches += a.flow_small_dispatches;
     t.flow_fused_dispatches += a.flow_fused_dispatches;
     t.flow_output_dispatches += a.flow_output_dispatches;
+    for (dst, n) in t
+        .flow_bf16_dispatches
+        .iter_mut()
+        .zip(a.flow_bf16_dispatches)
+    {
+        *dst += n;
+    }
+}
+
+// Checked::open has verified the entire immutable renderer. Restrict
+// packing to the exact 3 x 12 x 2 matrix names, never shape alone.
+fn flow_matrix(key: &str) -> bool {
+    let mut parts = key.split('.');
+    matches!(parts.next(), Some("fine" | "coarse" | "refine"))
+        && parts.next().is_some_and(|s| {
+            s.parse::<usize>()
+                .is_ok_and(|i| i < DEPTH && i.to_string() == s)
+        })
+        && parts.next() == Some("ff")
+        && matches!(parts.next(), Some("0" | "2"))
+        && parts.next() == Some("weight")
+        && parts.next().is_none()
 }
 
 struct Scratch<B> {
@@ -297,6 +329,8 @@ impl<E: Engine> Network<E> {
     ) -> Result<Self> {
         let mut host = Table::new();
         let mut weights = Table::new();
+        let mut bf16 = Table::new();
+        let storage = &mut load.storage;
         let pin: Value =
             serde_json::from_str(include_str!("../../../../references/bluemagpie-v2.json"))?;
         let export: Value = serde_json::from_str(include_str!(
@@ -308,106 +342,138 @@ impl<E: Engine> Network<E> {
             "incompatible V2 export"
         );
         let mut mask = vec![0.; score::W];
-        let mut insert = |key: &str, mut v: Vec<f32>, stats: &mut FileLoad| -> Result<()> {
-            // Every tick is valid. Fold the last two mask columns into
-            // the bias so both GPU GEMMs have a tile-aligned inner width.
-            if key == "microtiming.project.0.weight" {
-                let start = Instant::now();
-                for (cell, row) in mask.iter_mut().zip(v.as_chunks::<1538>().0) {
-                    *cell += row[1536] + row[1537];
-                }
-                v = v
-                    .as_chunks::<1538>()
-                    .0
-                    .iter()
-                    .flat_map(|row| row[..1536].iter().copied())
-                    .collect();
-                stats.reorder_ns += start.elapsed().as_nanos();
-            } else if key == "microtiming.project.0.bias" {
-                let start = Instant::now();
-                for (cell, b) in mask.iter_mut().zip(v) {
-                    *cell += b;
-                }
-                stats.reorder_ns += start.elapsed().as_nanos();
-                return Ok(());
-            }
-            let prefix = key.split('.').next().unwrap();
-            if key.starts_with("score.blocks.")
-                || matches!(
-                    prefix,
-                    "bridge"
-                        | "microtiming"
-                        | "fine"
-                        | "coarse"
-                        | "refine"
-                        | "down"
-                        | "up"
-                        | "output"
-                        | "blocks50"
-                        | "blocks100"
-                        | "norm"
-                        | "upsample"
-                )
-            {
-                if key.ends_with(".conv.weight") || key.ends_with(".dw.weight") {
+        let mut insert =
+            |key: &str, mut v: Vec<f32>, stats: &mut FileLoad, renderer: bool| -> Result<()> {
+                // Every tick is valid. Fold the last two mask columns into
+                // the bias so both GPU GEMMs have a tile-aligned inner width.
+                if key == "microtiming.project.0.weight" {
                     let start = Instant::now();
-                    let width = if prefix == "score" { score::W } else { D };
-                    let taps = v.len() / width;
-                    v = (0..v.len())
-                        .map(|i| v[(i % width) * taps + i / width])
+                    for (cell, row) in mask.iter_mut().zip(v.as_chunks::<1538>().0) {
+                        *cell += row[1536] + row[1537];
+                    }
+                    v = v
+                        .as_chunks::<1538>()
+                        .0
+                        .iter()
+                        .flat_map(|row| row[..1536].iter().copied())
                         .collect();
                     stats.reorder_ns += start.elapsed().as_nanos();
-                    stats.transposes += 1;
+                } else if key == "microtiming.project.0.bias" {
+                    let start = Instant::now();
+                    for (cell, b) in mask.iter_mut().zip(v) {
+                        *cell += b;
+                    }
+                    stats.reorder_ns += start.elapsed().as_nanos();
+                    return Ok(());
                 }
-                let start = Instant::now();
-                let buffer = engine.upload(v)?;
-                stats.upload_ns += start.elapsed().as_nanos();
-                stats.uploads += 1;
-                weights.insert(key.to_string(), buffer);
-            } else if matches!(
-                prefix,
-                "score"
-                    | "spk_in"
-                    | "spk_null"
-                    | "style_null"
-                    | "rec_mean"
-                    | "rec_sd"
-                    | "rec_in"
-                    | "cond_norm"
-                    | "cond_blocks"
-                    | "hard"
-                    | "context"
-                    | "known"
-                    | "input"
-                    | "time"
-                    | "stem"
-                    | "latent_mean"
-                    | "latent_std"
-                    | "head"
-            ) {
-                host.insert(key.to_string(), v);
-            }
-            Ok(())
-        };
+                let prefix = key.split('.').next().unwrap();
+                if key.starts_with("score.blocks.")
+                    || matches!(
+                        prefix,
+                        "bridge"
+                            | "microtiming"
+                            | "fine"
+                            | "coarse"
+                            | "refine"
+                            | "down"
+                            | "up"
+                            | "output"
+                            | "blocks50"
+                            | "blocks100"
+                            | "norm"
+                            | "upsample"
+                    )
+                {
+                    if key.ends_with(".conv.weight") || key.ends_with(".dw.weight") {
+                        let start = Instant::now();
+                        let width = if prefix == "score" { score::W } else { D };
+                        let taps = v.len() / width;
+                        v = (0..v.len())
+                            .map(|i| v[(i % width) * taps + i / width])
+                            .collect();
+                        stats.reorder_ns += start.elapsed().as_nanos();
+                        stats.transposes += 1;
+                    }
+                    let start = Instant::now();
+                    let projection = renderer && flow_matrix(key);
+                    if projection && storage.mode != FlowWeights::Fp32 {
+                        let packed = engine.upload_flow_bf16(&v)?;
+                        storage.pack_ns += start.elapsed().as_nanos();
+                        storage.bf16_bytes += packed.metal_bytes();
+                        storage.bf16_count += 1;
+                        ensure!(
+                            bf16.insert(key.to_owned(), packed).is_none(),
+                            "duplicate packed matrix"
+                        );
+                    }
+                    if !projection || storage.mode != FlowWeights::Bf16 {
+                        let copy = Instant::now();
+                        let buffer = engine.upload(v)?;
+                        if projection {
+                            storage.fp32_upload_ns += copy.elapsed().as_nanos();
+                            storage.fp32_count += 1;
+                            storage.fp32_bytes += buffer.metal_bytes();
+                        }
+                        weights.insert(key.to_owned(), buffer);
+                    }
+                    stats.upload_ns += start.elapsed().as_nanos();
+                    stats.uploads += 1;
+                } else if matches!(
+                    prefix,
+                    "score"
+                        | "spk_in"
+                        | "spk_null"
+                        | "style_null"
+                        | "rec_mean"
+                        | "rec_sd"
+                        | "rec_in"
+                        | "cond_norm"
+                        | "cond_blocks"
+                        | "hard"
+                        | "context"
+                        | "known"
+                        | "input"
+                        | "time"
+                        | "stem"
+                        | "latent_mean"
+                        | "latent_std"
+                        | "head"
+                ) {
+                    host.insert(key.to_string(), v);
+                }
+                Ok(())
+            };
         let name = "renderer.safetensors";
         let (decoder, decode_start) = load.speech.prepare(
             mode,
             || {
-                Checked::open(bundle, name, &pin["files"][name])?
-                    .visit(|k, v, stats| insert(k.strip_prefix("flow.").unwrap_or(k), v, stats))
+                Checked::open(bundle, name, &pin["files"][name])?.visit(|k, v, stats| {
+                    insert(
+                        k.strip_prefix("flow.").unwrap_or(k),
+                        v,
+                        stats,
+                        k.starts_with("flow."),
+                    )
+                })
             },
             || Checked::open(codec, "decoder.safetensors", &export["decoder"]),
         )?;
         load.speech.decoder = decoder.visit(|k, v, stats| {
             let key = k.replacen("up.", "upsample.", 1);
-            insert(&key, v, stats)
+            insert(&key, v, stats, false)
         })?;
+        ensure!(
+            storage.fp32_count == usize::from(storage.mode != FlowWeights::Bf16) * 6 * DEPTH
+                && storage.bf16_count == usize::from(storage.mode != FlowWeights::Fp32) * 6 * DEPTH,
+            "unexpected Flow matrix set"
+        );
         load.decoder = decode_start.elapsed();
         let start = Instant::now();
         weights.insert("microtiming.project.0.bias".into(), engine.upload(mask)?);
         load.speech.mask_ns = start.elapsed().as_nanos();
         Ok(Self {
             flow_options: FlowOptions::default(),
+            bf16,
             engine,
             host,
             weights,
@@ -481,7 +547,7 @@ impl<E: Engine> Network<E> {
         group: &str,
         n: usize,
         inject: Option<(&E::Buffer, usize)>,
-        output: FlowOutputTile,
+        output: Selection,
     ) {
         let codec = inject.is_none();
         let count = match group {
@@ -501,20 +567,25 @@ impl<E: Engine> Network<E> {
         };
         let small = self.flow_options.small(codec, rows);
         let project = |buffers: [&E::Buffer; 2], key: &str, inner: usize, cols: usize| {
-            if small || output.extend_output(codec, rows, inner) {
-                // Preserve active rows for tile selection. A long first
-                // projection already covers the entire 64-row extent.
-                cmd.op(
-                    Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
-                    &[
-                        buffers[0],
-                        buffers[1],
-                        &self.weights[&format!("{key}.weight")],
-                    ],
-                );
+            let weights = if !codec && output.bf16 {
+                &self.bf16
             } else {
-                self.linear(cmd, buffers, key, [rows, inner, cols]);
-            }
+                &self.weights
+            };
+            let op = if small || output.output.extend_output(codec, rows, inner) {
+                Op::Speech(SpeechOp::FlowGemm { rows, inner, cols })
+            } else {
+                Op::Linear {
+                    rows: rows.next_multiple_of(self.engine.prefill_tile()),
+                    inner,
+                    cols,
+                    offset: 0,
+                }
+            };
+            cmd.op(
+                op,
+                &[buffers[0], buffers[1], &weights[&format!("{key}.weight")]],
+            );
         };
         for i in 0..count {
             let p = format!("{group}.{i}");
@@ -584,7 +655,7 @@ impl<E: Engine> Network<E> {
         s: &mut Scratch<E::Buffer>,
         n: usize,
         g: &E::Buffer,
-        output: FlowOutputTile,
+        output: Selection,
     ) -> Result<crate::ops::CommandProfile> {
         let cmd = if self.flow_options.profile == Profile::Stages {
             self.engine.begin_sampled()?
@@ -646,7 +717,7 @@ impl<E: Engine> Run for Network<E> {
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput> {
         self.encode_score(input, trace)
     }
-    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output> {
+    fn flow(&self, c: &Conditions<'_>, n: usize, output: Selection) -> Result<Output> {
         let begin = Instant::now();
         let t = &self.host;
         let mut base = project(t, "hard", c.hard, 768);
@@ -753,7 +824,7 @@ impl<E: Engine> Run for Network<E> {
         let mut s = self.scratch(2 * n.next_multiple_of(self.engine.prefill_tile()))?;
         s.hidden.write(&project(t, "stem", &input, 7 * LATENT));
         let cmd = self.engine.begin()?;
-        self.blocks(&cmd, &s, "blocks50", n, None, FlowOutputTile::Inherit);
+        self.blocks(&cmd, &s, "blocks50", n, None, Selection::default());
         self.linear(&cmd, [&s.tmp, &s.hidden], "upsample", [n, D, 2 * D]);
         std::mem::swap(&mut s.tmp, &mut s.hidden);
         cmd.op(
@@ -764,7 +835,7 @@ impl<E: Engine> Run for Network<E> {
             }),
             &[&s.hidden, &self.weights["upsample.bias"]],
         );
-        self.blocks(&cmd, &s, "blocks100", n * 2, None, FlowOutputTile::Inherit);
+        self.blocks(&cmd, &s, "blocks100", n * 2, None, Selection::default());
         self.norm(&cmd, &s.norm, &s.hidden, "norm", 2 * n, true);
         let timing = cmd.finish()?;
         let head = project(t, "head", &s.norm.read(0..2 * n * D), D);
@@ -885,4 +956,29 @@ fn decoder_weights() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn v2_flow_matrix_names_are_exact() {
+    for group in ["fine", "coarse", "refine"] {
+        for layer in 0..12 {
+            for p in [0, 2] {
+                assert!(flow_matrix(&format!("{group}.{layer}.ff.{p}.weight")));
+            }
+        }
+    }
+    for k in [
+        "fine.12.ff.0.weight",
+        "coarse.01.ff.2.weight",
+        "fine.0.ff.0.weight.x",
+        "refine.0.ff.2.bias",
+        "fine.0.ff.1.weight",
+        "score.blocks.0.ff.2.weight",
+        "blocks100.0.ff.2.weight",
+        "blocks50.1.pw1.weight",
+        "output.1.weight",
+    ] {
+        assert!(!flow_matrix(k), "{k}");
+    }
 }

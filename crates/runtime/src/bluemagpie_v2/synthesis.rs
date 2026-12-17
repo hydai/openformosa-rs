@@ -7,7 +7,9 @@ pub use crate::ops::interval::{MetalBatchClock, MetalInterval};
 use profile::lap;
 pub use profile::{ChunkProfile, CommandWindow, PlanProfile, Scheduling};
 
-pub use super::acoustic::flow::{FlowOptions, FlowOutputTile, Profile as FlowProfile};
+pub use super::acoustic::flow::{
+    FlowOptions, FlowOutputTile, FlowStorage, FlowWeights, Profile as FlowProfile,
+};
 pub use super::acoustic::{SealProfile, SealThreads};
 use super::{
     Encoder, EncoderWeights,
@@ -102,6 +104,8 @@ pub struct Measurements {
     pub flow_fused_dispatches: usize,
     /// Subset of flow_small_dispatches using an explicit output tile.
     pub flow_output_dispatches: usize,
+    /// Actual 16x32 and 64x64 projections bound to packed Flow weights.
+    pub flow_bf16_dispatches: [usize; 2],
     /// Active frames of each flow call, including any continuity prefix.
     pub flow_frames: Vec<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -291,8 +295,29 @@ impl Synthesizer {
         output: FlowOutputTile,
         seal_threads: SealThreads,
     ) -> Result<(Marked, Measurements)> {
+        self.synthesize_with_weights(text, options, output, seal_threads, None)
+    }
+
+    pub fn flow_storage(&self) -> &FlowStorage {
+        &self.renderer.load.storage
+    }
+
+    pub fn synthesize_with_weights(
+        &mut self,
+        text: &str,
+        options: &Options,
+        output: FlowOutputTile,
+        seal_threads: SealThreads,
+        requested: Option<bool>,
+    ) -> Result<(Marked, Measurements)> {
         self.renderer.flow_output.validate_request(output)?;
-        let result = self.render(text, options, output, seal_threads);
+        let bf16 = self.flow_storage().mode.resolve(requested)?;
+        let result = self.render(
+            text,
+            options,
+            super::acoustic::flow::Selection { output, bf16 },
+            seal_threads,
+        );
         self.bindings.clear();
         self.voice.clear();
         self.head.clear_states();
@@ -410,7 +435,7 @@ impl Synthesizer {
         &mut self,
         text: &str,
         options: &Options,
-        output: FlowOutputTile,
+        output: super::acoustic::flow::Selection,
         seal_threads: SealThreads,
     ) -> Result<(Marked, Measurements)> {
         let start = Instant::now();
@@ -445,6 +470,13 @@ impl Synthesizer {
             stats.flow_small_dispatches += r.flow_timing.flow_small_dispatches;
             stats.flow_fused_dispatches += r.flow_timing.flow_fused_dispatches;
             stats.flow_output_dispatches += r.flow_timing.flow_output_dispatches;
+            for (out, n) in stats
+                .flow_bf16_dispatches
+                .iter_mut()
+                .zip(r.flow_timing.flow_bf16_dispatches)
+            {
+                *out += n;
+            }
             if let Some(profile) = r.flow_profile {
                 stats.flow_profile.push(profile);
             }

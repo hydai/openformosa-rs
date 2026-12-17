@@ -13,6 +13,44 @@ pub enum Profile {
     Stages,
 }
 
+/// D87. Dual storage is solely for paired resident timings. A missing
+/// per-request selector always uses the same default, even after an error.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FlowWeights {
+    #[default]
+    Fp32,
+    Bf16,
+    Dual,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct FlowStorage {
+    pub mode: FlowWeights,
+    pub fp32_count: usize,
+    pub bf16_count: usize,
+    pub fp32_bytes: usize,
+    pub bf16_bytes: usize,
+    pub fp32_upload_ns: u128,
+    pub pack_ns: u128,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Selection {
+    pub output: FlowOutputTile,
+    pub bf16: bool,
+}
+
+impl FlowWeights {
+    pub fn resolve(self, requested: Option<bool>) -> anyhow::Result<bool> {
+        anyhow::ensure!(
+            requested.is_none() || self == Self::Dual,
+            "per-request bf16_flow requires --flow-weights dual"
+        );
+        Ok(requested.unwrap_or(self == Self::Bf16))
+    }
+}
+
 /// Override only the 4096 -> 1024 projection of the acoustic flow.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowOutputTile {
@@ -39,6 +77,14 @@ impl FlowOutputTile {
 
     pub(crate) fn validate(self, flow: FlowOptions, tensor: bool) -> anyhow::Result<()> {
         flow.validate_projection(tensor)?;
+        anyhow::ensure!(
+            flow.weights == FlowWeights::Fp32
+                || (tensor
+                    && flow.small_tiles
+                    && !flow.fuse_silu
+                    && matches!(self, Self::Inherit | Self::Long16x32)),
+            "BF16 Flow weights require tensor, 16x32, no fusion and inherit or 16x32-long output"
+        );
         anyhow::ensure!(
             self == Self::Inherit || flow.small_tiles,
             "--flow-out-tile requires --flow-tile 16x32"
@@ -72,6 +118,7 @@ impl FlowOutputTile {
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct FlowOptions {
+    pub weights: FlowWeights,
     /// Use one SIMD group for short TensorOps FFN matrices only.
     pub small_tiles: bool,
     /// Combine the first 16x32 projection with its bias and SiLU.
@@ -130,6 +177,63 @@ mod tests {
                     loaded.validate_request(request).is_ok(),
                     loaded == request || (loaded == Long16x32 && request == Inherit)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn weight_choice_is_per_request_and_only_for_the_two_compiled_grids() {
+        for mode in [FlowWeights::Fp32, FlowWeights::Bf16, FlowWeights::Dual] {
+            for request in [Some(false), Some(true), None] {
+                let result = mode.resolve(request);
+                assert_eq!(
+                    result.is_ok(),
+                    request.is_none() || mode == FlowWeights::Dual
+                );
+                if let Ok(val) = result {
+                    assert_eq!(val, request.unwrap_or(mode == FlowWeights::Bf16));
+                }
+            }
+            if mode == FlowWeights::Fp32 {
+                continue;
+            }
+            let opt = FlowOptions {
+                weights: mode,
+                small_tiles: true,
+                ..Default::default()
+            };
+            for output in [FlowOutputTile::Inherit, FlowOutputTile::Long16x32] {
+                assert!(output.validate(opt, true).is_ok());
+                assert!(output.validate(opt, false).is_err());
+                assert!(
+                    output
+                        .validate(
+                            FlowOptions {
+                                fuse_silu: true,
+                                ..opt
+                            },
+                            true
+                        )
+                        .is_err()
+                );
+                assert!(
+                    output
+                        .validate(
+                            FlowOptions {
+                                small_tiles: false,
+                                ..opt
+                            },
+                            true
+                        )
+                        .is_err()
+                );
+            }
+            for output in [
+                FlowOutputTile::Tile16x16,
+                FlowOutputTile::Tile16x64,
+                FlowOutputTile::Tile32x32,
+            ] {
+                assert!(output.validate(opt, true).is_err());
             }
         }
     }

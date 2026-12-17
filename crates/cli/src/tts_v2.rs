@@ -6,8 +6,8 @@ use clap::{Args, ValueEnum};
 use openformosa_runtime::bluemagpie_v2::{
     layout::Fit,
     synthesis::{
-        Device, FlowOptions, FlowOutputTile, FlowProfile, MetalBatchClock, Options as Settings,
-        SealThreads, Synthesizer, VoiceDevice,
+        Device, FlowOptions, FlowOutputTile, FlowProfile, FlowWeights, MetalBatchClock,
+        Options as Settings, SealThreads, Synthesizer, VoiceDevice,
     },
 };
 use serde::Deserialize;
@@ -45,6 +45,12 @@ pub(super) struct Options {
     /// FFN matrix tile for V2 flow. 16x32 uses TensorOps for projections of up to 512 rows.
     #[arg(long, default_value="64x64",value_parser=["64x64","16x32"])]
     flow_tile: String,
+    /// D87. Dual retains both formats for paired timings only.
+    #[arg(long,default_value="fp32",value_parser=["fp32","bf16","dual"])]
+    flow_weights: String,
+    /// Sample worker RSS at load completion and after writing each WAV.
+    #[arg(long)]
+    measure_storage: bool,
     /// Override the second flow FFN projection only (requires --flow-tile 16x32).
     /// 16x32-long extends 16x32 above 512 rows. Other overrides affect short matrices.
     /// 32x32 requires a multiple of 32 active rows and otherwise uses 16x32.
@@ -124,6 +130,12 @@ impl RequestTile {
     }
 }
 
+fn read_selector<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
 fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<SealThreads>, D::Error> {
@@ -133,6 +145,8 @@ fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default, deserialize_with = "read_selector")]
+    bf16_flow: Option<bool>,
     #[serde(default, deserialize_with = "read_seal_threads")]
     seal_threads: Option<SealThreads>,
     #[serde(default)]
@@ -172,8 +186,9 @@ impl Request {
         clock: Option<&MetalBatchClock>,
     ) -> Result<Value> {
         let start = Instant::now();
-        let mut render =
-            || model.synthesize_with_execution(&self.text, &self.options, output, seal);
+        let mut render = || {
+            model.synthesize_with_weights(&self.text, &self.options, output, seal, self.bf16_flow)
+        };
         let ((audio, stats), interval) = if let Some(clock) = clock {
             let (result, span) = clock.measure(render)?;
             (result, Some(span))
@@ -246,6 +261,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let req = Request {
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
+            bf16_flow: None,
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
             options: Settings {
@@ -285,7 +301,18 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         VoiceBackend::Cpu => VoiceDevice::Cpu,
         VoiceBackend::Metal => VoiceDevice::Metal,
     };
+    let weights = match args.flow_weights.as_str() {
+        "fp32" => FlowWeights::Fp32,
+        "bf16" => FlowWeights::Bf16,
+        "dual" => FlowWeights::Dual,
+        _ => unreachable!(),
+    };
+    ensure!(
+        weights != FlowWeights::Dual || args.batch,
+        "dual storage requires --batch"
+    );
     let flow = FlowOptions {
+        weights,
         small_tiles: args.flow_tile == "16x32",
         fuse_silu: args.flow_fuse_silu,
         profile: match args.profile_flow.as_deref() {
@@ -307,6 +334,9 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     model.set_seal_profiling(args.profile_seal);
     model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
+    let ready = args
+        .measure_storage
+        .then(|| (resident_bytes(), super::rss::peak_rss_bytes()));
     let clock = args
         .profile_intervals
         .then(MetalBatchClock::new)
@@ -320,6 +350,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     });
     let mut render = |req: Request| {
         let effective = req.flow_out_tile.resolve(output)?;
+        let bf16 = weights.resolve(req.bf16_flow)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
         let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
@@ -327,6 +358,13 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             row["seal_threads"] = json!(seal as u8);
         }
         row["load_ms"] = json!(load);
+        row["bf16_flow"] = json!(bf16);
+        row["flow_storage"] = json!(model.flow_storage());
+        if let Some((rss, peak)) = ready {
+            row["ready_rss_bytes"] = json!(rss);
+            row["ready_peak_bytes"] = json!(peak);
+            row["resident_bytes"] = json!(resident_bytes());
+        }
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);
             if effective != FlowOutputTile::Inherit
@@ -353,6 +391,29 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     } else {
         batch(io::stdin().lock(), io::stdout().lock(), render)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn resident_bytes() -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
+    let bytes = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    // SAFETY: PROC_PIDTASKINFO writes one proc_taskinfo for this process.
+    // Only consume the buffer after a full-size successful copy.
+    unsafe {
+        let n = libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            bytes,
+        );
+        (n == bytes).then(|| info.assume_init().pti_resident_size)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn resident_bytes() -> Option<u64> {
+    None
 }
 
 #[cfg(test)]
@@ -463,6 +524,7 @@ mod tests {
         let mut r = Request {
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
+            bf16_flow: None,
             text: "測試".into(),
             output: dir.path().join("bad.raw"),
             options: Settings::default(),

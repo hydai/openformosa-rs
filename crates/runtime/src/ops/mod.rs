@@ -6,6 +6,9 @@ pub(crate) mod cpu;
 pub(crate) mod interval;
 
 pub(crate) trait Storage: Sized {
+    fn metal_bytes(&self) -> usize {
+        0
+    }
     fn read(&self, range: Range<usize>) -> Vec<f32>;
     fn write(&mut self, values: &[f32]);
     fn clear(&mut self);
@@ -29,6 +32,10 @@ pub(crate) trait Engine {
     /// Only a backend with packed BF16 text kernels may consume this layout.
     fn upload_bf16_matrix(&self, _bytes: &[u8]) -> Result<Self::Buffer> {
         anyhow::bail!("direct BF16 upload requires mixed Metal text")
+    }
+    /// Only the acoustic FFN accepts BF16 weights with FP32 activations.
+    fn upload_flow_bf16(&self, _values: &[f32]) -> Result<Self::Buffer> {
+        anyhow::bail!("BF16 flow requires dedicated Metal pipelines")
     }
     fn begin(&self) -> Result<Self::Commands<'_>>;
     /// Counter attachments change the encoder boundaries. Never turn them on
@@ -102,6 +109,8 @@ pub struct Timing {
     pub flow_fused_dispatches: usize,
     #[serde(skip)]
     pub flow_output_dispatches: usize,
+    #[serde(skip)]
+    pub flow_bf16_dispatches: [usize; 2],
     pub split_attention_calls: usize,
 }
 
