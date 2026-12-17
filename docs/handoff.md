@@ -49,6 +49,10 @@ python3 -B tools/check_release.py
 
 發行單位是整個原始碼工作區。編譯期會引用根目錄的 `references/` 與 `tests/fixtures/`。目前沒有單獨上傳 crates.io 的套件，也沒有隨附模型或執行檔。
 
+## 更新首頁的效能表
+
+依[六個模型與上游對照](records/2026-12-17-performance.md)準備獨立的上游副本和兩個 Python 環境。測速用的 PyTorch 只在參考程序中執行。每次都重新量兩邊，並記下實際裝置、輸出差異及波動。不要把新程序的啟動時間或不同長度的輸出混入同一組倍率。
+
 ## 後續工作
 
 效能調校以 [D83、D97](decisions.md) 為起點。先重跑[單段與多段基準](records/milestones.md#phase-5)，分離 GPU 的執行與排程波動，固定同一句的輸出再比較。發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。
