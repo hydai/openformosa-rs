@@ -1,5 +1,5 @@
 
-// Only V2 flow FFN matrices. One SIMD group per tile, contiguous X,
+// V2 flow FFN and V1 DiT matrices. One SIMD group per tile, contiguous X,
 // transposed [N,K] weights. The output projection may use a different tile.
 template<int Height, int Width>
 inline void flow_product(device float *out, device float *x, device float *w,

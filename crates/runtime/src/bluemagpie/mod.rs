@@ -79,6 +79,7 @@ pub struct Metrics {
     pub acoustic: Timing,
     pub flow: Timing,
     pub flow_ms: f64,
+    pub flow_small_dispatches: usize,
     pub first_patch_ms: f64,
     pub vae_ms: f64,
     pub wall_ms: f64,
@@ -95,6 +96,8 @@ pub struct Speech {
 pub struct Model {
     pub backend: String,
     pub fallback: Option<String>,
+    pub tensor_ops: bool,
+    pub small_dit: bool,
     inner: Box<dyn Synthesize>,
 }
 trait Synthesize {
@@ -120,33 +123,63 @@ impl Model {
         Ok(Self {
             backend: "cpu".into(),
             fallback: None,
+            tensor_ops: false,
+            small_dit: false,
             inner: Box::new(inner),
         })
     }
+    /// Preserve the original general-purpose Metal and TensorOps paths.
     pub fn metal(s: Snapshot, auto: bool, tensor_ops: bool) -> Result<Self> {
+        Self::load_gpu(s, Some((tensor_ops, false)), auto)
+    }
+
+    /// Require Metal 4 and the 16x32 DiT projection kernel.
+    pub fn metal_tiled(s: Snapshot) -> Result<Self> {
+        Self::load_gpu(s, Some((true, true)), false)
+    }
+
+    /// Prefer the small DiT kernel, then ordinary Metal, then CPU.
+    pub fn auto(s: Snapshot) -> Result<Self> {
+        Self::load_gpu(s, None, true)
+    }
+
+    fn load_gpu(s: Snapshot, requested: Option<(bool, bool)>, allow_cpu: bool) -> Result<Self> {
         #[cfg(target_os = "macos")]
-        let failure = {
+        let fallback = {
             use crate::ops::metal::Metal;
-            match Metal::magpie(tensor_ops).and_then(|a| Ok((a, Metal::magpie(tensor_ops)?))) {
-                Ok((a, b)) => {
-                    let backend = format!("metal:{}", a.name());
-                    return Ok(Self {
-                        backend,
-                        fallback: None,
-                        inner: Box::new(Native::new(s, a, b)?),
-                    });
-                }
-                Err(e) => e,
+            let prepare = |tensor, small| -> Result<_> {
+                let base = Metal::magpie(tensor, false)?;
+                let acoustic = Metal::magpie(tensor, small)?;
+                Ok((base, acoustic, tensor, small))
+            };
+            let (pipelines, reason) = match requested {
+                None => crate::ops::prefer_tensor(|tensor| prepare(tensor, tensor)),
+                Some((tensor, small)) => match prepare(tensor, small) {
+                    Ok(pair) => (Some(pair), None),
+                    Err(e) if allow_cpu => (None, Some(e.to_string())),
+                    Err(e) => return Err(e),
+                },
+            };
+            if let Some((base, acoustic, tensor_ops, small_dit)) = pipelines {
+                return Ok(Self {
+                    backend: format!("metal:{}", base.name()),
+                    fallback: reason,
+                    tensor_ops,
+                    small_dit,
+                    inner: Box::new(Native::new(s, base, acoustic)?),
+                });
             }
+            reason
         };
         #[cfg(not(target_os = "macos"))]
-        let failure = anyhow::anyhow!("Metal requires macOS, tensor_ops={tensor_ops}");
-        if !auto {
-            return Err(failure);
-        }
-        let mut m = Self::cpu(s)?;
-        m.fallback = Some(failure.to_string());
-        Ok(m)
+        let fallback = {
+            let _ = requested;
+            ensure!(allow_cpu, "Metal requires macOS");
+            Some("Metal requires macOS".into())
+        };
+        let mut model = Self::cpu(s)?;
+        model.fallback = fallback;
+        Ok(model)
     }
     /// No speaker vector uses the checkpoint's learned null token.
     pub fn speak(&self, s: &str, voice: Option<&[f32; 192]>, options: Options) -> Result<Speech> {
@@ -169,6 +202,7 @@ fn add_time(dst: &mut Timing, t: Timing) {
     dst.wait_ms += t.wait_ms;
     dst.gpu_ms += t.gpu_ms;
     dst.tensor_dispatches += t.tensor_dispatches;
+    dst.flow_small_dispatches += t.flow_small_dispatches;
     dst.split_attention_calls += t.split_attention_calls;
 }
 fn elapsed(t: Instant) -> f64 {
@@ -344,6 +378,7 @@ impl<E: Engine> Native<E> {
             stop_probabilities: stops,
             semantic,
             acoustic,
+            flow_small_dispatches: flow.flow_small_dispatches,
             flow,
             flow_ms,
             first_patch_ms,

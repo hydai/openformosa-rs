@@ -67,6 +67,8 @@ fn parity() -> Result<()> {
         let model = match device {
             "cpu" => Model::cpu(s)?,
             "metal" | "tensor" => Model::metal(s, false, device == "tensor")?,
+            "tiled" => Model::metal_tiled(s)?,
+            "auto" => Model::auto(s)?,
             _ => panic!(),
         };
         for c in info["cases"].as_array().unwrap() {
@@ -138,6 +140,15 @@ fn parity() -> Result<()> {
             let result = json!({"replay":replay,"device":device,"backend":model.backend,"case":name,"ids":ids,"wall_ms":out.wall_ms,"peak":peak,"clipped":clipped,"metrics":chunk,"layers":layers});
             let mut file = fs::File::create(path.with_extension("json"))?;
             writeln!(file, "{result}")?;
+            if model.small_dit {
+                let calls =
+                    chunk.patches * (options.steps - 1.max((options.steps + 1) / 25)) * 12 * 7;
+                assert_eq!(chunk.flow_small_dispatches, calls);
+                assert_eq!(chunk.flow.tensor_dispatches, calls);
+                assert_eq!(chunk.acoustic.flow_small_dispatches, 0);
+            } else {
+                assert_eq!(chunk.flow_small_dispatches, 0);
+            }
             assert_eq!(c["reason"], chunk.reason);
             assert_eq!(c["generated"], chunk.patches);
             assert_eq!(c["layers"]["noise"]["sha256"], layers["noise"]["sha256"]);

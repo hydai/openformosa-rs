@@ -65,7 +65,11 @@ impl<E: Engine> Bank<E> {
         } else {
             22
         };
-        let padded = n.next_multiple_of(self.engine.prefill_tile());
+        let tile = match kind {
+            Kind::Dit => self.engine.dit_tile(),
+            Kind::Local | Kind::Residual => self.engine.prefill_tile(),
+        };
+        let padded = n.next_multiple_of(tile);
         let zeros = |n| self.engine.zeros(n);
         let mut layers = Vec::new();
         let slots = if local == 0 {

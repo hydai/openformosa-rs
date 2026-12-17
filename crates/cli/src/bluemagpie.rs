@@ -25,9 +25,12 @@ pub(super) struct Options {
     output: PathBuf,
     #[arg(long, value_enum, default_value = "auto")]
     device: Device,
-    /// Enable experimental Metal 4 FP32 tiles. Requires --device metal.
+    /// Use the original 64x64 Metal 4 FP32 tiles. Requires --device metal.
     #[arg(long)]
     tensor_ops: bool,
+    /// Use 16x32 projections for the 22-row DiT input. Auto prefers this combination.
+    #[arg(long, requires = "tensor_ops", value_parser = ["16x32"])]
+    flow_tile: Option<String>,
     /// Use the bundled Speaker B vector. The vector and its speech are for research only.
     #[arg(long)]
     research_speaker_b: bool,
@@ -97,15 +100,15 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 4;
     let model = match args.device {
         Device::Cpu => Model::cpu(s)?,
-        Device::Metal | Device::Auto => {
-            Model::metal(s, matches!(args.device, Device::Auto), args.tensor_ops)?
-        }
+        Device::Auto => Model::auto(s)?,
+        Device::Metal if args.flow_tile.is_some() => Model::metal_tiled(s)?,
+        Device::Metal => Model::metal(s, false, args.tensor_ops)?,
         Device::Coreml => unreachable!(),
     };
     let load_ms = start.elapsed().as_secs_f64() * 1000.;
     *code = 5;
     if let Some(reason) = &model.fallback {
-        eprintln!("Metal unavailable, using CPU: {reason}");
+        eprintln!("Using {} after GPU setup error: {reason}", model.backend);
     }
     let begin = Instant::now();
     let speech = model.speak(&args.text, voice.as_ref(), opt)?;
@@ -119,10 +122,13 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         .context("cannot create WAV")?
         .write_all(&wav)?;
     let seconds = speech.audio.len() as f64 / f64::from(SAMPLE_RATE);
+    let tile = model
+        .tensor_ops
+        .then_some(if model.small_dit { "16x32" } else { "64x64" });
     println!(
         "{}",
         json!({"model":"bluemagpie-v1","backend":model.backend,"fallback":model.fallback,
-        "tensor_ops":args.tensor_ops,"audio_vae":"cpu","research_speaker_b":args.research_speaker_b,
+        "tensor_ops":model.tensor_ops,"flow_tile":tile,"audio_vae":"cpu","research_speaker_b":args.research_speaker_b,
         "seed":args.seed,"steps":args.steps,"cfg":args.cfg,"max_patches":args.max_patches,"max_chars":args.max_chars,
         "sample_rate":SAMPLE_RATE,"samples":speech.audio.len(),"seconds":seconds,"wav_sha256":sha256(&wav),
         "peak":speech.audio.iter().copied().map(f32::abs).fold(0.,f32::max),
@@ -131,6 +137,27 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         "peak_rss_bytes":super::rss::peak_rss_bytes()})
     );
     Ok(())
+}
+
+#[test]
+fn explicit_dit_tiles_require_tensor_ops() {
+    use clap::Parser;
+    let args = [
+        "openformosa-rs",
+        "tts",
+        "--model",
+        ".",
+        "--text",
+        "早安",
+        "--output",
+        "voice.wav",
+        "--device",
+        "metal",
+        "--flow-tile",
+        "16x32",
+    ];
+    assert!(crate::Options::try_parse_from(args).is_err());
+    assert!(crate::Options::try_parse_from(args.into_iter().chain(["--tensor-ops"])).is_ok());
 }
 
 #[test]

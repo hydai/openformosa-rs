@@ -60,6 +60,10 @@ pub(crate) trait Engine {
     fn prefill_tile(&self) -> usize {
         1
     }
+    // Only V1's non-causal denoiser has a fixed 2 × 11 row input.
+    fn dit_tile(&self) -> usize {
+        self.prefill_tile()
+    }
     type Buffer: Storage;
     type Commands<'a>: Encoder<Self::Buffer>
     where

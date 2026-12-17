@@ -16,6 +16,7 @@ pub(crate) struct Metal {
     pub(crate) split_k: bool,
     packed: Option<Buffer>,
     flow_output_tile: FlowOutputTile,
+    small_dit: bool,
     device: Handle<dyn MTLDevice>,
     queue: Handle<dyn MTLCommandQueue>,
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
@@ -42,7 +43,7 @@ enum Encoding {
 enum Tts {
     MixedText,
     Voice,
-    V1,
+    V1 { small_dit: bool },
     V2(FlowOptions, FlowOutputTile),
 }
 impl Metal {
@@ -70,8 +71,12 @@ impl Metal {
     pub(crate) fn vision(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, true, None)
     }
-    pub(crate) fn magpie(tensor_ops: bool) -> Result<Self> {
-        Self::compile(tensor_ops, false, false, Some(Tts::V1))
+    pub(crate) fn magpie(tensor_ops: bool, small_dit: bool) -> Result<Self> {
+        ensure!(
+            !small_dit || tensor_ops,
+            "small DiT tiles require TensorOps"
+        );
+        Self::compile(tensor_ops, false, false, Some(Tts::V1 { small_dit }))
     }
     fn compile(tensor_ops: bool, flash: bool, vision: bool, magpie: Option<Tts>) -> Result<Self> {
         ensure!(
@@ -171,7 +176,8 @@ impl Metal {
                 "v2_merge",
             ];
         }
-        if let Some(Tts::V1) = magpie {
+        let small_dit = matches!(magpie, Some(Tts::V1 { small_dit: true }));
+        if let Some(Tts::V1 { .. }) = magpie {
             ensure!(
                 device.recommendedMaxWorkingSetSize() >= 8_000_000_000,
                 "insufficient working set for BlueMagpie"
@@ -187,6 +193,10 @@ impl Metal {
             options.setLanguageVersion(MTLLanguageVersion::Version4_0);
             source.push_str(include_str!("tensor.metal"));
             kernels.push("tensor_gemm");
+            if small_dit {
+                source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
+                kernels.push("v2_flow_gemm");
+            }
             if let Some(Tts::V2(flow, output)) = magpie
                 && flow.small_tiles
             {
@@ -230,6 +240,7 @@ impl Metal {
             split_k: false,
             packed: None,
             flow_output_tile,
+            small_dit,
         };
         if mixed {
             // One short-lived matrix input at a time. Commands are serial.
@@ -274,6 +285,13 @@ impl Storage for Buffer {
     }
 }
 impl Engine for Metal {
+    fn dit_tile(&self) -> usize {
+        if self.small_dit {
+            16
+        } else {
+            self.prefill_tile()
+        }
+    }
     fn prefill_tile(&self) -> usize {
         if self.pipelines.contains_key("tensor_gemm") {
             64
@@ -392,6 +410,16 @@ impl Encoder<Buffer> for Commands<'_> {
             #[cfg(feature = "ocr")]
             Op::Vision(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
+            // Only the V1 DiT pads to 32 on this engine. The shared kernel
+            // has no output offset. In particular it cannot append KV rows.
+            Op::Linear {
+                rows: 32,
+                inner,
+                cols,
+                offset: 0,
+            } if self.backend.small_dit && cols.is_multiple_of(32) => {
+                ("v2_flow_gemm", [32, inner, cols, 0], 0)
+            }
             Op::Linear {
                 rows,
                 inner,
