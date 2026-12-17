@@ -25,7 +25,7 @@ EXTRAS = {
 }
 
 
-def upstream(model, device):
+def python_command(model):
     family = model.split("-")[0]
     cmd = [".local/magpie-env/bin/python" if family == "v2" else PY]
     if family in EXTRAS:
@@ -33,7 +33,11 @@ def upstream(model, device):
         for dep in EXTRAS[family]:
             cmd.extend(["--with", dep])
         cmd.append("python")
-    return [*cmd, "-B", "tools/reference/readme_torch.py", model, device]
+    return [*cmd, "-B"]
+
+
+def upstream(model, device):
+    return [*python_command(model), "tools/reference/readme_torch.py", model, device]
 
 
 @contextmanager

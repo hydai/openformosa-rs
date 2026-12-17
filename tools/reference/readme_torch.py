@@ -138,6 +138,7 @@ def sikadeer(device, observer=None):
 
 
 def v1(device, capped=False, observer=None):
+    import torch
     from bluemagpie_v1 import MODEL, PIN, digest, verify
 
     verify(MODEL, speaker=False)
@@ -173,18 +174,21 @@ def v1(device, capped=False, observer=None):
     if observer:
         observer.v1(model)
 
-    def run():
+    def run(seed=314159, *, trace=False):
         audio, info = model.generate(
-            target_text=LINE, speaker_centroid=None, generation_seed=314159, cfg_value=2.0,
+            target_text=LINE, speaker_centroid=None, generation_seed=seed, cfg_value=2.0,
             inference_timesteps=10, max_len=18 if capped else 160,
             collect_stop_probs=True, return_info=True,
         )
+        if trace:
+            return audio.cpu().reshape(-1).numpy(), info
         return audio.cpu().numel(), info["generated_steps"]
 
     return run
 
 
 def v2(device, fixed=False, observer=None):
+    import torch
     import magpie_engine
 
     magpie_engine.prepare()
@@ -194,9 +198,9 @@ def v2(device, fixed=False, observer=None):
     if observer:
         observer.v2(model, engine._watermark)
 
-    def run():
+    def run(seed=17, *, trace=False):
         audio, info = model.synth(
-            LINE, no_reference="prior", seed=17, steps=8, cfg=2.5, max_chars=60,
+            LINE, no_reference="prior", seed=seed, steps=8, cfg=2.5, max_chars=60,
             duration=2.68 if fixed else None, fit="fill" if fixed else "auto", continuity=False,
         )
         require(
@@ -204,6 +208,8 @@ def v2(device, fixed=False, observer=None):
             and info["watermark"]["note"] == "AI-generated speech",
             "missing voice prior or watermark",
         )
+        if trace:
+            return audio, info
         if fixed:
             require(info["overflow_seconds"] == 0, "utterance did not fit")
             ticks = [c["ticks"] for c in info["chunks"]]

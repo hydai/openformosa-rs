@@ -1,0 +1,54 @@
+--- a/crates/runtime/src/bluemagpie/noise.rs
++++ b/crates/runtime/src/bluemagpie/noise.rs
+@@ -3,4 +3,5 @@
+     state: [u32; 624],
+     pos: usize,
++    row: usize,
+ }
+
+@@ -15,5 +16,9 @@
+                 .wrapping_add(i as u32);
+         }
+-        Self { state, pos: 624 }
++        Self {
++            state,
++            pos: 624,
++            row: 0,
++        }
+     }
+     fn next(&mut self) -> u32 {
+@@ -48,4 +53,24 @@
+             }
+         }
++        // Diagnostic copy only. V2 acoustic Flow draws use N=32 and stay untouched.
++        if N == 256 || N == 192 {
++            let native = x;
++            if let Some(path) = std::env::var_os("OF_REPLAY_NORMAL") {
++                let src = std::fs::read(path).expect("read FP32 noise");
++                let start = self.row * N * 4;
++                let bytes = src
++                    .get(start..start + N * 4)
++                    .expect("noise exhausted before natural stop");
++                for (v, b) in x.iter_mut().zip(bytes.chunks_exact(4)) {
++                    *v = f32::from_le_bytes(b.try_into().unwrap());
++                    assert!(v.is_finite());
++                }
++            }
++            let bytes: Vec<_> = x.iter().flat_map(|v| v.to_le_bytes()).collect();
++            eprintln!("OF_DRAW {}", serde_json::json!({
++                "row":self.row, "native":native.as_slice(), "used":crate::sha256(&bytes)
++            }));
++            self.row += 1;
++        }
+         x
+     }
+--- a/crates/runtime/src/bluemagpie_v2/plan.rs
++++ b/crates/runtime/src/bluemagpie_v2/plan.rs
+@@ -296,4 +296,7 @@
+     let ticks = d.iter().chain(&p).sum();
+     ensure!(ticks <= MAX_TICKS, "planned timing exceeds capacity");
++    eprintln!("OF_PLAN {}", serde_json::json!({
++        "duration":input.natural, "pause":input.pause, "tail":input.tail, "d":d, "p":p
++    }));
+     Ok(Plan {
+         d,
