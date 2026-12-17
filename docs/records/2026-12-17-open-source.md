@@ -44,7 +44,9 @@ shasum -a 256 .local/check-v2.wav
 
 ## GitHub 公開方式
 
-[hydai/openformosa-rs](https://github.com/hydai/openformosa-rs) 使用 `main` 分支。原工作區沒有 Git 歷史，首次提交僅收錄[發行清單](../../tools/release-files.txt)中的 296 個檔案。提交前核對暫存檔名和內容，並依[交接流程](../handoff.md)從公開倉庫重驗。模型、開發備份及本機驗證產物均留在倉庫外。
+[hydai/openformosa-rs](https://github.com/hydai/openformosa-rs) 使用 `main` 分支。原工作區沒有 Git 歷史，首次公開的單筆提交 `6f522ba` 僅收錄[發行清單](../../tools/release-files.txt)中的 296 個檔案。提交前核對暫存檔名和內容，並依[交接流程](../handoff.md)從公開倉庫重驗。模型、開發備份及本機驗證產物均留在倉庫外。
+
+後續依 [D99 的重建方式](2026-12-17-history.md)補入開發過程。首次公開的程式碼與發行工具保留在 D98，檔案清單另納入歷史文件。
 
 ## 留給下一位
 

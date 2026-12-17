@@ -177,6 +177,7 @@ docs/history/speech.md
 docs/history/text.md
 docs/implementation.md
 docs/native.md
+docs/records/2026-12-17-history.md
 docs/records/2026-12-17-open-source.md
 docs/records/milestones.md
 docs/records/template.md

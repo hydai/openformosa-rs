@@ -41,6 +41,7 @@ python3 -B tools/check_plan.py
 python3 -B tools/check_release.py
 ```
 
-- [交接與重跑](docs/handoff.md) · [需求](docs/requirements.md) · [規格](docs/spec.md) · [實作](docs/implementation.md) · [驗收](docs/validation.md) · [決策](docs/decisions.md)
+- [開發與實驗歷史](docs/records/2026-12-17-history.md) · [各階段量測](docs/records/milestones.md) · [技術決策與實驗結果](docs/decisions.md)
+- [交接與重跑](docs/handoff.md) · [需求](docs/requirements.md) · [規格](docs/spec.md) · [實作](docs/implementation.md) · [驗收](docs/validation.md)
 - 本專案原創程式碼採 [Apache-2.0](LICENSE)。散布時請保留 [NOTICE](NOTICE) 和[第三方授權與來源](THIRD_PARTY_NOTICES.md)。
 - 下載前先讀[模型清單](docs/sources.md)和 [OpenFormosa 使用政策](https://openformosa.com/acceptable-use/)。**BlueMagpie V1 隨附的三個語者向量和用它們合成的語音僅供研究**。請取得語音使用授權，公開合成語音時清楚標明 AI 生成。

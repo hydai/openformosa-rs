@@ -2,6 +2,12 @@
 
 2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 仍在驗證 V2 整句效能。I13 待做。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
+## 查找開發與實驗歷史
+
+從[提交對照表](records/2026-12-17-history.md)查找 Phase 0–5 的程式碼、測試數量與來源限制。`git log --first-parent --oneline` 可依序閱讀主線。D82 起有十次決策保留了實驗分支，可從第二父提交檢出當時測試的版本。量測解讀見[技術決策索引](decisions.md)。
+
+若本機仍是首次公開的 `6f522ba`，請保留原目錄，在新目錄重新 clone。兩段歷史沒有共同祖先。有自己的修改時，先在原目錄另存分支或備份未提交的檔案，再逐筆移植需要的變更。
+
 ## 從乾淨的工作區驗證
 
 需要 Git、Python 3.11 以上與[指定 Rust 工具鏈](../rust-toolchain.toml)。以下從工作區根目錄執行。首次下載依賴後即可離線驗證，不需要模型或登入。
