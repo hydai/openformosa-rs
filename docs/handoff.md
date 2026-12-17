@@ -2,6 +2,12 @@
 
 2026-12-18。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
+## 目前重點
+
+Phase 7 專注 macOS [原生 MCP](mcp.md)。I15 以獨立執行檔提供 stdio 工具，已驗證六款模型。兩個用戶端各自啟動時會各自載入模型，同程序內可重用，推論逐筆執行。[D111 與實測](records/2026-12-18-native-mcp.md)記錄架構取捨、重跑方式與仍待驗證的情境。容器映像已移出規劃。
+
+先建置 `cargo build --release --locked -p openformosa-mcp`，從根目錄執行 `target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --print-config`。測 OCR 時建置加上 `--features ocr`。輸出包含本機絕對路徑，請勿提交。修改模型 ID 或目錄布局時一併檢查 [catalog](../crates/mcp/src/catalog.rs) 和[整合測試](../crates/mcp/tests/stdio.rs)。
+
 ## 查找開發與實驗歷史
 
 從[提交對照表](records/2026-12-17-history.md)查找 Phase 0–5 的程式碼、測試數量與來源限制。`git log --first-parent --oneline` 可依序閱讀主線。D82 起有十次決策保留了實驗分支，可從第二父提交檢出當時測試的版本。量測解讀見[技術決策索引](decisions.md)。
@@ -58,6 +64,8 @@ python3 -B tools/check_release.py
 依[效能報告](benchmarks.md#重跑方式)選擇命令，再按[六個模型與上游對照](records/2026-12-17-performance.md)準備獨立的上游副本和兩個 Python 環境。測速用的 PyTorch 只在參考程序中執行。每次都重新量兩邊，並記下實際裝置、輸出差異及波動。不要把新程序的啟動時間或不同長度的輸出混入同一組倍率。
 
 ## 後續工作
+
+I15 下一步在小記憶體 Mac 上輪替 Flash、Barbet 和 V2，分開記錄首次載入、重複呼叫、切換、取消和閒置釋放後的占用與延遲。另測不同用戶端處理音訊區塊和長時間連線的行為。保留單模型常駐預設，等有跨裝置數據再調整。
 
 Flash 下次先在沒有 Metal 4 的 Mac 上用 [D103](records/2026-12-17-flash-optimizations.md) 的 `flash_profile.py --ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 

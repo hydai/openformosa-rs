@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/runtime", "crates/cli", "crates/pku", "crates/g2p"]
+members = ["crates/runtime", "crates/cli", "crates/pku", "crates/g2p", "crates/mcp"]
+default-members = ["crates/runtime", "crates/cli", "crates/pku", "crates/g2p"]
 resolver = "3"
 
 [workspace.package]

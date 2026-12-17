@@ -176,3 +176,9 @@
 ## D110　2026-12-18，首頁預設繁體中文，兩種語言共用一份效能報告
 
 [原首頁](records/2026-12-18-readme.md)在 390 px 視窗中需要橫向捲動才看得到 GPU 倍率。改用三欄六列，將固定長度、歷史數據與實驗條件移到[效能報告](benchmarks.md)。兩版都先讓讀者找到模型和快速開始，再提供花蓮示範。英文版保留模型產出的中文，方便直接比對。
+
+## D111　2026-12-18，Agent 介面優先採用 macOS 原生 MCP stdio
+
+本專案的 [Metal 後端](../crates/runtime/Cargo.toml)僅在 macOS 編譯。一般 Linux 容器無法直接載入它。[Docker Desktop 的 GPU 直通說明](https://docs.docker.com/desktop/features/gpu/)與 [Model Runner 的宿主執行方式](https://docs.docker.com/ai/model-runner/)也區分了這兩種能力。依本階段的選擇，移除容器映像與容器發行規劃。由 Agent 直接啟動[原生 MCP](mcp.md)，保留現有硬體路徑，不需要管理網路埠或另一個常駐服務。
+
+每個程序先限制為一個常駐模型，避免六組權重同時占用統一記憶體。代價是交替呼叫要重新載入，多個 Agent 也會各自占用資源。先量測真實負載，再決定是否值得擴充快取或共用程序。[實測](records/2026-12-18-native-mcp.md)保留了重複呼叫和切換的差異。

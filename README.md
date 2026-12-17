@@ -4,9 +4,9 @@
 
 **在 Apple Silicon Mac 上，用 Rust 離線執行六款 [OpenFormosa](https://openformosa.com/projects/) 模型。**
 
-一套 CLI 支援文字生成、語音辨識、OCR 與語音合成，使用 Accelerate 和 Metal，在相容的 Mac 上也能啟用 Metal 4 TensorOps。部分模型首次轉檔需要 Python，推論時無需 Python 或 PyTorch。
+透過 CLI 或[原生 MCP 服務](docs/mcp.md)執行文字生成、語音辨識、OCR 與語音合成。底層使用 Accelerate 和 Metal，在相容的 Mac 上也能啟用 Metal 4 TensorOps。部分模型首次轉檔需要 Python，推論時無需 Python 或 PyTorch。
 
-[快速開始](#快速開始) · [效能](#效能) · [免下載示範](#花蓮示範) · [文件](#文件) · [授權](#授權)
+[快速開始](#快速開始) · [串接 Agent](#串接-agent) · [效能](#效能) · [免下載示範](#花蓮示範) · [文件](#文件) · [授權](#授權)
 
 ## 支援模型
 
@@ -54,6 +54,17 @@ CLI 只印出續寫的部分。要試用 GPU，把最後一個命令的 `--devic
 ```text
 景色，讓我想起小時候的回憶。
 ```
+
+## 串接 Agent
+
+完成快速開始後，執行下列指令，將輸出的 `openformosa` 設定加入 Agent 的 `mcpServers`。Agent 會用 stdio 啟動原生服務，連續呼叫可重用模型。
+
+```sh
+cargo build --release --locked -p openformosa-mcp
+target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --print-config
+```
+
+只安裝 Barbet 就能用 `generate_text`。語音與圖片工具會依本機模型和輸入目錄啟用。OCR 另需 `--features ocr`。[工具參數與範例](docs/mcp.md)
 
 ## 效能
 

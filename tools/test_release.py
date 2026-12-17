@@ -94,6 +94,11 @@ class ReleaseTests(unittest.TestCase):
     def test_notice_drift(self):
         files = release.source_tree(release.ROOT)
         release.check_notices(files)
+        renamed = files["Cargo.lock"].replace(
+            b'name = "openformosa-mcp"', b'name = "unknown"'
+        )
+        with self.assertRaisesRegex(ValueError, "check workspace names"):
+            release.check_notices({**files, "Cargo.lock": renamed})
         for name in (
             "NOTICE",
             "crates/runtime/src/flash/NOTICE",

@@ -34,6 +34,8 @@ PROTECTED = (
     ".cache/huggingface/token",
     ".hf_token",
     "credentials.json",
+    ".mcp.json",
+    "mcp.json",
     "test.key",
     "key.pem",
     "client.p12",
@@ -191,13 +193,15 @@ def check_notices(files):
         == expected,
         "regenerate licenses/CARGO.txt after changing Cargo.lock",
     )
-    for p in packages:
-        if "source" not in p:
-            require(
-                p["name"]
-                in {PROJECT, PROJECT + "-runtime", PROJECT + "-pku", PROJECT + "-g2p"},
-                "check workspace names",
-            )
+    local = {p["name"] for p in packages if "source" not in p}
+    expected_local = {
+        PROJECT,
+        PROJECT + "-runtime",
+        PROJECT + "-pku",
+        PROJECT + "-g2p",
+        "openformosa-mcp",
+    }
+    require(local == expected_local, "check workspace names")
 
 
 def archive(files, dest):

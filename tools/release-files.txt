@@ -42,6 +42,11 @@ crates/g2p/src/paths.rs
 crates/g2p/src/reader.rs
 crates/g2p/src/rule.rs
 crates/g2p/src/syllable.rs
+crates/mcp/Cargo.toml
+crates/mcp/src/catalog.rs
+crates/mcp/src/engine.rs
+crates/mcp/src/main.rs
+crates/mcp/tests/stdio.rs
 crates/pku/Cargo.toml
 crates/pku/examples/bluemagpie_v2_viterbi.rs
 crates/pku/src/features.rs
@@ -187,6 +192,7 @@ docs/history/recognition.md
 docs/history/speech.md
 docs/history/text.md
 docs/implementation.md
+docs/mcp.md
 docs/native.md
 docs/records/2026-12-17-demos.md
 docs/records/2026-12-17-flash-gpu.md
@@ -198,6 +204,7 @@ docs/records/2026-12-17-performance.md
 docs/records/2026-12-17-resident-gaps.md
 docs/records/2026-12-17-resident-optimizations.md
 docs/records/2026-12-17-speech-lengths.md
+docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
 docs/records/milestones.md
 docs/records/template.md

@@ -4,9 +4,9 @@
 
 **Run six [OpenFormosa](https://openformosa.com/projects/) models offline on an Apple silicon Mac.**
 
-Use one Rust CLI for text generation, speech recognition, OCR, and speech synthesis. It supports Accelerate, Metal, and Metal 4 TensorOps. Some models need Python for initial conversion. Inference runs without Python or PyTorch.
+Use the CLI or the [native MCP server](docs/mcp.md) for text generation, speech recognition, OCR, and speech synthesis. Both use Accelerate, Metal, and Metal 4 TensorOps on supported Macs. Some models need Python for initial conversion. Inference runs without Python or PyTorch.
 
-[Quick start](#quick-start) · [Performance](#performance) · [Demos](#demos) · [Docs](#docs) · [License](#license)
+[Quick start](#quick-start) · [Connect an agent](#connect-an-agent) · [Performance](#performance) · [Demos](#demos) · [Docs](#docs) · [License](#license)
 
 ## Models
 
@@ -54,6 +54,17 @@ The CLI prints only the continuation. To run on the GPU, change `--device cpu` t
 ```text
 景色，讓我想起小時候的回憶。
 ```
+
+## Connect an agent
+
+After the quick start, run these commands and add the generated `openformosa` entry to your agent's `mcpServers`. The agent starts the native server over stdio. Repeated calls reuse the loaded model.
+
+```sh
+cargo build --release --locked -p openformosa-mcp
+target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --print-config
+```
+
+Barbet alone enables `generate_text`. Speech and image tools depend on local models and the input directory. OCR also requires `--features ocr`. [Tool parameters and examples in Chinese](docs/mcp.md)
 
 ## Performance
 
