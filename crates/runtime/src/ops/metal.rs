@@ -485,7 +485,7 @@ impl Encoder<Buffer> for Commands<'_> {
 
 // GPUStartTime/GPUEndTime use Mach absolute time in seconds. Unlike
 // Instant, CLOCK_UPTIME_RAW has the same documented epoch and sleep policy.
-fn uptime() -> f64 {
+pub(super) fn uptime() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -613,7 +613,8 @@ impl Commands<'_> {
         let encode_ms = self.start.elapsed().as_secs_f64() * 1000.;
         let submit = Instant::now();
         let stamp = || if window.is_some() { uptime() } else { 0. };
-        let start = stamp();
+        let capture = interval::active();
+        let start = if capture { uptime() } else { stamp() };
         self.batch.commit();
         let submitted = stamp();
         let submit_ms = if measured {
@@ -632,6 +633,9 @@ impl Commands<'_> {
         let gpu_start = self.batch.GPUStartTime();
         let gpu_end = self.batch.GPUEndTime();
         let gpu_ms = (gpu_end - gpu_start) * 1000.;
+        if capture {
+            interval::record(start, gpu_start, gpu_end)?;
+        }
         if let Some(out) = window {
             *out = Some(command_window(
                 start,

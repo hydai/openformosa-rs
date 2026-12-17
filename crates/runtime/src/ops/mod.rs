@@ -3,6 +3,7 @@ use anyhow::Result;
 use std::ops::Range;
 
 pub(crate) mod cpu;
+pub(crate) mod interval;
 
 pub(crate) trait Storage: Sized {
     fn read(&self, range: Range<usize>) -> Vec<f32>;

@@ -6,8 +6,8 @@ use clap::{Args, ValueEnum};
 use openformosa_runtime::bluemagpie_v2::{
     layout::Fit,
     synthesis::{
-        Device, FlowOptions, FlowOutputTile, FlowProfile, Options as Settings, Synthesizer,
-        VoiceDevice,
+        Device, FlowOptions, FlowOutputTile, FlowProfile, MetalBatchClock, Options as Settings,
+        Synthesizer, VoiceDevice,
     },
 };
 use serde::Deserialize;
@@ -59,6 +59,9 @@ pub(super) struct Options {
     /// Report per-chunk planning times and Metal text command timestamps.
     #[arg(long)]
     profile_plan: bool,
+    /// Report batch-relative first submit and last GPU end on the Metal inference thread.
+    #[arg(long, requires = "batch")]
+    profile_intervals: bool,
     /// Sample the CPU speaker concurrently with Metal or TensorOps text encoding.
     #[arg(long)]
     overlap_voice: bool,
@@ -147,19 +150,36 @@ impl Request {
         Ok(())
     }
 
-    fn write(self, model: &mut Synthesizer, output: FlowOutputTile) -> Result<Value> {
+    fn write(
+        self,
+        model: &mut Synthesizer,
+        output: FlowOutputTile,
+        clock: Option<&MetalBatchClock>,
+    ) -> Result<Value> {
         let start = Instant::now();
-        let (audio, stats) =
-            model.synthesize_with_flow_output(&self.text, &self.options, output)?;
+        let mut render = || model.synthesize_with_flow_output(&self.text, &self.options, output);
+        let ((audio, stats), interval) = if let Some(clock) = clock {
+            let (result, span) = clock.measure(render)?;
+            (result, Some(span))
+        } else {
+            (render()?, None)
+        };
+        let saving = interval.map(|_| Instant::now());
         let receipt = wav::save(&self.output, &audio)?;
-        Ok(json!({
+        let wav_ms = saving.map(|t| t.elapsed().as_secs_f64() * 1000.);
+        let mut row = json!({
             "ok":true,"backend":model.backend(),"voice_backend":model.voice_backend(),"seed":self.options.seed,"steps":self.options.steps,
             "cfg":self.options.cfg,"sample_rate":16000,"samples":audio.samples.len(),
             "pad":audio.pad,"overflow":audio.overflow,"audio_sha256":audio.output,
             "watermark":"AudioSeal","wav":receipt,"timing":stats,
             "request_ms":start.elapsed().as_secs_f64()*1000.,
             "peak_rss_bytes":super::rss::peak_rss_bytes()
-        }))
+        });
+        if let Some(span) = interval {
+            row["metal_interval"] = json!(span);
+            row["wav_write_ms"] = json!(wav_ms);
+        }
+        Ok(row)
     }
 }
 
@@ -238,6 +258,10 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             || (device != Device::Cpu && matches!(args.voice_device, VoiceBackend::Cpu)),
         "--overlap-voice requires --device metal or tensor and --voice-device cpu"
     );
+    ensure!(
+        !args.profile_intervals || device != Device::Cpu,
+        "--profile-intervals requires --device metal or tensor"
+    );
     *code = 3;
     let start = Instant::now();
     let voice = match args.voice_device {
@@ -265,9 +289,13 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     model.set_plan_profiling(args.profile_plan);
     model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
+    let clock = args
+        .profile_intervals
+        .then(MetalBatchClock::new)
+        .transpose()?;
     let mut render = |req: Request| {
         let effective = req.flow_out_tile.resolve(output)?;
-        let mut row = req.write(&mut model, effective)?;
+        let mut row = req.write(&mut model, effective, clock.as_ref())?;
         row["load_ms"] = json!(load);
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);

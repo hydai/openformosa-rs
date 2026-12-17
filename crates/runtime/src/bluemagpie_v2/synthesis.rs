@@ -3,6 +3,7 @@
 pub(crate) mod profile;
 mod pronunciation;
 
+pub use crate::ops::interval::{MetalBatchClock, MetalInterval};
 use profile::lap;
 pub use profile::{ChunkProfile, CommandWindow, PlanProfile, Scheduling};
 
