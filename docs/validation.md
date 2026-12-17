@@ -24,6 +24,8 @@
 
 [Flash GPU 診斷](records/2026-12-17-flash-gpu.md)逐事件核對五次文字，Rust 各組再比對逐幀及 CTC ID。採平衡的執行順序，分開統計首段、後續和整句耗時，確認 TensorOps 實際派送。
 
+[Flash 優化驗收](records/2026-12-17-flash-optimizations.md)以相同輸入和新 session 比對一般 Metal、TensorOps、工作區重用和 GPU 選字。另測平手、無效分數、交錯串流、切換語言、跨越 17.92 秒視窗和載入失敗。以合成權重及授權語音分別核對各後端。CLI 連同啟動的時間獨立列出。
+
 ## V06 BlackBear 完整版
 
 在[完整模型](blackbear.md)比對國語、臺語、混講與提示詞。串流逐事件比對已確認、暫定和最後結果。維持原速送件，計算落後 640 ms 的次數及佇列峰值。

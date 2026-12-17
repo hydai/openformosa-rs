@@ -118,7 +118,7 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 | 模型與工作負載 | CPU（上游 → Rust，ms） | 倍率 | GPU（MPS → Metal，ms） | 倍率 |
 |---|---:|---:|---:|---:|
 | Barbet 1B · 8 tokens | 625.7 → 319.6 | 1.96× | 136.8 → 109.6 | 1.25× |
-| BlackBear-Flash · 串流 | 226.2 → 113.1 | 2.00× | 33.5 → 35.4 | 0.95× |
+| BlackBear-Flash · 串流 | 218.5 → 118.6 | 1.84× | 33.7 → 25.3 | 1.33× |
 | BlackBear-ASR · 串流 | 4,127.8 → 1,730.3 | 2.39× | 1,655.4 → 708.8 | 2.34× |
 | SikaDeer OCR · 整圖 | 2,956.2 → 5,433.0 | 0.54× | 709.8 → 592.3 | 1.20× |
 | BlueMagpie V1 · 自然停止 | 5,681.2 → 4,989.9 | 1.14× | 2,044.8 → 3,543.6 | — |
@@ -127,7 +127,7 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 | BlueMagpie V2 · 固定 2.68 秒 | 9,530.1 → 1,646.4 | 5.79× | 269.6 → 351.7 | 0.77× |
 
 - BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 在 CPU 上較慢（**0.54×**），切到 GPU 後 Rust 較快（**1.20×**）。
-- Flash 每句都建立新的串流工作區。這次的差距集中在第一段字幕。[查看首段延遲、工作區重用與 TensorOps 實測](docs/records/2026-12-17-flash-gpu.md)。
+- Flash 每句建立新 session，重用提示投影和聲學工作區，在 GPU 選字。這台 Mac 會自動啟用 TensorOps。另測 144 對，MPS 與 Rust 的中位數為 33.1 和 25.0 ms。[查看首段延遲、一般 Metal 與啟動時間](docs/records/2026-12-17-flash-optimizations.md)。
 - BlueMagpie 另測相同生成量的耗時。V1 上限 18 個區塊可能截短語音，V2 固定 2.68 秒。等長不代表音質相同。
 
 GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。[查看各模型參數、耗時範圍與重跑命令](docs/records/2026-12-17-performance.md)。

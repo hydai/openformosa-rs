@@ -1,6 +1,6 @@
 # openformosa-rs 交接
 
-2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 仍在驗證 V2 整句效能。I13 已完成 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)，尚未調整預設值。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 仍在驗證 V2 整句效能。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 查找開發與實驗歷史
 
@@ -55,6 +55,6 @@ python3 -B tools/check_release.py
 
 ## 後續工作
 
-Flash 優先驗證按語言重用提示投影與按需擴充工作區。比較第一次送出字幕和後續區塊，保留每個串流的獨立狀態。重跑 [D102](records/2026-12-17-flash-gpu.md) 時，請為各實驗副本分開設定 Cargo 的建置與輸出目錄。
+Flash 下次先在沒有 Metal 4 的 Mac 上跑 [D103](records/2026-12-17-flash-optimizations.md) 的 `--ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 
 V2 效能調校以 [D83、D97](decisions.md) 為起點。先重跑[單段與多段基準](records/milestones.md#phase-5)，分離 GPU 的執行與排程波動，固定同一句的輸出再比較。發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。

@@ -19,5 +19,5 @@
 | I10 | 4 | 完成 | I05 | SikaDeer 圖片前處理、視覺編碼器、投影、任務版 Barbet、CTC、欄位與整頁路徑 | [階段 4](records/milestones.md#phase-4) |
 | I11 | 5 | 完成 | I05 | V1 獨立轉檔工具、28 層滑窗變體、聲學迴圈、語者閘門、停止判斷和 AudioVAE | [階段 5](records/milestones.md#phase-5) |
 | I12 | 5 | 進行中 | I05 | V2 文字前端、聲學網路及浮水印已可原生執行，持續驗證整句效能和品質 | [階段 5](records/milestones.md#phase-5) |
-| I13 | 6 | 進行中 | I05 I08 | 分開試驗融合投影、量化、KV 分頁、非同步取樣及多裝置排程。每個變體保存可停用開關和 A/B 結果。Flash 先分析首段延遲與工作區重用。完整版 BlackBear 待分析解碼延遲與字幕積壓 | [Flash GPU 診斷](records/2026-12-17-flash-gpu.md) |
+| I13 | 6 | 進行中 | I05 I08 | 分開試驗融合投影、量化、KV 分頁、非同步取樣及多裝置排程。每個變體保存可停用開關和 A/B 結果。Flash 已實作 TensorOps 自動選擇、重用工作區、GPU 選字及並行載入。完整版 BlackBear 待分析解碼延遲與字幕積壓 | [Flash GPU 診斷](records/2026-12-17-flash-gpu.md) · [Flash 優化](records/2026-12-17-flash-optimizations.md) |
 | I14 | 6 | 部分完成 | I09 I10 I11 I12 I13 | 穩定 CLI、Rust API、C ABI、打包和使用範例。逐模型列出支援矩陣、授權、實測範圍、故障排查 | [原始碼發行](records/2026-12-17-open-source.md) · [歷史重建](records/2026-12-17-history.md) · [六款示範](records/2026-12-17-demos.md) · [上游效能對照](records/2026-12-17-performance.md) |

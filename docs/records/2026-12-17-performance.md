@@ -12,6 +12,8 @@
 - CPU 組兩邊都指定 CPU。另一組分別指定 MPS 和一般 Metal，關閉 PyTorch 的自動 CPU 回退，Rust 不開 Split-K、TensorOps 或額外的音色並行。各自保留上游與本專案的分工。例如上游 BlackBear 的 MPS 串流程式會在 CPU 跑編碼器和 bridge。Rust V1 的 AudioVAE、V2 的音色先驗和浮水印嵌入使用 CPU。數字代表完整管線，包含同步與主機工作。
 - PyTorch 設 4 條運算執行緒，兩邊設 `OMP_NUM_THREADS=4`、`VECLIB_MAXIMUM_THREADS=4`、`RAYON_NUM_THREADS=4`，實際排程由各庫決定。Barbet、Flash、BlackBear、SikaDeer 和 V1 以 FP32 推論。V2 文字端沿用 BF16 權重與各實作的混合精度路徑，Flow 為 FP32。V1 在建立 KV 前指定 FP32，未載入受限語者向量。未測 MLX、量化或其他後端組合。
 
+本文記錄 D101 當時的版本。後續 [D103](2026-12-17-flash-optimizations.md) 更改 Flash 的預設路徑，首頁和目前的 `readme_bench flash metal` 已採用新設定。重現原表的 Flash 組請用 `6f74440` 的測速程式。
+
 ## 工作量與輸出核對
 
 | 案例 | 相同的輸入與設定 | 對照方式 |

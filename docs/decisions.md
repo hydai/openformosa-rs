@@ -144,3 +144,7 @@
 ## D102　2026-12-17，分開比較 Flash 的首段成本與 TensorOps
 
 [D101 的短語音對照](records/2026-12-17-performance.md)每句重建 session。重用同語言 session 可省去重算提示與首次使用工作區的成本，TensorOps 主要加快符合矩陣形狀的後續區塊。兩者分列為[獨立實驗](records/2026-12-17-flash-gpu.md)，首頁仍保留一般 Metal 的結果。縮小固定容量會排除長音訊，單一晶片的結果也不足以決定所有裝置的預設後端。
+
+## D103　2026-12-17，縮短 Flash 的首段與整句時間
+
+[D102](records/2026-12-17-flash-gpu.md) 找到重建工作區的成本，也發現 TensorOps 只加速部分區塊。[分項測試](records/2026-12-17-flash-optimizations.md)在每次建立新 session 的條件下驗證兩者可疊加。Flash CLI 優先試用相容的 TensorOps，保留一般 Metal 回退和強制選項。固定語言的投影可共享，使用中的聲學緩衝區、尾幀與解碼狀態各自獨立。GPU 僅回傳選出的幀 ID。CLI 另將權重驗證與管線準備重疊，兩者完成後才上傳。每項改動都可停用，其他模型維持各自的後端策略。
