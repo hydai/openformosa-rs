@@ -59,7 +59,11 @@ Flash 下次先在沒有 Metal 4 的 Mac 上跑 [D103](records/2026-12-17-flash-
 
 [D105–D107](records/2026-12-17-resident-optimizations.md) 已將 V2 和 V1 的自動後端選擇、AudioVAE 與 SikaDeer CPU 優化整合至正式程式。測首頁的 V1、V2 GPU 要在 `compare_demos.py` 指定 `--tts-auto`，只測語音模型。省略會走一般 Metal，方便對照。D104 補丁只適用於整合前的 `c227de6`。
 
-[D108 自然時長對照](records/2026-12-17-speech-lengths.md)已用雙向重播確認首頁兩款 TTS 的差異來源。Rust 在 CPU 和 Metal 都沿用 CPU 的亂數序列，V1 影響聲學回饋與停止機率，V2 影響音色及時長計畫。`tts_draws.patch` 只用於 `9c48546` 的獨立副本。新增案例先核對噪音，再檢查量化及時長取整。首頁保持原始耗時與等量測試分列。
+[D108 自然時長對照](records/2026-12-17-speech-lengths.md)已用雙向重播確認首頁兩款 TTS 的差異來源。Rust 在 CPU 和 Metal 預設都沿用 CPU 的亂數序列，V1 影響聲學回饋與停止機率，V2 影響音色及時長計畫。`tts_draws.patch` 只用於 `9c48546` 的獨立副本。新增案例先核對噪音，再檢查量化及時長取整。首頁保持原始耗時與等量測試分列。
+
+[D109 MPS 相容取樣](records/2026-12-17-mps-rng.md)已加入 `tts` 和 `tts-v2`。`--rng mps` 對應 V1 的 PyTorch 2.15.0 和 V2 的 2.11.0。批次逐行用 `options.rng`，未指定時一律使用 `cpu`。手動初始化 Rust 兩款 `Options` 的呼叫端需補 `rng: TtsRng::Cpu` 或沿用 `..Default::default()`。CPU 相容的兩份示範 WAV 保持不變。
+
+重測首頁自然生成時，先跑 `python3 -B tools/reference/tts_rng.py --speech` 和紀錄內的三個 Metal 測試，再以 `--models v1 v2 --backends gpu --tts-auto --tts-mps-rng` 配對。此機實測 V1 為 1.26×，V2 為 1.47×。若更換 PyTorch 或系統版本，先核對雜湊。種子 42 的 V2 還差 1 幀，請沿 D108 的取整實驗往下追。
 
 下一步在沒有 Metal 4 的 Mac 驗證語音合成自動回退、低記憶體機型載入模型時的資源用量，以及 OCR 遇到不同解析度時的時間和數值容差。長文的音質與自然停止仍要獨立驗收。
 

@@ -189,6 +189,7 @@ docs/records/2026-12-17-demos.md
 docs/records/2026-12-17-flash-gpu.md
 docs/records/2026-12-17-flash-optimizations.md
 docs/records/2026-12-17-history.md
+docs/records/2026-12-17-mps-rng.md
 docs/records/2026-12-17-open-source.md
 docs/records/2026-12-17-performance.md
 docs/records/2026-12-17-resident-gaps.md

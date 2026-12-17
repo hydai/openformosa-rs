@@ -12,6 +12,10 @@ target/release/openformosa-rs tts --model .local/magpie-fp32 --device auto \
 
 預設 `--device auto` 先嘗試 Metal 4 TensorOps，聲學 DiT 的 22 列輸入使用 16×32 分塊，其餘矩陣維持原有配置。管線建立失敗才改試一般 Metal，最後回退至 CPU。輸出 JSON 會列出實際的 `backend`、`tensor_ops`、`flow_tile`、回退原因與各段的 `flow_small_dispatches`。
 
+`--rng cpu` 是所有推論後端的預設值。要比對 PyTorch 2.15.0 的 MPS，加入 `--rng mps`。每段文字都從同一個 32 位元種子開始，在段內依序消耗聲學噪音，沿用模型的停止判斷。首頁文字與種子 314159 的[實測](records/2026-12-17-mps-rng.md)為 24 塊、3.84 秒。兩種模式的輸出 JSON 都有 `rng` 欄位。
+
+`--rng mps` 需要 macOS 15 以上和可用的 Metal 裝置，即使模型指定 `--device cpu` 也會在 GPU 產生亂數。初始化或抽樣失敗時回報錯誤。要完全在 CPU 執行，指定 `--device cpu --rng cpu`。
+
 手動重跑可用 `--device metal`、`--device metal --tensor-ops`（通用 64×64）或 `--device metal --tensor-ops --flow-tile 16x32`。指定上述任一組都要求建立對應的管線。純 CPU 使用 `--device cpu`。
 
 AudioVAE 仍在 CPU 上執行。載入時將 19 組深度卷積權重依照各個取樣位置重排，大型張量的 Snake、偏差、深度卷積與最後輸出可在多條執行緒上處理獨立時間列。設定 `RAYON_NUM_THREADS=1` 可停用逐列平行化。Accelerate 的矩陣乘法另受 `VECLIB_MAXIMUM_THREADS` 控制。

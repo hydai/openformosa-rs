@@ -13,6 +13,12 @@ target/release/openformosa-rs tts-v2 --assets .local --device auto \
   --text '早安，臺灣。' --output .local/hello-v2.wav
 ```
 
+`--rng cpu` 在所有推論後端沿用既有的取樣。加上 `--rng mps` 會同時切換音色先驗和聲學 Flow，對應 PyTorch 2.11.0 的 MPS。每句只抽一次音色，使用種子低 31 位元。Flow 每段的種子為原始值加上 `7919 × 段號`，段號從 0 起算。MPS 保留完整 64 位元，CPU 沿用低 32 位元。每段一次抽完包含延續前綴的所有幀。
+
+`--rng mps` 需要 macOS 15 以上和可用的 Metal 裝置，失敗時直接回報。即使指定 `--device cpu` 或 `--voice-device cpu`，MPS 亂數仍在 GPU 產生。輸出 JSON 的 `rng` 與模型的 `device`、`voice_backend` 各自記錄。[查看樣本比對與效能](records/2026-12-17-mps-rng.md)。
+
+`--batch` 每行可獨立選擇，例如 `{"text":"早安，臺灣。","output":"hello-mps.wav","options":{"seed":17,"rng":"mps"}}`。省略 `options.rng` 的請求使用 `cpu`，命令列的 `--rng` 僅用於單句。
+
 以下批次範例在 Metal 4 重用已載入的模型，一行一個 JSON 請求。`--flow-tile 16x32` 與 `--overlap-voice` 可手動重現自動選到 TensorOps 的設定。每次測速應固定請求間隔。
 
 ```sh

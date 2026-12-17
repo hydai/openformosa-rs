@@ -63,7 +63,7 @@ target/release/openformosa-rs run --model .local/barbet-sft-75c13b1 \
 <details>
 <summary>重跑兩版合成並在 Mac 上播放</summary>
 
-兩個命令都會建立新檔。可只執行已準備好模型的那一版。
+兩個命令都會建立新檔。可只執行已準備好模型的那一版。示範使用預設的 `--rng cpu`。在支援 Metal 的 macOS 15 以上版本，加上 `--rng mps` 可重跑下方 GPU 自然生成的案例。
 
 ```sh
 out=$(mktemp -d .local/demo.XXXXXXXX)
@@ -113,7 +113,7 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 
 在同一台 M5 Max（128 GiB、macOS 26.7.3）上，用上方示範的輸入、相同版本的權重與相同解碼參數，比較 **OpenFormosa 原版 PyTorch → openformosa-rs**。模型載入後，兩邊各暖機 2 次，再交替先後順序測 8 輪。表中是單次請求的中位耗時，單位為毫秒，越低越好。
 
-**倍率 = 上游耗時 ÷ Rust 耗時**。大於 1 代表 Rust 較快，小於 1 代表上游較快。兩邊生成的音訊長度不同時，以「—」省略倍率。
+**倍率 = 上游耗時 ÷ Rust 耗時**。大於 1 代表 Rust 較快，小於 1 代表上游較快。BlueMagpie 自然生成使用與上游相同的亂數來源。CPU 欄沿用預設值，GPU 欄在 Rust 加上 `--rng mps`。
 
 | 模型與工作負載 | CPU（上游 → Rust，ms） | 倍率 | GPU（MPS → Metal，ms） | 倍率 |
 |---|---:|---:|---:|---:|
@@ -121,16 +121,28 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 | BlackBear-Flash · 串流 | 218.5 → 118.6 | 1.84× | 33.7 → 25.3 | 1.33× |
 | BlackBear-ASR · 串流 | 4,127.8 → 1,730.3 | 2.39× | 1,655.4 → 708.8 | 2.34× |
 | SikaDeer OCR · 整圖 | 3,049.6 → 2,766.7 | 1.10× | 709.8 → 592.3 | 1.20× |
-| BlueMagpie V1 · 自然停止 | 5,871.7 → 4,949.7 | 1.19× | 2,064.1 → 1,235.5 | — |
+| BlueMagpie V1 · 自然停止 | 5,871.7 → 4,949.7 | 1.19× | 2,015.3 → 1,605.6 | **1.26×** |
 | BlueMagpie V1 · 上限 18 區塊 | 5,839.7 → 4,947.8 | 1.18× | 1,609.7 → 1,255.8 | 1.28× |
-| BlueMagpie V2 · 自然時長 | 9,546.9 → 1,648.0 | 5.79× | 410.1 → 296.8 | — |
+| BlueMagpie V2 · 自然時長 | 9,546.9 → 1,648.0 | 5.79× | 271.0 → 184.7 | **1.47×** |
 | BlueMagpie V2 · 固定 2.68 秒 | 9,530.1 → 1,646.4 | 5.79× | 279.4 → 186.8 | 1.50× |
 
 - BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 一次辨識整張告示時，CPU 和 GPU 分別為 **1.10×**、**1.20×**。[其他影像尺寸與直排測試](docs/records/2026-12-17-resident-optimizations.md)另列。
 - Flash 每句建立新 session，重用提示投影和聲學工作區，在 GPU 選字。這台 Mac 會自動啟用 TensorOps。另測 144 對，MPS 與 Rust 的中位數為 33.1 和 25.0 ms。[查看首段延遲、一般 Metal 與啟動時間](docs/records/2026-12-17-flash-optimizations.md)。
-- BlueMagpie 在 GPU 自然生成時，上游用 MPS 抽樣，Rust 沿用 CPU 亂數。即使種子相同，兩邊抽到的值也不同。這句話的音訊長度（上游 → Rust）為 V1 **3.84 → 2.88 秒**、V2 **2.58 → 2.68 秒**。[交換取樣值就能重現兩組長度](docs/records/2026-12-17-speech-lengths.md)。
-- 等量測試將 V1 上限設為 18 個區塊，V2 固定為 2.68 秒。V1 可能因上限而截短，等長也不代表音質相同。
+- [GPU 自然生成對照](docs/records/2026-12-17-mps-rng.md)核對了兩邊的 MPS 亂數。V1 都自然停在第 24 塊（3.84 秒），V2 都產生 129 幀（2.58 秒）。兩款各 8 輪，Rust 每輪耗時都較短。其他種子仍可能因數值取整而產生不同時長。
+- 上限與固定時長兩列沿用 Rust 預設亂數，控制生成量。V1 可能因上限而截短，等長也不代表音質相同。
 - [語音合成的 GPU 測試](docs/records/2026-12-17-resident-optimizations.md)使用 `--device auto`。這台 Mac 的 V1 和 V2 都選到 TensorOps 與 16×32 分塊，V2 另將音色取樣與文字編碼並行。舊版一般 Metal 的等量倍率為 [V1 0.44×、V2 0.77×](docs/records/2026-12-17-performance.md)。
+
+<details>
+<summary>為什麼預設的 GPU 語音示範會省略倍率？</summary>
+
+`--device auto` 選擇模型運算後端。為了保留既有種子的聲音，Rust 預設在所有後端使用 `--rng cpu`。上游在 GPU 使用 MPS 取樣，即使種子相同也會抽到不同的值。[交換噪音的實驗](docs/records/2026-12-17-speech-lengths.md)解釋了以下兩組原始結果。兩邊生成量不同，因此保留耗時並省略倍率。
+
+| 示範的預設設定 | 時長（上游 → Rust） | 耗時（上游 → Rust，ms） | 倍率 |
+|---|---:|---:|---:|
+| V1 · 自然停止 | 3.84 → 2.88 秒 | 2,064.1 → 1,235.5 | — |
+| V2 · 自然時長 | 2.58 → 2.68 秒 | 410.1 → 296.8 | — |
+
+</details>
 
 GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。各模型的參數、耗時範圍與重跑命令可查閱[六款模型的原始對照](docs/records/2026-12-17-performance.md)、[Flash](docs/records/2026-12-17-flash-optimizations.md) 和[兩款語音合成與 OCR](docs/records/2026-12-17-resident-optimizations.md)。
 
