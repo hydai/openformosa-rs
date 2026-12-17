@@ -706,6 +706,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cc",
+ "hound",
  "libc",
  "libm",
  "memmap2",

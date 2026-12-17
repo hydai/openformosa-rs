@@ -68,9 +68,10 @@ impl Destination {
 
 #[cfg(test)]
 mod tests {
-    use super::sink::{encode, pcm16, publish};
+    use super::sink::{encode, publish};
     use super::*;
     use openformosa_rs_runtime::sha256;
+    use openformosa_rs_runtime::wav::v2_pcm16 as pcm16;
     use std::{fs, io};
     use tempfile::tempdir;
 

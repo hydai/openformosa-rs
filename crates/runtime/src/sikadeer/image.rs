@@ -99,11 +99,13 @@ impl Image {
         Ok(Self { h, w, rgb })
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::from_reader(File::open(path)?)
+    }
+    /// Decode a bounded image from an already opened file or another input stream.
+    pub fn from_reader(input: impl Read) -> Result<Self> {
         let mut data = Vec::new();
         const LIMIT: usize = 32 << 20;
-        File::open(path)?
-            .take((LIMIT + 1) as u64)
-            .read_to_end(&mut data)?;
+        input.take((LIMIT + 1) as u64).read_to_end(&mut data)?;
         ensure!(data.len() <= LIMIT, "expected JPEG or PNG up to 32 MiB");
         Self::decode(&data)
     }

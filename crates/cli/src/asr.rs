@@ -7,6 +7,7 @@ use openformosa_rs_runtime::{
         Snapshot,
     },
     sha256,
+    wav::read_asr as wave,
 };
 use serde_json::json;
 use std::{
@@ -74,31 +75,6 @@ fn raw(mut src: impl Read, mut consume: impl FnMut(&[i16]) -> Result<()>) -> Res
             filled = 0;
         }
     }
-}
-
-fn wave(src: impl Read, mut consume: impl FnMut(&[i16]) -> Result<()>) -> Result<()> {
-    let mut reader = hound::WavReader::new(src).context("invalid WAV header")?;
-    let spec = reader.spec();
-    ensure!(
-        spec.channels == 1
-            && spec.sample_rate == SAMPLE_RATE as u32
-            && spec.bits_per_sample == 16
-            && spec.sample_format == hound::SampleFormat::Int,
-        "expected 16 kHz mono PCM16 WAV, got {spec:?}"
-    );
-    let mut batch = Vec::with_capacity(CHUNK);
-    for sample in reader.samples::<i16>() {
-        // Match soundfile -> float32 and load_audio()'s truncating conversion.
-        batch.push((sample.context("invalid WAV data")? as f32 / 32768. * 32767.) as i16);
-        if batch.len() == CHUNK {
-            consume(&batch)?;
-            batch.clear();
-        }
-    }
-    if !batch.is_empty() {
-        consume(&batch)?;
-    }
-    Ok(())
 }
 
 pub(super) fn read_audio(path: &Path, consume: impl FnMut(&[i16]) -> Result<()>) -> Result<()> {

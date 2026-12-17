@@ -6,6 +6,7 @@ pub mod bluemagpie_v2;
 pub mod flash;
 #[cfg(feature = "ocr")]
 pub mod sikadeer;
+pub mod wav;
 pub use artifact::*;
 pub use bluemagpie::noise::TtsRng;
 

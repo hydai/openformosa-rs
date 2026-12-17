@@ -15,6 +15,7 @@ flash-validation = []
 openformosa-rs-g2p = { version = "0.1.0", path = "../g2p" }
 openformosa-rs-pku = { version = "0.1.0", path = "../pku" }
 anyhow.workspace = true
+hound = "3.5"
 memmap2 = "0.9"
 serde.workspace = true
 # Preserve cue seconds at half-tick and half-sample boundaries.

@@ -155,6 +155,7 @@ crates/runtime/src/sikadeer/text.rs
 crates/runtime/src/sikadeer/vision.metal
 crates/runtime/src/sikadeer/vision.rs
 crates/runtime/src/sikadeer/weights.rs
+crates/runtime/src/wav.rs
 crates/runtime/tests/boundaries.rs
 crates/runtime/vendor/attention/LICENSE
 crates/runtime/vendor/attention/NOTICE.md

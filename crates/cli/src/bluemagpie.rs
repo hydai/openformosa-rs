@@ -4,14 +4,10 @@ use clap::Args;
 use openformosa_rs_runtime::{
     bluemagpie::{self, Model, SAMPLE_RATE, Snapshot},
     sha256,
+    wav::encode_v1 as pcm16,
 };
 use serde_json::json;
-use std::{
-    fs::File,
-    io::{Cursor, Write},
-    path::PathBuf,
-    time::Instant,
-};
+use std::{fs::File, io::Write, path::PathBuf, time::Instant};
 
 #[derive(Args)]
 pub(super) struct Options {
@@ -49,25 +45,6 @@ pub(super) struct Options {
     max_patches: usize,
     #[arg(long, default_value_t = 80)]
     max_chars: usize,
-}
-
-fn pcm16(samples: &[f32]) -> Result<Vec<u8>> {
-    let mut bytes = Cursor::new(Vec::new());
-    let mut writer = hound::WavWriter::new(
-        &mut bytes,
-        hound::WavSpec {
-            channels: 1,
-            sample_rate: SAMPLE_RATE,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        },
-    )?;
-    for &x in samples {
-        ensure!(x.is_finite(), "nonfinite waveform");
-        writer.write_sample((x * 32768.).round() as i16)?;
-    }
-    writer.finalize()?;
-    Ok(bytes.into_inner())
 }
 
 pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
@@ -197,7 +174,7 @@ fn explicit_dit_tiles_require_tensor_ops() {
 
 #[test]
 fn pcm16_is_mono_and_saturates() -> Result<()> {
-    let mut reader = hound::WavReader::new(Cursor::new(pcm16(&[-1., 0., 0.5, 1.])?))?;
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(pcm16(&[-1., 0., 0.5, 1.])?))?;
     assert_eq!(reader.spec().channels, 1);
     assert_eq!(reader.spec().sample_rate, 48000);
     assert_eq!(
