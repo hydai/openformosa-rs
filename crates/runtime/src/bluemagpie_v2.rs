@@ -14,7 +14,7 @@ pub mod plan;
 pub mod rules;
 pub mod split;
 pub mod synthesis;
-pub use openformosa_pku as viterbi;
+pub use openformosa_rs_pku as viterbi;
 pub(crate) mod voice_ops;
 use crate::{
     Artifact, HIDDEN, TOKENS, Timing,
@@ -417,8 +417,9 @@ mod tests {
         let folder = root.join("barbet-sft-25f6d3f");
         let run = std::env::var_os("MAGPIE_V2_RUN_DIR")
             .map_or_else(|| root.join("magpie-v2-run"), Into::into);
-        let reference: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/bluemagpie/v2/encoder.json"))?;
+        let reference: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/bluemagpie/v2/encoder.json"
+        ))?;
         let mut file = fs::File::create(run.join("native.jsonl"))?;
         for device in ["cpu", "metal", "tensor"] {
             let model = if device == "cpu" {

@@ -671,21 +671,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "openformosa"
+name = "openformosa-rs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "hound",
  "libc",
- "openformosa-runtime",
+ "openformosa-rs-runtime",
  "serde",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
-name = "openformosa-g2p"
+name = "openformosa-rs-g2p"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -694,14 +694,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "openformosa-pku"
+name = "openformosa-rs-pku"
 version = "0.1.0"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
-name = "openformosa-runtime"
+name = "openformosa-rs-runtime"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -713,8 +713,8 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "onig",
- "openformosa-g2p",
- "openformosa-pku",
+ "openformosa-rs-g2p",
+ "openformosa-rs-pku",
  "rayon",
  "rustfft",
  "serde",

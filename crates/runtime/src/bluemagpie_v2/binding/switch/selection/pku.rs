@@ -11,7 +11,7 @@ use std::{collections::HashMap, path::Path};
 
 pub struct NativePku {
     pub(super) rules: PkuRules,
-    pub tokenizer: openformosa_pku::Tokenizer,
+    pub tokenizer: openformosa_rs_pku::Tokenizer,
 }
 
 impl NativePku {
@@ -30,7 +30,7 @@ impl NativePku {
         };
         Ok(Self {
             rules: PkuRules::load(rules)?,
-            tokenizer: openformosa_pku::Tokenizer::from_verified(
+            tokenizer: openformosa_rs_pku::Tokenizer::from_verified(
                 checked(features, "features.bin", &table)?,
                 checked(model, "dictionary.bin", &pin)?,
                 weights("cut.f64")?,
@@ -365,7 +365,7 @@ mod tests {
         }
     }
 
-    fn merged(model: &openformosa_pku::Tokenizer, words: &[String]) -> Result<Vec<String>> {
+    fn merged(model: &openformosa_rs_pku::Tokenizer, words: &[String]) -> Result<Vec<String>> {
         let text = words.concat();
         let mut len = 0;
         let mut ends = words
@@ -453,7 +453,7 @@ mod tests {
         }
         assert!(
             model
-                .cut(&"a".repeat(openformosa_pku::MAX_NODES + 1))
+                .cut(&"a".repeat(openformosa_rs_pku::MAX_NODES + 1))
                 .is_err()
         );
         eprintln!(

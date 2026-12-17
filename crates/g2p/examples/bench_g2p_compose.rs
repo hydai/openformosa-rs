@@ -2,7 +2,7 @@
 mod support;
 
 use anyhow::{Result, ensure};
-use openformosa_g2p::{Alphabet, compose::MAX_PROJECTED_BYTES, rule::Rule};
+use openformosa_rs_g2p::{Alphabet, compose::MAX_PROJECTED_BYTES, rule::Rule};
 use sha2::{Digest, Sha256};
 use std::{hint::black_box, time::Instant};
 use support::Frame;

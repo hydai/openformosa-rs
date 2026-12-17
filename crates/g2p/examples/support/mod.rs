@@ -1,6 +1,6 @@
 //! Common pinned spelling and vector digest input for the offline G2P examples.
 use anyhow::{Context, Result, ensure};
-use openformosa_g2p::{
+use openformosa_rs_g2p::{
     Alphabet, SYMBOL_BYTES,
     paths::PHONE_BYTES,
     rule::{RULE_BYTES, Rule},

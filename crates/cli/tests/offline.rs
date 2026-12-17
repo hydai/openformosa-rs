@@ -2,7 +2,7 @@
 use std::process::{Command, Output};
 
 fn run(args: &[&str], expected: i32) -> Output {
-    let output = Command::new(env!("CARGO_BIN_EXE_openformosa"))
+    let output = Command::new(env!("CARGO_BIN_EXE_openformosa-rs"))
         .env_clear()
         .env("PATH", "/nonexistent")
         .args(args)

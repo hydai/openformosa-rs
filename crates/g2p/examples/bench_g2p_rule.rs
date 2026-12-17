@@ -1,6 +1,6 @@
 //! Check the full D54 rule and measure file read + validation without Pynini.
 use anyhow::{Context, Result, ensure};
-use openformosa_g2p::{
+use openformosa_rs_g2p::{
     SYMBOL_BYTES,
     paths::PHONE_BYTES,
     rule::{ARCS, FST_BYTES, RULE_BYTES, Rule, STATES},

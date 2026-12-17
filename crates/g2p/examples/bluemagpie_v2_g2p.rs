@@ -1,12 +1,12 @@
 //! Private V2 bridge. Retain only validated immutable symbol tables and,
 //! when requested, the presorted Mandarin rule shared by all readers.
-use openformosa_g2p::compose::{MAX_PROJECTED_BYTES, rmeps::MAX_LATTICE_BYTES};
-use openformosa_g2p::paths::{MAX_PATH_BYTES, PHONE_BYTES, Phones};
-use openformosa_g2p::reader::{ACOUSTIC_BYTES, Input, Inventory, ReadError, Reader};
-use openformosa_g2p::rule::RuleData;
-use openformosa_g2p::rule::{FST_BYTES, RULE_BYTES, Rule};
-use openformosa_g2p::syllable::{NeedTranscription, Syllables, TABLE_BYTES};
-use openformosa_g2p::{
+use openformosa_rs_g2p::compose::{MAX_PROJECTED_BYTES, rmeps::MAX_LATTICE_BYTES};
+use openformosa_rs_g2p::paths::{MAX_PATH_BYTES, PHONE_BYTES, Phones};
+use openformosa_rs_g2p::reader::{ACOUSTIC_BYTES, Input, Inventory, ReadError, Reader};
+use openformosa_rs_g2p::rule::RuleData;
+use openformosa_rs_g2p::rule::{FST_BYTES, RULE_BYTES, Rule};
+use openformosa_rs_g2p::syllable::{NeedTranscription, Syllables, TABLE_BYTES};
+use openformosa_rs_g2p::{
     Alphabet, MAX_BYTES, MAX_GRAPH_BYTES, MAX_INTEGER_BYTES, MAX_PINYIN_BYTES, SYMBOL_BYTES,
     integer_pinyin,
 };
@@ -427,7 +427,7 @@ fn shared_reader() -> Option<Reader<'static>> {
 }
 
 fn read_error(e: anyhow::Error) -> i32 {
-    if e.is::<openformosa_g2p::compose::unique::SearchLimit>() {
+    if e.is::<openformosa_rs_g2p::compose::unique::SearchLimit>() {
         return -5;
     }
     match e.downcast_ref::<ReadError>() {
@@ -548,7 +548,9 @@ unsafe fn compose(
                 };
                 let paths = match lattice.two_unique() {
                     Ok(paths) => paths,
-                    Err(e) if e.is::<openformosa_g2p::compose::unique::SearchLimit>() => return -5,
+                    Err(e) if e.is::<openformosa_rs_g2p::compose::unique::SearchLimit>() => {
+                        return -5;
+                    }
                     Err(_) => return DATA,
                 };
                 let mut raw = vec![0; paths.byte_len()];

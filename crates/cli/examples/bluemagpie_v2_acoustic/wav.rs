@@ -1,7 +1,7 @@
 //! Optional WAV sink for the bound V2 worker. The caller selects one directory
 //! at launch. A finalization request can only name a new file in that directory.
 use anyhow::{Result, ensure};
-use openformosa_runtime::bluemagpie_v2::{acoustic::MAX_SEAL_SAMPLES, assembly::Marked};
+use openformosa_rs_runtime::bluemagpie_v2::{acoustic::MAX_SEAL_SAMPLES, assembly::Marked};
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -70,7 +70,7 @@ impl Destination {
 mod tests {
     use super::sink::{encode, pcm16, publish};
     use super::*;
-    use openformosa_runtime::sha256;
+    use openformosa_rs_runtime::sha256;
     use std::{fs, io};
     use tempfile::tempdir;
 

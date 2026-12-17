@@ -1,0 +1,15 @@
+# SikaDeer OCR
+
+另裝 OpenCV 5 及 pkg-config。若系統找不到 `opencv5.pc`，請把它的目錄加入 `PKG_CONFIG_PATH`。依[模型清單](sources.md)取得存取權，使用自備的 `page.jpg`。
+
+```sh
+pkg-config --modversion opencv5
+cargo build --release --locked -p openformosa-rs --features ocr
+rev=e6c04dcb17a9a38ddc8fbdcb53152b5087dc5012
+model=.local/sikadeer-e6c04dc
+hf download OpenFormosa/sikadeer-ocr --revision "$rev" --local-dir "$model" \
+  SHA256SUMS config.json charset.json barbet/config.json barbet/tokenizer.json model.safetensors
+target/release/openformosa-rs ocr --model "$model" --input page.jpg --task page --device metal
+```
+
+橫排單行用 `line`，直排用 `vertical`，表單用 `kv`，全圖直接辨識用 `text`。`page` 提供切行座標、解碼器與 CTC 結果及分歧。人工核對缺乏原文依據的欄位。隨附[合成文字](../tests/fixtures/sikadeer-print.txt)對應上游合成樣本，未附原圖。版本見[清單](../references/sikadeer-ocr.json)。

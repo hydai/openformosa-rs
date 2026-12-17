@@ -1,7 +1,7 @@
 //! Offline FP32 speech validation. Only hashes and measurements leave the process.
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     MetalOptions,
     blackbear::{self, Mode, Model, Options, Session, Snapshot},
     sha256,

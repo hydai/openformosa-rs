@@ -1,7 +1,7 @@
 //! Warm V1 A/B. Keep weights resident, alternate dispatch order, and
 //! compute hashes only after each timed request has returned all PCM.
 use anyhow::{Result, ensure};
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     bluemagpie::{Model, Options, SAMPLE_RATE, Snapshot},
     sha256,
 };
@@ -18,8 +18,9 @@ fn main() -> Result<()> {
     ensure!(args.len() == 3, "bluemagpie_bench MODEL RUN(1|2)");
     let run = args[2].to_string_lossy().parse::<usize>()?;
     ensure!(matches!(run, 1 | 2), "expected run 1 or 2");
-    let reference: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/bluemagpie/v1/reference.json"))?;
+    let reference: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/bluemagpie/v1/reference.json"
+    ))?;
     let case = &reference["cases"][0];
     let text = case["text"].as_str().unwrap();
     let options = Options {

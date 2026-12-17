@@ -1,7 +1,9 @@
 [package]
-name = "openformosa-runtime"
+name = "openformosa-rs-runtime"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
+description = "CPU and Metal inference for OpenFormosa models"
 
 [features]
 # Optional native OpenCV image I/O and image processing for SikaDeer.
@@ -10,8 +12,8 @@ ocr = []
 flash-validation = []
 
 [dependencies]
-openformosa-g2p = { path = "../g2p" }
-openformosa-pku = { path = "../pku" }
+openformosa-rs-g2p = { version = "0.1.0", path = "../g2p" }
+openformosa-rs-pku = { version = "0.1.0", path = "../pku" }
 anyhow.workspace = true
 memmap2 = "0.9"
 serde.workspace = true

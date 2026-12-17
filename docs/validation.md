@@ -1,0 +1,43 @@
+# 驗收方法
+
+[需求](requirements.md) · [實作](implementation.md) · [決策](decisions.md)
+
+## V01 離線與生命週期
+
+先在沒有本機資產的解壓目錄建置並執行 `--help`。使用本機模型時檢查缺檔、錯誤參數、停止條件與檔案寫入失敗。跨語言取消及 ABI 穩定性仍待驗。
+
+## V02 模型和檔案
+
+用 `python3 -B tools/check_plan.py --snapshot .local/barbet-sft-75c13b1` 檢查 Barbet。以小型測試檔覆蓋錯誤長度、雜湊、設定及額外分片。其他模型按[版本](sources.md)逐一驗證。
+
+## V03 實際裝置分派
+
+在目標 Mac 記錄硬體、OS、實際後端與錯誤原因。使用 `swift tools/probe.swift` 盤點能力。Core ML 計畫中的偏好裝置無法單獨證明 ANE 使用率。
+
+## V04 Barbet
+
+跑 [1024 + 128 基準](native.md)，逐 ID 比對 CPU 和 Metal，分別核對分段、重設與近似算子誤差。首 token 計時從斷詞後算起。
+
+## V05 BlackBear-Flash
+
+用[合成及語音樣本](flash.md)對照頻譜低能量區、分幀、logits、CTC token、尾段與最後文字。另測逐字稿編輯距離與每區塊 p95。固定視窗不能與整段互相比對。
+
+## V06 BlackBear 完整版
+
+在[完整模型](blackbear.md)比對國語、臺語、混講與提示詞。串流逐事件比對已確認、暫定和最後結果。維持原速送件，計算落後 640 ms 的次數及佇列峰值。
+
+## V07 SikaDeer
+
+在[SikaDeer](sikadeer.md)核對橫排、直排、手寫與表單。全圖和切行分別計算編輯數與時間，原圖座標、行序、兩路分歧均納入檢查。
+
+## V08 BlueMagpie
+
+依 [V1](bluemagpie.md) 和 [V2](bluemagpie-v2.md) 分開核對轉換資料、停止或時間條件、取樣率、加印和回讀。固定版本、種子、步數、CFG 及後端後才比較 WAV 雜湊。單句相同僅證明該案例。
+
+## V09 端到端對照
+
+配對記錄相同輸出與端到端耗時，在單段、多段和間歇負載分別重跑。若改善小於同設定重跑差異或反向次序退步，維持預設值。歷史數據見[里程碑](records/milestones.md)。
+
+## V10 交接演練
+
+按[交接流程](handoff.md)重跑文件對照、授權與檔案檢查、解壓後全工作區測試。對照 `Cargo.lock` 的原始授權需要先填好 Cargo 快取。明列忽略的裝置及外部模型案例。

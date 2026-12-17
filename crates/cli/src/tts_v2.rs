@@ -3,7 +3,7 @@ mod wav;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
-use openformosa_runtime::bluemagpie_v2::{
+use openformosa_rs_runtime::bluemagpie_v2::{
     layout::Fit,
     synthesis::{
         Device, FlowOptions, FlowOutputTile, FlowProfile, MetalBatchClock, Options as Settings,

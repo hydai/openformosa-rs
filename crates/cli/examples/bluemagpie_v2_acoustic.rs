@@ -2,11 +2,11 @@
 //! also keep score and sampling here. Y replaces L for timed utterances.
 //! An output directory selects b/Y/x/z. Resident voice replaces G and b with v.
 use anyhow::{Context, Result, ensure};
-use openformosa_runtime::bluemagpie_v2::acoustic::{
+use openformosa_rs_runtime::bluemagpie_v2::acoustic::{
     AudioSeal, Conditions, DecoderMode, English, MAX_FRAMES, MAX_SEAL_SAMPLES, NumberHead,
     Renderer, VoicePrior,
 };
-use openformosa_runtime::bluemagpie_v2::{
+use openformosa_rs_runtime::bluemagpie_v2::{
     Encoder, EncoderWeights,
     acoustic::{ScoreInput, TimingInput, Unit, VOICE_SIZE},
     assembly::{Assembly, Rendered, Sampled, Sampling},

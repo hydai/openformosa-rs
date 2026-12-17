@@ -1,3 +1,4 @@
+// Rust adaptation of the spacy-pkuseg feature and decoding pipeline. See THIRD_PARTY_NOTICES.md.
 //! PKU segmentation and POS decoding for the pinned V2 frontend.
 //! Feature rows and weights are borrowed. Only the backpointers grow
 //! with sequence length, one byte per node and tag.

@@ -1,6 +1,6 @@
 //! Offline validation and timing of the D53 path decoder with no Python process.
 use anyhow::{Context, Result, ensure};
-use openformosa_g2p::paths::{MAX_PATH_BYTES, PHONE_BYTES, Phones};
+use openformosa_rs_g2p::paths::{MAX_PATH_BYTES, PHONE_BYTES, Phones};
 use sha2::{Digest, Sha256};
 use std::{env, fs, hint::black_box, time::Instant};
 

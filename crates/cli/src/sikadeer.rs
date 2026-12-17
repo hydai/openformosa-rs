@@ -1,5 +1,5 @@
 use crate::{Args, Device, PathBuf, Result, ValueEnum, ensure, json};
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     MetalOptions,
     sikadeer::{Image, Model, Snapshot, Task},
 };

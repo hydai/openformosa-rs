@@ -1,3 +1,4 @@
+// Adapts OpenFormosa Barbet to a shared Rust graph with CPU and Metal dispatch. See NOTICE.
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
 use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;

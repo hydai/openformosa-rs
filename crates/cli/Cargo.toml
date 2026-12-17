@@ -1,16 +1,18 @@
 [package]
-name = "openformosa"
+name = "openformosa-rs"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
+description = "Native inference CLI for OpenFormosa models on Apple silicon"
 
 [features]
-ocr = ["openformosa-runtime/ocr"]
+ocr = ["openformosa-rs-runtime/ocr"]
 
 [dependencies]
 anyhow.workspace = true
 hound = "3.5"
 clap = { version = "4", features = ["derive"] }
-openformosa-runtime = { path = "../runtime" }
+openformosa-rs-runtime = { version = "0.1.0", path = "../runtime" }
 serde_json.workspace = true
 
 serde.workspace = true

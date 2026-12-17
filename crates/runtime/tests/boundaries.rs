@@ -2,7 +2,7 @@
 #![cfg(target_os = "macos")]
 
 use anyhow::Result;
-use openformosa_runtime::{Artifact, MAX_CONTEXT, MetalOptions, Model, greedy};
+use openformosa_rs_runtime::{Artifact, MAX_CONTEXT, MetalOptions, Model, greedy};
 use std::path::Path;
 
 #[test]

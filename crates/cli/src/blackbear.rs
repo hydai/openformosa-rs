@@ -1,7 +1,7 @@
 use super::{Device, asr::read_audio};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     MetalOptions,
     blackbear::{self, Event, Mode, Model, Snapshot},
 };

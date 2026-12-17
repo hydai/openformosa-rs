@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use openformosa_runtime::{Artifact, Model, session_bytes};
+use openformosa_rs_runtime::{Artifact, Model, session_bytes};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Instant};
 mod asr;
@@ -124,7 +124,7 @@ impl Inference {
             Device::Metal | Device::Auto => Model::metal(
                 artifact,
                 matches!(self.device, Device::Auto),
-                openformosa_runtime::MetalOptions {
+                openformosa_rs_runtime::MetalOptions {
                     split_k: self.split_k,
                     tensor_ops: self.tensor_ops,
                 },
@@ -246,7 +246,7 @@ fn main() -> ExitCode {
     match execute(&mut code) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("openformosa: {e:#}");
+            eprintln!("{name}: {e:#}", name = env!("CARGO_PKG_NAME"));
             ExitCode::from(code)
         }
     }

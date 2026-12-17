@@ -1,7 +1,7 @@
 //! Two resident OCR models, identical inputs. Alternate first dispatch on
 //! every pair. Keep both warmup and measured observations in the JSONL.
 use anyhow::{Result, ensure};
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     MetalOptions, sha256,
     sikadeer::{Image, Model, Snapshot, Task},
 };

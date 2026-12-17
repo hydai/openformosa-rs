@@ -2,7 +2,7 @@
 mod support;
 
 use anyhow::{Context, Result, ensure};
-use openformosa_g2p::{Alphabet, compose::rmeps::MAX_LATTICE_BYTES, rule::Rule};
+use openformosa_rs_g2p::{Alphabet, compose::rmeps::MAX_LATTICE_BYTES, rule::Rule};
 use sha2::{Digest, Sha256};
 use std::{env, fs, hint::black_box, path::Path, time::Instant};
 use support::Frame;

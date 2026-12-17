@@ -1,5 +1,5 @@
 //! Private bridge for the V2 Python host. No pointers are retained.
-use openformosa_pku::{MAX_NODES, Model};
+use openformosa_rs_pku::{MAX_NODES, Model};
 use std::{panic::catch_unwind, ptr, slice};
 
 /// Decode one PKU feature matrix. Returns zero on success. Output buffers
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn openformosa_pku_text_v1(
                 slice::from_raw_parts(text, length),
             )
         };
-        let rows = openformosa_pku::features::extract(
+        let rows = openformosa_rs_pku::features::extract(
             model,
             table,
             std::str::from_utf8(text)?,

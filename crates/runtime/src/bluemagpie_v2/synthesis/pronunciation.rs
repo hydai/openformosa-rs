@@ -2,7 +2,7 @@
 //! first-reading lookup, then let the same scored Rust reader handle both paths.
 use super::super::binding::switch::{LanguageData, Pronunciations, Taiwanese};
 use anyhow::{Context, Result, ensure};
-use openformosa_g2p::{
+use openformosa_rs_g2p::{
     Alphabet, MAX_BYTES, SYMBOL_BYTES,
     paths::{PHONE_BYTES, Phones, Pronunciation},
     reader::{ACOUSTIC_BYTES, Input, Inventory, Reader},

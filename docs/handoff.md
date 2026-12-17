@@ -1,0 +1,48 @@
+# openformosa-rs 交接
+
+2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 仍在驗證 V2 整句效能。I13 待做。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+
+## 從乾淨的工作區驗證
+
+需要 Git、Python 3.11 以上與[指定 Rust 工具鏈](../rust-toolchain.toml)。以下從工作區根目錄執行。首次下載依賴後即可離線驗證，不需要模型或登入。
+
+```sh
+cargo fetch --locked
+cargo fmt --all -- --check
+cargo test --release --locked --offline --workspace --all-targets
+python3 -B tools/check_plan.py
+python3 -B -m unittest discover -s tools
+python3 -B tools/cargo_notices.py --check
+python3 -B tools/check_release.py
+```
+
+安裝 OpenCV 5 與 pkg-config 後可加 `--all-features`。依[模型清單](sources.md)下載後再按各手冊做實機驗證。`--ignored` 測試需要各自指定的輸入，不宜一次全部啟用。
+
+## 提交與推送前的檢查
+
+1. 原始模型、轉檔、音訊及實驗追蹤保留在 `.local/` 等忽略目錄。只保留小型測試輸入、必要的參考值與人工整理過的摘要。提交前另檢閱新增文字的來源與個資。
+2. 逐檔審核[發行清單](../tools/release-files.txt)，維持路徑排序。工具以空白 Git 索引和專案的忽略規則檢查實際檔案，任何新增或缺漏都會使檢查失敗。這項檢查不會掃描既有 Git 歷史，也無法辨識所有私人內容。
+3. 更新依賴後以 `cargo fetch --locked` 取得鎖定套件，再執行 `python3 -B tools/cargo_notices.py` 重建授權並檢閱差異。更換上游時核對原文和模型使用限制，同步更新 `licenses/` 下兩份來源清單。
+4. 只暫存已審核的變更。比對實際 Git 索引，包含可能被強制加入的忽略檔案。確認沒有非預期的變更後，使用 Conventional Commits 格式提交。
+
+```sh
+python3 -B tools/check_release.py
+git diff --cached --stat
+git diff --cached
+git ls-files | LC_ALL=C sort | diff -u tools/release-files.txt -
+```
+
+推送後可在新的目錄驗證 GitHub 上的版本。依本頁開頭的步驟執行完整測試。
+
+```sh
+git clone https://github.com/hydai/openformosa-rs.git
+cd openformosa-rs
+git rev-parse HEAD
+python3 -B tools/check_release.py
+```
+
+發行單位是整個原始碼工作區。編譯期會引用根目錄的 `references/` 與 `tests/fixtures/`。目前沒有單獨上傳 crates.io 的套件，也沒有隨附模型或執行檔。
+
+## 後續工作
+
+效能調校以 [D83、D97](decisions.md) 為起點。先重跑[單段與多段基準](records/milestones.md#phase-5)，分離 GPU 的執行與排程波動，固定同一句的輸出再比較。發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。

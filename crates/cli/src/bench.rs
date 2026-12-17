@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use openformosa_runtime::{Model, Session, greedy};
+use openformosa_rs_runtime::{Model, Session, greedy};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -58,7 +58,7 @@ fn sample(
         let bytes = std::fs::read(dir.join(format!("logits-{step}.f32le")))?;
         ensure!(
             bytes.len() == 4 * logits.len()
-                && openformosa_runtime::sha256(&bytes) == want["logits"]["sha256_f32le"],
+                && openformosa_rs_runtime::sha256(&bytes) == want["logits"]["sha256_f32le"],
             "wrong reference logits at step {step}"
         );
         let mut max = (0., 0);
@@ -97,13 +97,13 @@ pub fn run(
         .map(|(model, _)| model.session(1151, chunk))
         .collect::<Result<Vec<_>>>()?;
     let info = targets.iter().map(|(_, info)| info).collect::<Vec<_>>();
-    let executable_hash = openformosa_runtime::sha256(&std::fs::read(std::env::current_exe()?)?);
+    let executable_hash = openformosa_rs_runtime::sha256(&std::fs::read(std::env::current_exe()?)?);
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     println!(
         "{}",
         json!({
             "type":"setup","schema":1,"run_id":run_id,"targets":info,"case":fixture["case"],
-            "executable_sha256":executable_hash,"fixture_sha256":openformosa_runtime::sha256(FIXTURE.as_bytes()),
+            "executable_sha256":executable_hash,"fixture_sha256":openformosa_rs_runtime::sha256(FIXTURE.as_bytes()),
             "precision":"fp32","warmup":warmup,"runs":runs,"verify":verify,
             "trace_columns":["step","id","logp","logp_delta","top2_margin"]
         })

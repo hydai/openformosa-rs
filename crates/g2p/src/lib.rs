@@ -1,3 +1,4 @@
+// Rust adaptation of the V2 MFA and OpenFst pronunciation pipeline. See THIRD_PARTY_NOTICES.md.
 //! Input acceptor, presorted rules and scored output paths for V2 Mandarin G2P.
 //! IDs come from the local grapheme symbol table. No symbols are redistributed.
 pub mod compose;

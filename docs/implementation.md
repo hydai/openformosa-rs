@@ -1,0 +1,23 @@
+# 實作進度
+
+[交接](handoff.md) · [需求](requirements.md) · [驗收](validation.md)
+
+「完成」表示已完成該項實作或實驗，仍受紀錄中的限制。I14 已建立 [GitHub 原始碼倉庫](https://github.com/hydai/openformosa-rs)，產品介面穩定化仍須等前置工作完成。
+
+| 工作 | 階段 | 狀態 | 前置 | 範圍 | 紀錄 |
+|---|---|---|---|---|---|
+| I00 | 0 | 完成 | — | 建立追蹤表、來源清單、裝置盤點和文件檢查工具 | [階段 0](records/milestones.md#phase-0) |
+| I01 | 0 | 完成 | I00 | 固定 Barbet 與 SFT，建立 PyTorch 和 MLX 比較基準 | [階段 0](records/milestones.md#phase-0) |
+| I02 | 0 | 完成 | I01 | 固定輸入雜湊、token IDs 與分層摘要，建立可重跑的測試樣本 | [階段 0](records/milestones.md#phase-0) |
+| I03 | 1 | 完成 | I02 | 建 Cargo workspace、Rust library、CLI、inspect、設定驗證、唯讀 safetensors、tokenizer 與資源估算 | [階段 1](records/milestones.md#phase-1) |
+| I04 | 1 | 完成 | I03 | CPU 參考算子、GQA、Mamba2、MLP、KV 和 session。先逐層，再整段與分段 greedy 解碼 | [階段 1](records/milestones.md#phase-1) |
+| I05 | 1 | 完成 | I04 | 建 Metal 裝置與 pipeline cache、共用 buffer、基礎矩陣和 attention / Mamba kernel。先完成文字端到端，再測 TensorOps 特化 | [階段 1](records/milestones.md#phase-1) |
+| I06 | 2 | 完成 | I03 | 取得 Flash 授權後固定版本，建立語音 fixture。開發 CPU 音訊前端、編碼器、CTC 和串流狀態 | [階段 2](records/milestones.md#phase-2) |
+| I07 | 2 | 完成 | I05 I06 | Flash Metal 編碼器和必要遮罩。量測整段與串流的 GPU 基準，重用 buffer | [階段 2](records/milestones.md#phase-2) |
+| I08 | 2 | 完成 | I07 | 固定形狀的 Flash 子圖離線轉 Core ML，測 CPU、CPU + ANE、全部可用單元與 Metal。保留實際分配報告 | [階段 2](records/milestones.md#phase-2) |
+| I09 | 3 | 完成 | I05 I07 | BlackBear 18 區塊聲學網路、任務條件、bridge、任務版 Barbet 載入、增量字幕和整段 final。完成語音品質、增量與重算比較及佇列量測 | [階段 3](records/milestones.md#phase-3) |
+| I10 | 4 | 完成 | I05 | SikaDeer 圖片前處理、視覺編碼器、投影、任務版 Barbet、CTC、欄位與整頁路徑 | [階段 4](records/milestones.md#phase-4) |
+| I11 | 5 | 完成 | I05 | V1 獨立轉檔工具、28 層滑窗變體、聲學迴圈、語者閘門、停止判斷和 AudioVAE | [階段 5](records/milestones.md#phase-5) |
+| I12 | 5 | 進行中 | I05 | V2 文字前端、聲學網路及浮水印已可原生執行，持續驗證整句效能和品質 | [階段 5](records/milestones.md#phase-5) |
+| I13 | 6 | 待做 | I05 I08 | 分開試驗融合投影、量化、KV 分頁、非同步取樣及多裝置排程。每個變體保存可停用開關和 A/B 結果。BlackBear 優先分析解碼延遲與字幕積壓 | 尚待規劃 |
+| I14 | 6 | 部分完成 | I09 I10 I11 I12 I13 | 穩定 CLI、Rust API、C ABI、打包和使用範例。逐模型列出支援矩陣、授權、實測範圍、故障排查 | [原始碼發行](records/2026-12-17-open-source.md) |

@@ -1,7 +1,7 @@
 use super::Device;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     bluemagpie::{self, Model, SAMPLE_RATE, Snapshot},
     sha256,
 };

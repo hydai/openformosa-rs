@@ -1,3 +1,4 @@
+// Adapted from OpenFormosa BlackBear-Flash for Rust streaming and Metal. See adjacent NOTICE.
 //! One-stage BlackBear-Flash, 16 kHz mono signed PCM, batch one.
 mod frontend;
 pub use frontend::{CAPACITY, CHUNK, Features, Frame, Frontend, MELS, SAMPLE_RATE};

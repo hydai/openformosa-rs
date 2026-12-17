@@ -1,3 +1,4 @@
+// Adapted from OpenFormosa BlackBear-ASR for native streaming and decoding. See adjacent NOTICE.
 //! Experimental full BlackBear-ASR. The 18-block acoustic network produces
 //! embeddings for its own FP32 Barbet decoder. Flash has a separate CTC API.
 mod condition;

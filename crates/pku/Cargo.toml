@@ -1,7 +1,9 @@
 [package]
-name = "openformosa-pku"
+name = "openformosa-rs-pku"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
+description = "Segmentation and part-of-speech inference for openformosa-rs"
 publish = false
 
 [dependencies]

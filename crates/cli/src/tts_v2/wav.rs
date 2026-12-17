@@ -1,6 +1,6 @@
 //! Shared by the native CLI and the compatibility worker.
 use anyhow::{Context, Result, ensure};
-use openformosa_runtime::{
+use openformosa_rs_runtime::{
     bluemagpie_v2::{acoustic::MAX_SEAL_SAMPLES, assembly::Marked},
     sha256,
 };
