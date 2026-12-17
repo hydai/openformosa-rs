@@ -1,0 +1,335 @@
+[
+  {
+    "name": "empty",
+    "text": "",
+    "latin": false,
+    "after": "",
+    "rewrite": false
+  },
+  {
+    "name": "none",
+    "text": "早安，臺灣。",
+    "latin": false,
+    "after": "早安，臺灣。",
+    "rewrite": false
+  },
+  {
+    "name": "decimal",
+    "text": "36.05度",
+    "latin": false,
+    "after": "36點零五度",
+    "rewrite": false
+  },
+  {
+    "name": "decimal-zero",
+    "text": "00.0400",
+    "latin": false,
+    "after": "00點零四零零",
+    "rewrite": false
+  },
+  {
+    "name": "negative",
+    "text": "-2.50",
+    "latin": false,
+    "after": "-2點五零",
+    "rewrite": false
+  },
+  {
+    "name": "int",
+    "text": "50%",
+    "latin": false,
+    "after": "百分之50",
+    "rewrite": false
+  },
+  {
+    "name": "decimal-percent",
+    "text": "12.30%",
+    "latin": false,
+    "after": "百分之12點三零",
+    "rewrite": false
+  },
+  {
+    "name": "spaced",
+    "text": "12.30 ％",
+    "latin": false,
+    "after": "百分之12點三零",
+    "rewrite": false
+  },
+  {
+    "name": "new-percent",
+    "text": "0.04 \r\n\t%",
+    "latin": false,
+    "after": "百分之0點零四",
+    "rewrite": false
+  },
+  {
+    "name": "int-ctrl",
+    "text": "3\u001c％",
+    "latin": false,
+    "after": "百分之3",
+    "rewrite": false
+  },
+  {
+    "name": "wide",
+    "text": "１２.３４％",
+    "latin": false,
+    "after": "百分之１２點三四",
+    "rewrite": false
+  },
+  {
+    "name": "mixed-digits",
+    "text": "２٣.४๐%",
+    "latin": false,
+    "after": "百分之２٣點四零",
+    "rewrite": false
+  },
+  {
+    "name": "astral",
+    "text": "𐒡.𝟘𝟡%",
+    "latin": false,
+    "after": "百分之𐒡點零九",
+    "rewrite": false
+  },
+  {
+    "name": "roman",
+    "text": "Ⅲ.²%",
+    "latin": false,
+    "after": "Ⅲ.²%",
+    "rewrite": false
+  },
+  {
+    "name": "plain-start",
+    "text": ".5%",
+    "latin": false,
+    "after": ".百分之5",
+    "rewrite": false
+  },
+  {
+    "name": "plain-end",
+    "text": "3.%",
+    "latin": false,
+    "after": "3.%",
+    "rewrite": false
+  },
+  {
+    "name": "adjacent",
+    "text": "5%6.02%7%",
+    "latin": false,
+    "after": "百分之5百分之6點零二百分之7",
+    "rewrite": false
+  },
+  {
+    "name": "chain-ordinary",
+    "text": "1.2.3.4",
+    "latin": false,
+    "after": "1點二.3點四",
+    "rewrite": false
+  },
+  {
+    "name": "chain-percent",
+    "text": "1.23.45%",
+    "latin": false,
+    "after": "1.百分之23點四五",
+    "rewrite": false
+  },
+  {
+    "name": "twice",
+    "text": "1.2%%",
+    "latin": false,
+    "after": "百分之1點二%",
+    "rewrite": false
+  },
+  {
+    "name": "merge",
+    "text": "3%4.5",
+    "latin": false,
+    "after": "百分之34點五",
+    "rewrite": false
+  },
+  {
+    "name": "zero-width",
+    "text": "7​%",
+    "latin": false,
+    "after": "7​%",
+    "rewrite": false
+  },
+  {
+    "name": "wide-dot",
+    "text": "3．5％",
+    "latin": false,
+    "after": "3．百分之5",
+    "rewrite": false
+  },
+  {
+    "name": "punct",
+    "text": "3,200.99%",
+    "latin": false,
+    "after": "3,百分之200點九九",
+    "rewrite": false
+  },
+  {
+    "name": "decimal-code",
+    "text": "1.2.3",
+    "latin": false,
+    "after": "1點二.3",
+    "rewrite": false
+  },
+  {
+    "name": "whole",
+    "text": "００７",
+    "latin": false,
+    "after": "００７",
+    "rewrite": false
+  },
+  {
+    "name": "numbers",
+    "text": "0.0123456789",
+    "latin": false,
+    "after": "0點零一二三四五六七八九",
+    "rewrite": false
+  },
+  {
+    "name": "newline",
+    "text": "第一行\n第二行",
+    "latin": false,
+    "after": "第一行。第二行",
+    "rewrite": false
+  },
+  {
+    "name": "crlf",
+    "text": "甲\r\n乙\r丙\n\n",
+    "latin": false,
+    "after": "甲\r。乙\r丙。。",
+    "rewrite": false
+  },
+  {
+    "name": "line-sep",
+    "text": "甲 乙",
+    "latin": false,
+    "after": "甲 乙",
+    "rewrite": false
+  },
+  {
+    "name": "combining",
+    "text": "é.12％",
+    "latin": true,
+    "after": "é.百分之12",
+    "rewrite": false
+  },
+  {
+    "name": "latin-block",
+    "text": "abc",
+    "latin": false,
+    "error": "latin"
+  },
+  {
+    "name": "latin-upper",
+    "text": "Z",
+    "latin": false,
+    "error": "latin"
+  },
+  {
+    "name": "blocked-late",
+    "text": "甲3.4％末尾X",
+    "latin": false,
+    "error": "latin"
+  },
+  {
+    "name": "accent",
+    "text": "臺灣éＡＢ",
+    "latin": false,
+    "after": "臺灣éＡＢ",
+    "rewrite": false
+  },
+  {
+    "name": "english",
+    "text": "英文 pretrain 5.01%",
+    "latin": true,
+    "after": "英文 pretrain 百分之5點零一",
+    "rewrite": true
+  },
+  {
+    "name": "short-word",
+    "text": "Hello",
+    "latin": true,
+    "after": "Hello",
+    "rewrite": false
+  },
+  {
+    "name": "apostrophe",
+    "text": "don'ts",
+    "latin": true,
+    "after": "don'ts",
+    "rewrite": true
+  },
+  {
+    "name": "lead-quote",
+    "text": "'train",
+    "latin": true,
+    "after": "'train",
+    "rewrite": false
+  },
+  {
+    "name": "apostrophes",
+    "text": "A'''''",
+    "latin": true,
+    "after": "A'''''",
+    "rewrite": true
+  },
+  {
+    "name": "latin-fragment",
+    "text": "abc\ndef",
+    "latin": true,
+    "after": "abc。def",
+    "rewrite": false
+  },
+  {
+    "name": "repeat",
+    "text": "1%2%3%4.50%",
+    "latin": false,
+    "after": "百分之1百分之2百分之3百分之4點五零",
+    "rewrite": false
+  },
+  {
+    "name": "caret",
+    "text": "%+4.4％",
+    "latin": false,
+    "after": "%+百分之4點四",
+    "rewrite": false
+  },
+  {
+    "name": "multiple",
+    "text": "價差1.2\n5%與10.50％",
+    "latin": false,
+    "after": "價差1點二。百分之5與百分之10點五零",
+    "rewrite": false
+  },
+  {
+    "name": "digit-space",
+    "text": "2 　%",
+    "latin": false,
+    "after": "百分之2",
+    "rewrite": false
+  },
+  {
+    "name": "hangul",
+    "text": "가3.7%",
+    "latin": false,
+    "after": "가百分之3點七",
+    "rewrite": false
+  },
+  {
+    "name": "unseen-latin",
+    "text": "前文\n5%a",
+    "latin": true,
+    "after": "前文。百分之5a",
+    "rewrite": false
+  },
+  {
+    "name": "inner",
+    "text": "1.3%5.8.33%",
+    "latin": false,
+    "after": "百分之1點三5.百分之8點三三",
+    "rewrite": false
+  }
+]

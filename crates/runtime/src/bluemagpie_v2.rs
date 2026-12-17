@@ -6,8 +6,12 @@ pub mod acoustic;
 pub mod assembly;
 mod istft;
 pub mod layout;
+pub mod markup;
 pub(crate) mod ops;
+pub mod plain;
 pub mod plan;
+pub mod rules;
+pub mod split;
 pub(crate) mod voice_ops;
 use crate::{
     Artifact, HIDDEN, TOKENS, Timing,

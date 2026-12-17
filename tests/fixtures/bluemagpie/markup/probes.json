@@ -1,0 +1,909 @@
+[
+  {
+    "name": "empty",
+    "plain": [],
+    "normalized": [],
+    "controls": {
+      "spans": [],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "ordinary",
+    "plain": [
+      "早安。"
+    ],
+    "normalized": [
+      "早安。"
+    ],
+    "controls": {
+      "spans": [],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "literal-close",
+    "plain": [
+      "甲}乙"
+    ],
+    "normalized": [
+      "甲}乙"
+    ],
+    "controls": {
+      "spans": [],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "unicode",
+    "plain": [
+      "𠀀",
+      "甲🙂é",
+      "乙"
+    ],
+    "normalized": [
+      "𠀀",
+      "甲🙂é",
+      "乙"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 1,
+          "b": 5,
+          "dur": null,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "newline",
+    "plain": [
+      "早安\n",
+      "臺灣"
+    ],
+    "normalized": [
+      "早安。",
+      "臺灣"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 3,
+          "b": 5,
+          "dur": null,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "expand",
+    "plain": [
+      "折扣",
+      "3.5%",
+      "付",
+      "4％"
+    ],
+    "normalized": [
+      "折扣",
+      "百分之3點五",
+      "付",
+      "百分之4"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 2,
+          "b": 8,
+          "dur": null,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        },
+        {
+          "a": 9,
+          "b": 13,
+          "dur": null,
+          "rate": 0.8,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [
+        [
+          8,
+          0.3
+        ]
+      ],
+      "anchors": []
+    }
+  },
+  {
+    "name": "nested",
+    "plain": [
+      "甲",
+      "乙",
+      "丙"
+    ],
+    "normalized": [
+      "甲",
+      "乙",
+      "丙"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 1,
+          "b": 2,
+          "dur": 1.2,
+          "rate": null,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        },
+        {
+          "a": 0,
+          "b": 3,
+          "dur": null,
+          "rate": 1.2,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "same",
+    "plain": [
+      "臺灣"
+    ],
+    "normalized": [
+      "臺灣"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        },
+        {
+          "a": 0,
+          "b": 2,
+          "dur": 1.2,
+          "rate": null,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "multi",
+    "plain": [
+      "銀行"
+    ],
+    "normalized": [
+      "銀行"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": 1.5,
+          "rate": 1.2,
+          "emph": 1,
+          "pron": [
+            "yin2",
+            "hang2"
+          ],
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "zhuyin",
+    "plain": [
+      "銀行"
+    ],
+    "normalized": [
+      "銀行"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "ㄧㄣˊ",
+            "ㄏㄤˊ"
+          ],
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "pinyin",
+    "plain": [
+      "女綠"
+    ],
+    "normalized": [
+      "女綠"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "nü3",
+            "lu:4"
+          ],
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "neutral",
+    "plain": [
+      "嗎呢"
+    ],
+    "normalized": [
+      "嗎呢"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "ma0",
+            "ne5"
+          ],
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "tl",
+    "plain": [
+      "多謝"
+    ],
+    "normalized": [
+      "多謝"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": 1.1,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": "to1 sia7"
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "tl-more",
+    "plain": [
+      "臺語"
+    ],
+    "normalized": [
+      "臺語"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": 1.0,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": "tâi gí"
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "tl-latest",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": null,
+          "emph": 2,
+          "pron": null,
+          "say": null,
+          "tl": "kah4"
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "say",
+    "plain": [
+      "便當"
+    ],
+    "normalized": [
+      "便當"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": null,
+          "say": "飯包",
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "mixed",
+    "plain": [
+      "行"
+    ],
+    "normalized": [
+      "行"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "hang2"
+          ],
+          "say": "走",
+          "tl": "kiânn"
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "empty-attrs",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "last",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": 1.5,
+          "rate": 0.3,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "rate",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": 3.0,
+          "emph": 2,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "tone",
+    "plain": [
+      "甲",
+      "\u001c",
+      "乙"
+    ],
+    "normalized": [
+      "甲",
+      "\u001c",
+      "乙"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": null,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "dur": null,
+          "rate": null,
+          "emph": 2,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "space",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": 1.1,
+          "emph": 1,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "wide-digits",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": 1.0,
+          "rate": 1.2,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [
+        [
+          1,
+          0.5
+        ]
+      ],
+      "anchors": [
+        [
+          1,
+          1.3,
+          2.0
+        ]
+      ]
+    }
+  },
+  {
+    "name": "repeat",
+    "plain": [
+      "甲",
+      "乙"
+    ],
+    "normalized": [
+      "甲",
+      "乙"
+    ],
+    "controls": {
+      "spans": [],
+      "pauses": [
+        [
+          0,
+          0.0
+        ],
+        [
+          1,
+          0.2
+        ],
+        [
+          1,
+          0.3
+        ],
+        [
+          2,
+          0.0
+        ]
+      ],
+      "anchors": []
+    }
+  },
+  {
+    "name": "cues",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [],
+      "pauses": [],
+      "anchors": [
+        [
+          0,
+          0.0,
+          null
+        ],
+        [
+          0,
+          0.1,
+          0.6
+        ],
+        [
+          1,
+          0.8,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "cue-in",
+    "plain": [
+      "甲",
+      "乙"
+    ],
+    "normalized": [
+      "甲",
+      "乙"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": "it ji"
+        }
+      ],
+      "pauses": [],
+      "anchors": [
+        [
+          1,
+          0.5,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "zero-time",
+    "plain": [
+      "甲"
+    ],
+    "normalized": [
+      "甲"
+    ],
+    "controls": {
+      "spans": [],
+      "pauses": [
+        [
+          1,
+          0.0
+        ]
+      ],
+      "anchors": [
+        [
+          0,
+          0.0,
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "nonempty",
+    "plain": [
+      " "
+    ],
+    "normalized": [
+      " "
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": 1.2,
+          "emph": 0,
+          "pron": null,
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "left",
+    "error": "opening"
+  },
+  {
+    "name": "right",
+    "error": "closing"
+  },
+  {
+    "name": "no-body",
+    "error": "closing"
+  },
+  {
+    "name": "no-close",
+    "error": "closing"
+  },
+  {
+    "name": "brace",
+    "error": "closing"
+  },
+  {
+    "name": "empty-span",
+    "error": "empty"
+  },
+  {
+    "name": "empty-pause",
+    "error": "empty"
+  },
+  {
+    "name": "unknown",
+    "error": "attribute"
+  },
+  {
+    "name": "bad-tone",
+    "error": "attribute"
+  },
+  {
+    "name": "capital",
+    "error": "attribute"
+  },
+  {
+    "name": "empty-tl",
+    "error": "tailo"
+  },
+  {
+    "name": "bad-rate",
+    "error": "range"
+  },
+  {
+    "name": "fast",
+    "error": "range"
+  },
+  {
+    "name": "duration",
+    "error": "range"
+  },
+  {
+    "name": "pause",
+    "error": "standalone"
+  },
+  {
+    "name": "range",
+    "error": "standalone"
+  },
+  {
+    "name": "bad-syntax",
+    "error": "standalone"
+  },
+  {
+    "name": "dup",
+    "error": "cues"
+  },
+  {
+    "name": "order",
+    "error": "cues"
+  },
+  {
+    "name": "window",
+    "error": "cues"
+  },
+  {
+    "name": "inverted",
+    "error": "cues"
+  },
+  {
+    "name": "overlap",
+    "error": "overlap"
+  },
+  {
+    "name": "touch",
+    "plain": [
+      "甲",
+      "乙"
+    ],
+    "normalized": [
+      "甲",
+      "乙"
+    ],
+    "controls": {
+      "spans": [
+        {
+          "a": 0,
+          "b": 1,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "jia3"
+          ],
+          "say": null,
+          "tl": null
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "dur": null,
+          "rate": null,
+          "emph": 0,
+          "pron": [
+            "yi3"
+          ],
+          "say": null,
+          "tl": null
+        }
+      ],
+      "pauses": [],
+      "anchors": []
+    }
+  },
+  {
+    "name": "unattached",
+    "error": "standalone"
+  }
+]

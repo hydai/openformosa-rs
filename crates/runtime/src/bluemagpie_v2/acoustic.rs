@@ -30,6 +30,14 @@ mod acoustic_weights;
 use acoustic_weights::{Checked, read_weights};
 pub use acoustic_weights::{DecoderMode, FileLoad, SpeechLoad};
 
+#[path = "english.rs"]
+mod english;
+pub use english::English;
+#[path = "g2p.rs"]
+mod g2p;
+#[path = "head.rs"]
+mod head;
+pub use head::{NumberHead, NumberReadings};
 #[path = "score.rs"]
 mod score;
 #[path = "seal.rs"]

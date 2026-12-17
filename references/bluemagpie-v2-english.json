@@ -1,0 +1,32 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "commit": "458703a48557e323c15956ba1819e5e9877a9567",
+  "sources": {
+    "third_party/cmudict.dict": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+    "tables/extra.dict": "586f39a8f69640d0a6499394550d201486f30343c136b449bf0e17742277f13d",
+    "tables/en_common.json": "7228db4ec6e6c52328fea464bf927ed3e53fb54553dae4605dbcaf6ef4db81a6",
+    "tables/g2p_words.json": "d5ddeb4e0d236f9941daa7c18d3a78388bafea897fd7686a9ef48d2eefd06a50",
+    "tables/g2p_words_compound.json": "ae8318272484d8c4e47095a0791d80440645fcff04721061ea9033686fac1d97",
+    "tables/g2p_lexicon.json": "4a5c4c7b29b16290b0cd03c1a648ae42576fed46060c18bc62576c67294c525f",
+    "g2p_en.pt": "fb72776563ba4a0f34c22014d5af33ea43ba2a1c881e67d45e0e562a8c3fe27b"
+  },
+  "lexicon": {
+    "bytes": 11738160,
+    "sha256": "9ff871948989c02825b00830f31bd8fed3a2591df60d46d31651f5faa114ac17",
+    "counts": {
+      "phones": 57,
+      "spell": 26,
+      "prefix": 4,
+      "dict": 126052,
+      "extra": 202,
+      "voted": 5602,
+      "common": 17188,
+      "table": 84576
+    }
+  },
+  "model": {
+    "bytes": 29720716,
+    "sha256": "971ca41be516b6d183b3a99ae7acf6015a92c29ecb7ebaad2af92407f19f2c73",
+    "tensors": 137
+  }
+}

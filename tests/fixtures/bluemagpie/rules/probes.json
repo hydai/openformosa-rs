@@ -1,0 +1,1172 @@
+[
+  {
+    "name": "empty",
+    "text": "",
+    "plan": null
+  },
+  {
+    "name": "plain",
+    "text": "！午安？",
+    "plan": null
+  },
+  {
+    "name": "none",
+    "text": "Ⅲ ² 〇 ⓪",
+    "plan": null
+  },
+  {
+    "name": "one",
+    "text": "5",
+    "plan": {
+      "formatted": "5",
+      "sentences": [
+        [
+          0,
+          1,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma",
+    "text": "2,118",
+    "plan": {
+      "formatted": "2118",
+      "sentences": [
+        [
+          0,
+          4,
+          [
+            [
+              0,
+              4
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma-repeat",
+    "text": "1,234,567",
+    "plan": {
+      "formatted": "1234567",
+      "sentences": [
+        [
+          0,
+          7,
+          [
+            [
+              0,
+              7
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma-wide",
+    "text": "７,１２３",
+    "plan": {
+      "formatted": "７１２３",
+      "sentences": [
+        [
+          0,
+          4,
+          [
+            [
+              0,
+              4
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma-bad",
+    "text": "12,3456，789 1,2,345",
+    "plan": {
+      "formatted": "12,3456，789 1,2345",
+      "sentences": [
+        [
+          0,
+          18,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              7
+            ],
+            [
+              8,
+              11
+            ],
+            [
+              14,
+              18
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma-dots",
+    "text": "1,234.56%",
+    "plan": {
+      "formatted": "1234.56%",
+      "sentences": [
+        [
+          0,
+          8,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "comma-space",
+    "text": "2, 090／990",
+    "plan": {
+      "formatted": "2, 090／990",
+      "sentences": [
+        [
+          0,
+          10,
+          [
+            [
+              7,
+              10
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "hour",
+    "text": "9:00",
+    "plan": {
+      "formatted": "9點",
+      "sentences": [
+        [
+          0,
+          2,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "minute",
+    "text": "09:05",
+    "plan": {
+      "formatted": "9點零五分",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "half",
+    "text": "3:30",
+    "plan": {
+      "formatted": "3點半",
+      "sentences": [
+        [
+          0,
+          3,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-10",
+    "text": "6:10",
+    "plan": {
+      "formatted": "6點十分",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-11",
+    "text": "7:11",
+    "plan": {
+      "formatted": "7點十一分",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-20",
+    "text": "23:20",
+    "plan": {
+      "formatted": "23點二十分",
+      "sentences": [
+        [
+          0,
+          6,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-end",
+    "text": "24:59",
+    "plan": {
+      "formatted": "24點五十九分",
+      "sentences": [
+        [
+          0,
+          7,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-oob",
+    "text": "25:59 1:60",
+    "plan": {
+      "formatted": "25:59 1:60",
+      "sentences": [
+        [
+          0,
+          10,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-width",
+    "text": "1:5 001:00 12:123",
+    "plan": {
+      "formatted": "1:5 001:00 12:123",
+      "sentences": [
+        [
+          0,
+          17,
+          [
+            [
+              11,
+              13
+            ],
+            [
+              14,
+              17
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-chained",
+    "text": "5:12:19",
+    "plan": {
+      "formatted": "5:12:19",
+      "sentences": [
+        [
+          0,
+          7,
+          [
+            [
+              2,
+              4
+            ],
+            [
+              5,
+              7
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-dot",
+    "text": "2.3:05 2:00.3",
+    "plan": {
+      "formatted": "2.3:05 2點.3",
+      "sentences": [
+        [
+          0,
+          11,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-mixed",
+    "text": "０８：٣٧",
+    "plan": {
+      "formatted": "8點三十七分",
+      "sentences": [
+        [
+          0,
+          6,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-boundary",
+    "text": "：1:05 1:05：",
+    "plan": {
+      "formatted": "：1:05 1:05：",
+      "sentences": [
+        [
+          0,
+          11,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "clock-zero",
+    "text": "00：01",
+    "plan": {
+      "formatted": "0點零一分",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "fraction",
+    "text": "1/3",
+    "plan": {
+      "formatted": "三分之一",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "fraction-zero",
+    "text": "0/5",
+    "plan": {
+      "formatted": "五分之零",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "fraction-ten",
+    "text": "9/10",
+    "plan": {
+      "formatted": "十分之九",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "frac-day",
+    "text": "1/3日",
+    "plan": {
+      "formatted": "三分之一",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "frac-number",
+    "text": "1／3 號",
+    "plan": {
+      "formatted": "三分之一",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "frac-repeat",
+    "text": "1/3日號",
+    "plan": {
+      "formatted": "1月3號號",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "frac-repeat-space",
+    "text": "1/3 日　號",
+    "plan": {
+      "formatted": "1月3號　號",
+      "sentences": [
+        [
+          0,
+          6,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-late",
+    "text": "11/16",
+    "plan": {
+      "formatted": "11月16號",
+      "sentences": [
+        [
+          0,
+          6,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-ambiguous",
+    "text": "2/10",
+    "plan": {
+      "formatted": "十分之二",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-equal",
+    "text": "1/1",
+    "plan": {
+      "formatted": "1月1號",
+      "sentences": [
+        [
+          0,
+          4,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-reversed",
+    "text": "10/2",
+    "plan": {
+      "formatted": "10月2號",
+      "sentences": [
+        [
+          0,
+          5,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-end",
+    "text": "12/31號",
+    "plan": {
+      "formatted": "12月31號",
+      "sentences": [
+        [
+          0,
+          6,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-invalid",
+    "text": "13/32 0/0 99／10",
+    "plan": {
+      "formatted": "13/32 0/0 99／10",
+      "sentences": [
+        [
+          0,
+          15,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              10,
+              12
+            ],
+            [
+              13,
+              15
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-whitespace",
+    "text": "03/15 \r\n甲",
+    "plan": {
+      "formatted": "3月15號甲",
+      "sentences": [
+        [
+          0,
+          6,
+          [
+            [
+              2,
+              4
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-wide",
+    "text": "１２／０３號",
+    "plan": {
+      "formatted": "12月3號",
+      "sentences": [
+        [
+          0,
+          5,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-chain",
+    "text": "2026/11/16",
+    "plan": {
+      "formatted": "2026/11/16",
+      "sentences": [
+        [
+          0,
+          10,
+          [
+            [
+              0,
+              4
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-nested",
+    "text": "/1/3 .5／6",
+    "plan": {
+      "formatted": "/1/3 .5／6",
+      "sentences": [
+        [
+          0,
+          9,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "date-year",
+    "text": "2026年12/25",
+    "plan": {
+      "formatted": "2026年12月25號",
+      "sentences": [
+        [
+          0,
+          11,
+          [
+            [
+              0,
+              4
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range",
+    "text": "3-5",
+    "plan": {
+      "formatted": "3到5",
+      "sentences": [
+        [
+          0,
+          3,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-space",
+    "text": "3　～ ５",
+    "plan": {
+      "formatted": "3到５",
+      "sentences": [
+        [
+          0,
+          3,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-cascade",
+    "text": "1-2-3-4",
+    "plan": {
+      "formatted": "1到2-3到4",
+      "sentences": [
+        [
+          0,
+          7,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-denied",
+    "text": "1.2-3 1-2.0",
+    "plan": {
+      "formatted": "1.2-3 1-2.0",
+      "sentences": [
+        [
+          0,
+          11,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-wide",
+    "text": "１２ ~ ٠٩",
+    "plan": {
+      "formatted": "１２到٠٩",
+      "sentences": [
+        [
+          0,
+          5,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-newline",
+    "text": "１２ \n~\t99",
+    "plan": {
+      "formatted": "１２到99",
+      "sentences": [
+        [
+          0,
+          5,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-negative",
+    "text": "-3--5 -2-8",
+    "plan": {
+      "formatted": "-3--5到2-8",
+      "sentences": [
+        [
+          0,
+          9,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-cross",
+    "text": "1,200 - 3,400",
+    "plan": {
+      "formatted": "1200到3400",
+      "sentences": [
+        [
+          0,
+          9,
+          [
+            [
+              0,
+              4
+            ],
+            [
+              5,
+              9
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "range-symbol",
+    "text": "1—3 4–7",
+    "plan": {
+      "formatted": "1—3 4–7",
+      "sentences": [
+        [
+          0,
+          7,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "decimal",
+    "text": "36.05",
+    "plan": {
+      "formatted": "36.05",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "percent",
+    "text": "12 %與45.6％",
+    "plan": {
+      "formatted": "12 %與45.6％",
+      "sentences": [
+        [
+          0,
+          10,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "percent-control",
+    "text": "123\u001c％",
+    "plan": {
+      "formatted": "123\u001c％",
+      "sentences": [
+        [
+          0,
+          5,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "lead-zero",
+    "text": "0123 ００１ 0012",
+    "plan": {
+      "formatted": "0123 ００１ 0012",
+      "sentences": [
+        [
+          0,
+          13,
+          [
+            [
+              5,
+              8
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "boundaries",
+    "text": "！。2026年！？12人\n\n00.5%",
+    "plan": {
+      "formatted": "！。2026年！？12人\n\n00.5%",
+      "sentences": [
+        [
+          2,
+          9,
+          [
+            [
+              0,
+              4
+            ]
+          ]
+        ],
+        [
+          9,
+          14,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ],
+        [
+          14,
+          19,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "breaks",
+    "text": "？\n？2。！",
+    "plan": {
+      "formatted": "？\n？2。！",
+      "sentences": [
+        [
+          3,
+          6,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "mixed",
+    "text": "2026年，3/5 9:30出發，8~12人",
+    "plan": {
+      "formatted": "2026年，五分之三9點半出發，8到12人",
+      "sentences": [
+        [
+          0,
+          21,
+          [
+            [
+              0,
+              4
+            ],
+            [
+              18,
+              20
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "astral",
+    "text": "𐒡𐒢:𝟘𝟡 𐒡𝟜。",
+    "plan": {
+      "formatted": "12點零九分 𐒡𝟜。",
+      "sentences": [
+        [
+          0,
+          10,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              7,
+              9
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "suffix",
+    "text": "7:03人11/3 23:00～2:50",
+    "plan": {
+      "formatted": "7點零三分人11月3號23點～2點五十分",
+      "sentences": [
+        [
+          0,
+          20,
+          [
+            [
+              6,
+              8
+            ],
+            [
+              11,
+              13
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "punctuation",
+    "text": "。2026。１２？００!",
+    "plan": {
+      "formatted": "。2026。１２？００!",
+      "sentences": [
+        [
+          1,
+          6,
+          [
+            [
+              0,
+              4
+            ]
+          ]
+        ],
+        [
+          6,
+          9,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ],
+        [
+          9,
+          12,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "numbers",
+    "text": "35% 1.12.23 。35\r\n%",
+    "plan": {
+      "formatted": "35% 1.12.23 。35\r\n%",
+      "sentences": [
+        [
+          0,
+          13,
+          []
+        ],
+        [
+          13,
+          17,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ],
+        [
+          17,
+          18,
+          []
+        ]
+      ]
+    }
+  },
+  {
+    "name": "two-ints",
+    "text": "12，34！56",
+    "plan": {
+      "formatted": "12，34！56",
+      "sentences": [
+        [
+          0,
+          6,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              3,
+              5
+            ]
+          ]
+        ],
+        [
+          6,
+          8,
+          [
+            [
+              0,
+              2
+            ]
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "long-digits",
+    "text": "123456789012345678901-4567890123",
+    "plan": {
+      "formatted": "123456789012345678901到4567890123",
+      "sentences": [
+        [
+          0,
+          32,
+          [
+            [
+              0,
+              21
+            ],
+            [
+              22,
+              32
+            ]
+          ]
+        ]
+      ]
+    }
+  }
+]

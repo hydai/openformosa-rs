@@ -1,0 +1,39 @@
+{
+  "speech": [
+    {"name":"priority", "text":"早安。今天天氣很好，適合散步。", "max_chars":10, "continuity":true},
+    {"name":"at-cut", "text":"早安，臺灣。{0.35s}今天天氣很好。", "max_chars":7, "continuity":true},
+    {"name":"forced", "text":"我去[銀行]{yin2 hang2}。", "max_chars":3},
+    {"name":"cross", "text":"[早安，臺灣。今天天氣很好]{重}。", "max_chars":7, "continuity":true},
+    {"name":"tailo", "text":"滷肉飯真[好食]{台:hó-tsia̍h}，下次再來。", "max_chars":5, "continuity":true}
+  ],
+  "probes": [
+    {"name":"exact", "text":"甲。乙！", "limit":4},
+    {"name":"strong-first", "text":"甲。乙，丙丁", "limit":4},
+    {"name":"last-strong", "text":"甲！乙；丙，丁", "limit":6},
+    {"name":"last-weak", "text":"甲，乙：丙丁", "limit":5},
+    {"name":"runs", "text":"甲！？!。乙、，:丙丁", "limit":5},
+    {"name":"whole-run", "text":"甲，乙！？。丙丁", "limit":5},
+    {"name":"ascii", "text":"A.B C,D:E;X?Y!Z", "limit":5},
+    {"name":"unicode", "text":"𠀀甲🙂乙。é臺灣", "limit":3},
+    {"name":"bounds", "text":"㐀一鿿﨑０9ÀaZ", "limit":1},
+    {"name":"silent", "text":"🙂。！？　，…", "limit":2},
+    {"name":"empty", "text":"", "limit":4},
+    {"name":"unpunctuated", "text":"甲乙丙丁戊己庚", "limit":2},
+    {"name":"gaps", "text":"！甲。！？乙！", "limit":1},
+    {"name":"anchors", "text":"{@0s}甲乙{@0.2s}{@0.3s}丙丁{@0.9s}", "limit":60},
+    {"name":"duration", "text":"甲[乙，丙丁]{1.0s}戊己", "limit":3},
+    {"name":"pron", "text":"我去[銀行]{yin2 hang2}。", "limit":3},
+    {"name":"replacement", "text":"去買[便當]{=飯包}。", "limit":3},
+    {"name":"tailo", "text":"甲[乙。{@1s}丙]{台:it ping}丁", "limit":2},
+    {"name":"forced-inside", "text":"[甲乙{@1s}丙丁]{2s}", "limit":3},
+    {"name":"through-end", "text":"甲[乙丙丁戊]{2s}", "limit":2},
+    {"name":"touching", "text":"[甲乙]{1s}[丙丁]{1s}", "limit":2},
+    {"name":"nested", "text":"甲[乙[丙丁]{1s}，戊]{2s}己", "limit":2},
+    {"name":"soft", "text":"[甲乙丙丁戊]{重 x1.2}己", "limit":2},
+    {"name":"pauses", "text":"{0.1s}甲乙{0.2s}{0.3s}丙{0.4s}丁{0.5s}", "limit":2},
+    {"name":"orphan", "text":"。{0.3s}甲{0.2s}。乙。", "limit":1},
+    {"name":"punctuated-break", "text":"甲，乙。{@2s}！丙丁。", "limit":3},
+    {"name":"blocked-strong", "text":"甲、乙[丙。丁]{1s}戊", "limit":5},
+    {"name":"end-anchor", "text":"甲乙{@2s}。", "limit":3}
+  ]
+}

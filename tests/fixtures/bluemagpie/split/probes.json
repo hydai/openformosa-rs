@@ -1,0 +1,1099 @@
+[
+  {
+    "name": "exact",
+    "request": {
+      "text": "甲。乙！",
+      "max_chars": 4,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "strong-first",
+    "request": {
+      "text": "甲。乙，丙丁",
+      "max_chars": 4,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "last-strong",
+    "request": {
+      "text": "甲！乙；丙，丁",
+      "max_chars": 6,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 4,
+          "b": 7,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "last-weak",
+    "request": {
+      "text": "甲，乙：丙丁",
+      "max_chars": 5,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 4,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "runs",
+    "request": {
+      "text": "甲！？!。乙、，:丙丁",
+      "max_chars": 5,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 5,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 9,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 9,
+          "b": 11,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole-run",
+    "request": {
+      "text": "甲，乙！？。丙丁",
+      "max_chars": 5,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 6,
+          "b": 8,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "ascii",
+    "request": {
+      "text": "A.B C,D:E;X?Y!Z",
+      "max_chars": 5,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 5,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 10,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 10,
+          "b": 15,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "unicode",
+    "request": {
+      "text": "𠀀甲🙂乙。é臺灣",
+      "max_chars": 3,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 3,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 8,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "bounds",
+    "request": {
+      "text": "㐀一鿿﨑０9ÀaZ",
+      "max_chars": 1,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 1,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "silent",
+    "request": {
+      "text": "🙂。！？　，…",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": []
+    }
+  },
+  {
+    "name": "empty",
+    "request": {
+      "text": "",
+      "max_chars": 4,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": []
+    }
+  },
+  {
+    "name": "unpunctuated",
+    "request": {
+      "text": "甲乙丙丁戊己庚",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 4,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "gaps",
+    "request": {
+      "text": "！甲。！？乙！",
+      "max_chars": 1,
+      "cues": [],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 1,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchors",
+    "request": {
+      "text": "甲乙丙丁",
+      "max_chars": 60,
+      "cues": [
+        0,
+        2,
+        2,
+        4
+      ],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [
+        0,
+        2,
+        2,
+        4
+      ],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "duration",
+    "request": {
+      "text": "甲乙，丙丁戊己",
+      "max_chars": 3,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 1,
+          "b": 5,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          1,
+          5
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 5,
+          "spans": [
+            [
+              0,
+              1,
+              5
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 7,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "pron",
+    "request": {
+      "text": "我去銀行。",
+      "max_chars": 3,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 2,
+          "b": 4,
+          "attrs": [
+            "pron"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          2,
+          4
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [
+            [
+              0,
+              2,
+              4
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "replacement",
+    "request": {
+      "text": "去買便當。",
+      "max_chars": 3,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 2,
+          "b": 4,
+          "attrs": [
+            "say"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          2,
+          4
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [
+            [
+              0,
+              2,
+              4
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "tailo",
+    "request": {
+      "text": "甲乙。丙丁",
+      "max_chars": 2,
+      "cues": [
+        3
+      ],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 1,
+          "b": 4,
+          "attrs": [
+            "tl"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          1,
+          4
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 4,
+          "spans": [
+            [
+              0,
+              1,
+              4
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "forced-inside",
+    "request": {
+      "text": "甲乙丙丁",
+      "max_chars": 3,
+      "cues": [
+        2
+      ],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 0,
+          "b": 4,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [
+        2
+      ],
+      "protect": [
+        [
+          0,
+          4
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [
+            [
+              0,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [
+            [
+              0,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "through-end",
+    "request": {
+      "text": "甲乙丙丁戊",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 1,
+          "b": 5,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          1,
+          5
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 5,
+          "spans": [
+            [
+              0,
+              1,
+              5
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "touching",
+    "request": {
+      "text": "甲乙丙丁",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 0,
+          "b": 2,
+          "attrs": [
+            "dur"
+          ]
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [
+            [
+              0,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested",
+    "request": {
+      "text": "甲乙丙丁，戊己",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 2,
+          "b": 4,
+          "attrs": [
+            "dur"
+          ]
+        },
+        {
+          "a": 1,
+          "b": 6,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          2,
+          4
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 6,
+          "spans": [
+            [
+              0,
+              2,
+              4
+            ],
+            [
+              1,
+              1,
+              6
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "soft",
+    "request": {
+      "text": "甲乙丙丁戊己",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 0,
+          "b": 5,
+          "attrs": [
+            "emph",
+            "rate"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [
+            [
+              0,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [
+            [
+              0,
+              0,
+              2
+            ]
+          ],
+          "pauses": []
+        },
+        {
+          "a": 4,
+          "b": 6,
+          "spans": [
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "pauses",
+    "request": {
+      "text": "甲乙丙丁",
+      "max_chars": 2,
+      "cues": [],
+      "pauses": [
+        0,
+        2,
+        2,
+        3,
+        4
+      ],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              2
+            ]
+          ]
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [],
+          "pauses": [
+            [
+              3,
+              1
+            ],
+            [
+              4,
+              2
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "orphan",
+    "request": {
+      "text": "。甲。乙。",
+      "max_chars": 1,
+      "cues": [],
+      "pauses": [
+        1,
+        2
+      ],
+      "spans": []
+    },
+    "split": {
+      "hard": [],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 1,
+          "b": 2,
+          "spans": [],
+          "pauses": [
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "punctuated-break",
+    "request": {
+      "text": "甲，乙。！丙丁。",
+      "max_chars": 3,
+      "cues": [
+        4
+      ],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [
+        4
+      ],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 5,
+          "b": 8,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "blocked-strong",
+    "request": {
+      "text": "甲、乙丙。丁戊",
+      "max_chars": 5,
+      "cues": [],
+      "pauses": [],
+      "spans": [
+        {
+          "a": 3,
+          "b": 6,
+          "attrs": [
+            "dur"
+          ]
+        }
+      ]
+    },
+    "split": {
+      "hard": [],
+      "protect": [
+        [
+          3,
+          6
+        ]
+      ],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        },
+        {
+          "a": 2,
+          "b": 7,
+          "spans": [
+            [
+              0,
+              1,
+              4
+            ]
+          ],
+          "pauses": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "end-anchor",
+    "request": {
+      "text": "甲乙。",
+      "max_chars": 3,
+      "cues": [
+        2
+      ],
+      "pauses": [],
+      "spans": []
+    },
+    "split": {
+      "hard": [
+        2
+      ],
+      "protect": [],
+      "chunks": [
+        {
+          "a": 0,
+          "b": 2,
+          "spans": [],
+          "pauses": []
+        }
+      ]
+    }
+  }
+]
