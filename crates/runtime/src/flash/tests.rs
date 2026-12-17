@@ -3,6 +3,9 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
+#[cfg(all(feature = "flash-validation", target_os = "macos"))]
+mod release;
+
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
         "../../../../tests/fixtures/flash-synthetic.json"
@@ -25,7 +28,11 @@ fn signal(size: usize) -> Vec<i16> {
 }
 
 fn compare(data: &[f32], path: String, meta: &Value) -> Result<Value> {
-    let bytes = fs::read(dir().join(path))?;
+    compare_file(data, dir().join(path), meta)
+}
+
+fn compare_file(data: &[f32], path: PathBuf, meta: &Value) -> Result<Value> {
+    let bytes = fs::read(path)?;
     ensure!(
         crate::sha256(&bytes) == meta["sha256"] && bytes.len() == 4 * data.len(),
         "reference mismatch"
@@ -199,7 +206,7 @@ fn mask_bounds_and_tied_logits() {
         },
     ];
     assert_eq!(
-        network::geometry(&frames),
+        super::stack::geometry(&frames, 61440),
         [0., 2., 600., 0., 2., 1080., 0., 4., 62040., 1., 4., 62520.]
     );
     let mut row = [0.; CLASSES];
@@ -476,5 +483,22 @@ fn bench_fixed_encoder() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+// A strong narrow-band tone exposes rounding in quiet bins that wideband
+// noise misses. Official CPU reference: round(29250*sin(2*pi*i/29)), i16,
+// repeated to 10240 samples, scaled by 1/32768 and passed to FrontEnd.
+#[test]
+#[cfg(target_os = "macos")]
+fn quiet_bin_in_tonal_input() -> Result<()> {
+    let period = [
+        0i16, 6288, 12282, 17701, 22293, 25843, 28184, 29207, 28865, 27173, 24210, 20115, 15080,
+        9340, 3162, -3162, -9340, -15080, -20115, -24210, -27173, -28865, -29207, -28184, -25843,
+        -22293, -17701, -12282, -6288,
+    ];
+    let pcm = period.into_iter().cycle().take(CHUNK).collect::<Vec<_>>();
+    let features = Frontend::default().extract(&pcm)?;
+    assert!((features.mel[7 * MELS + 102] + 1.1029307).abs() < 1e-5);
     Ok(())
 }

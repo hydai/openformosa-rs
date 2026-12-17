@@ -1,6 +1,10 @@
 // Each input is a row-major FP32 buffer. Dispatch only the valid time
 // positions, even when the preceding projection used padded matrix tiles.
 
+kernel void flash_append(device float *cache, device const float *current, PARAMS, INDEX) {
+    cache[p.x+i] = current[i];
+}
+
 kernel void flash_bias(device float *dst, device const float *bias, PARAMS, INDEX) {
     float x = dst[i] + bias[i % p.y];
     dst[i] = p.z ? silu(x) : x;
@@ -57,8 +61,8 @@ kernel void flash_modulate(device float *qkv, device const float *gamma,
 // One SIMD group per query head, two of its 64 channels per lane. The key
 // interval is chunk-causal, and each distance uses the actual end sample.
 kernel void flash_attention(device float2 *dst, device const float2 *qkv,
-                            device const float *times, device const float *slopes, INDEX, LANE) {
-    uint row = i/320, head = (i/32)%10, k = head*32 + lane;
+                            device const float *times, device const float *slopes, PARAMS, INDEX, LANE) {
+    uint row = p.x+i/320, head = (i/32)%10, k = head*32 + lane;
     uint start = uint(times[row*3]), end = uint(times[row*3+1]);
     float q_time = times[row*3+2], raw = slopes[head];
     float rate = max(raw,0.0f) + log(1.0f+exp(-abs(raw)));
@@ -87,11 +91,11 @@ kernel void flash_glu(device float *dst, device const float *src, INDEX) {
 }
 
 kernel void flash_depth(device float *dst, device const float *src, device const float *w,
-                        device const float *bias, INDEX) {
-    uint c = i%640;
+                        device const float *bias, PARAMS, INDEX) {
+    uint c = i%640, pos = i+p.x*640;
     float sum = bias[c];
-    for (uint j = 0; j < min(31u, i/640+1); ++j)
-        sum += src[i-j*640]*w[c*31+30-j];
+    for (uint j = 0; j < min(31u, pos/640+1); ++j)
+        sum += src[pos-j*640]*w[c*31+30-j];
     dst[i] = silu(sum);
 }
 

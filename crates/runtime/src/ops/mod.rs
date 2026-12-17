@@ -11,13 +11,30 @@ pub(crate) trait Storage: Sized {
 }
 
 pub(crate) trait Engine {
+    // Preferred row tile for dense multimodal prefill. Causal state stays unpadded.
+    fn prefill_tile(&self) -> usize {
+        1
+    }
     type Buffer: Storage;
     type Commands<'a>: Encoder<Self::Buffer>
     where
         Self: 'a;
     fn zeros(&self, count: usize) -> Result<Self::Buffer>;
     fn upload(&self, data: Vec<f32>) -> Result<Self::Buffer>;
+    /// Matrix bindings can use different storage from arithmetic parameters.
+    fn upload_matrix(&self, data: Vec<f32>) -> Result<Self::Buffer> {
+        self.upload(data)
+    }
+    /// Only a backend with packed BF16 text kernels may consume this layout.
+    fn upload_bf16_matrix(&self, _bytes: &[u8]) -> Result<Self::Buffer> {
+        anyhow::bail!("direct BF16 upload requires mixed Metal text")
+    }
     fn begin(&self) -> Result<Self::Commands<'_>>;
+    /// Counter attachments change the encoder boundaries. Never turn them on
+    /// implicitly or substitute a regular batch when the counters are missing.
+    fn begin_sampled(&self) -> Result<Self::Commands<'_>> {
+        anyhow::bail!("Metal stage counters unavailable")
+    }
 }
 
 // Each operation declares its dimensions in elements. Only bindings from the
@@ -62,8 +79,9 @@ pub(crate) enum Op {
     Add {
         count: usize,
     },
-    Last {
+    Copy {
         offset: usize,
+        count: usize,
     },
 }
 
@@ -73,12 +91,37 @@ pub struct Timing {
     pub wait_ms: f64,
     pub gpu_ms: f64,
     pub tensor_dispatches: usize,
+    #[serde(skip)]
+    pub flow_small_dispatches: usize,
+    #[serde(skip)]
+    pub flow_fused_dispatches: usize,
     pub split_attention_calls: usize,
+}
+
+#[derive(Default, Debug, serde::Serialize)]
+pub struct StageTime {
+    pub calls: usize,
+    pub gpu_ms: f64,
+}
+
+#[derive(Default, Debug, serde::Serialize)]
+pub struct CommandProfile {
+    pub command: Timing,
+    /// commit() only. command.wait_ms includes this interval.
+    pub submit_ms: f64,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stages: std::collections::BTreeMap<&'static str, StageTime>,
 }
 
 pub(crate) trait Encoder<B> {
     fn op(&self, op: Op, buffers: &[&B]);
     fn finish(self) -> Result<Timing>;
+    fn finish_measured(self) -> Result<CommandProfile>
+    where
+        Self: Sized,
+    {
+        anyhow::bail!("Metal command timings unavailable")
+    }
 }
 #[cfg(target_os = "macos")]
 pub(crate) mod metal;

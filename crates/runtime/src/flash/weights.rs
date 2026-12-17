@@ -3,7 +3,8 @@ use crate::artifact::{Dtype, Index, parse, sha256};
 use anyhow::{Context, Result, ensure};
 use memmap2::{Mmap, MmapOptions};
 use serde_json::Value;
-use sha1::{Digest, Sha1};
+#[cfg(test)]
+use sha2::Digest;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -102,19 +103,20 @@ fn read(dir: &Path, name: &str, pins: &Value) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-// SHA-1 identifies the small Git blob at the published revision. The actual
-// three assets are verified with the SHA-256 values inside that pinned manifest.
 fn manifest(data: &[u8], pin: &Value) -> Result<Value> {
-    let hash = Sha1::new()
-        .chain_update(format!("blob {}\0", data.len()))
-        .chain_update(data)
-        .finalize();
-    let hex = hash.iter().map(|b| format!("{b:02x}")).collect::<String>();
     ensure!(
-        hex == pin["files"]["manifest.json"]["git_blob"],
+        sha256(data) == pin["files"]["manifest.json"]["sha256"],
         "manifest.json: wrong Flash revision"
     );
-    Ok(serde_json::from_slice(data)?)
+    let release: Value = serde_json::from_slice(data)?;
+    for name in ["config.json", "tokenizer.json", "model.safetensors"] {
+        ensure!(
+            release["files"][name].is_string()
+                && release["files"][name] == pin["files"][name]["sha256"],
+            "{name}: manifest differs from pinned SHA-256"
+        );
+    }
+    Ok(release)
 }
 fn verify(data: &[u8], name: &str, manifest: &Value) -> Result<()> {
     ensure!(
@@ -160,6 +162,12 @@ impl Weights {
         let name = "model.safetensors";
         let data = Self::map(file(dir, name, &pin)?)?;
         verify(&data.file, name, &release)?;
+        for lang in LANGS {
+            ensure!(
+                pin["prompt_rows"][lang] == data.prompt_rows(lang),
+                "prompt.{lang}: wrong row count"
+            );
+        }
         Ok((data, tok))
     }
     fn map(file: File) -> Result<Self> {

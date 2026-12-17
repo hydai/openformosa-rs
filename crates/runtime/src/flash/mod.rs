@@ -6,6 +6,7 @@ pub const REFERENCE: &str = include_str!("../../../../references/blackbear-flash
 
 mod network;
 pub(crate) mod ops;
+pub(crate) mod stack;
 #[cfg(test)]
 mod tests;
 mod weights;

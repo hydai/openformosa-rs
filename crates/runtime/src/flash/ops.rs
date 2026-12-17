@@ -4,6 +4,10 @@ use std::cell::RefCell;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FlashOp {
+    Append {
+        offset: usize,
+        count: usize,
+    },
     Bias {
         rows: usize,
         width: usize,
@@ -20,6 +24,7 @@ pub(crate) enum FlashOp {
         rows: usize,
     },
     Attention {
+        past: usize,
         rows: usize,
     },
     Gate {
@@ -29,6 +34,7 @@ pub(crate) enum FlashOp {
         rows: usize,
     },
     Depth {
+        past: usize,
         rows: usize,
     },
     HalfAdd {
@@ -58,6 +64,9 @@ impl FlashOp {
     pub(crate) fn cpu(self, out: &mut [f32], b: &[&RefCell<Vec<f32>>]) {
         let x = b[1].borrow();
         match self {
+            Self::Append { offset, count } => {
+                out[offset..offset + count].copy_from_slice(&x[..count])
+            }
             Self::Bias { rows, width, silu } => {
                 for row in out[..rows * width].chunks_exact_mut(width) {
                     for (v, bias) in row.iter_mut().zip(x.iter()) {
@@ -111,13 +120,13 @@ impl FlashOp {
                     *q = *q * (1. + 0.1 * x[i].tanh()) + 0.1 * beta[i].tanh();
                 }
             }
-            Self::Attention { rows } => {
+            Self::Attention { rows, past } => {
                 let geometry = b[2].borrow();
                 let slopes = b[3].borrow();
-                let mut storage = vec![0.; rows];
+                let mut storage = vec![0.; past + rows];
                 for head in 0..10 {
                     let slope = slopes[head].max(0.) + (-slopes[head].abs()).exp().ln_1p();
-                    for i in 0..rows {
+                    for i in past..past + rows {
                         let start = geometry[i * 3] as usize;
                         let end = geometry[i * 3 + 1] as usize;
                         let time = geometry[i * 3 + 2];
@@ -129,7 +138,7 @@ impl FlashOp {
                                 - slope * ((time - geometry[j * 3 + 2]).abs() / 24000.);
                         }
                         softmax(scores);
-                        let dest = &mut out[i * 640 + head * 64..][..64];
+                        let dest = &mut out[(i - past) * 640 + head * 64..][..64];
                         dest.fill(0.);
                         for (j, &s) in (start..end).zip(scores.iter()) {
                             let value = &x[j * 1920 + 1280 + head * 64..][..64];
@@ -158,14 +167,14 @@ impl FlashOp {
                     }
                 }
             }
-            Self::Depth { rows } => {
+            Self::Depth { rows, past } => {
                 let weight = b[2].borrow();
                 let bias = b[3].borrow();
                 for i in 0..rows {
                     for j in 0..640 {
                         let mut value = bias[j];
-                        for k in 0..31.min(i + 1) {
-                            value += weight[j * 31 + 30 - k] * x[(i - k) * 640 + j];
+                        for k in 0..31.min(past + i + 1) {
+                            value += weight[j * 31 + 30 - k] * x[(past + i - k) * 640 + j];
                         }
                         out[i * 640 + j] = swish(value);
                     }
@@ -190,10 +199,11 @@ impl FlashOp {
             Self::Layer { rows } => ("flash_norm", [0; 4], rows * 32),
             Self::Condition { rows, tokens } => ("flash_condition", [tokens, 0, 0, 0], rows * 32),
             Self::Modulate { rows } => ("flash_modulate", [0; 4], rows * 640),
-            Self::Attention { rows } => ("flash_attention", [0; 4], rows * 10 * 32),
+            Self::Append { offset, count } => ("flash_append", [offset, 0, 0, 0], count),
+            Self::Attention { rows, past } => ("flash_attention", [past, 0, 0, 0], rows * 10 * 32),
             Self::Gate { rows } => ("flash_gate", [0; 4], rows * 640),
             Self::Glu { rows } => ("flash_glu", [0; 4], rows * 640),
-            Self::Depth { rows } => ("flash_depth", [0; 4], rows * 640),
+            Self::Depth { rows, past } => ("flash_depth", [past, 0, 0, 0], rows * 640),
             Self::HalfAdd { rows } => ("flash_half_add", [0; 4], rows * 640),
         }
     }

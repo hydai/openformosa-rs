@@ -7,9 +7,13 @@ use objc2_foundation::NSString;
 use objc2_metal::*;
 use std::{collections::HashMap, ptr::NonNull, time::Instant};
 
+#[path = "counters.rs"]
+mod counters;
+
 type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
     pub(crate) split_k: bool,
+    packed: Option<Buffer>,
     device: Handle<dyn MTLDevice>,
     queue: Handle<dyn MTLCommandQueue>,
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
@@ -19,20 +23,33 @@ pub(crate) struct Buffer(Handle<dyn MTLBuffer>);
 pub(crate) struct Commands<'a> {
     backend: &'a Metal,
     batch: Handle<dyn MTLCommandBuffer>,
-    encoder: Handle<dyn MTLComputeCommandEncoder>,
+    encoding: Encoding,
     start: Instant,
     tensor_dispatches: std::cell::Cell<usize>,
+    flow_small_dispatches: std::cell::Cell<usize>,
+    flow_fused_dispatches: std::cell::Cell<usize>,
     split_attention_calls: std::cell::Cell<usize>,
 }
 
+enum Encoding {
+    Normal(Handle<dyn MTLComputeCommandEncoder>),
+    Sampled(counters::Counters),
+}
+
+enum Tts {
+    MixedText,
+}
 impl Metal {
+    pub(crate) fn mixed_text(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false, false, Some(Tts::MixedText))
+    }
     pub(crate) fn new(tensor_ops: bool) -> Result<Self> {
-        Self::compile(tensor_ops, false)
+        Self::compile(tensor_ops, false, false, None)
     }
     pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
-        Self::compile(tensor_ops, true)
+        Self::compile(tensor_ops, true, false, None)
     }
-    fn compile(tensor_ops: bool, flash: bool) -> Result<Self> {
+    fn compile(tensor_ops: bool, flash: bool, _vision: bool, magpie: Option<Tts>) -> Result<Self> {
         ensure!(
             objc2::available!(macos = 15.0),
             "Metal backend requires macOS 15+"
@@ -52,6 +69,7 @@ impl Metal {
         let options = MTLCompileOptions::new();
         options.setMathMode(MTLMathMode::Safe);
         options.setMathFloatingPointFunctions(MTLMathFloatingPointFunctions::Precise);
+        let mixed = matches!(magpie, Some(Tts::MixedText));
         let mut source = String::from(include_str!("barbet.metal"));
         let mut kernels = vec![
             "embed",
@@ -68,12 +86,18 @@ impl Metal {
             "residual",
             "last_row",
         ];
+        if mixed {
+            source.insert_str(0, "#define MIXED_TEXT 1\n");
+            source.push_str(include_str!("mixed.metal"));
+            kernels.extend(["pack_bf16", "round_bf16"]);
+        }
         if flash {
             source.push_str(include_str!("../flash/encoder.metal"));
             kernels = vec![
                 "gemm",
                 "gemv",
                 "residual",
+                "flash_append",
                 "flash_bias",
                 "flash_norm",
                 "flash_condition",
@@ -112,12 +136,18 @@ impl Metal {
             );
             pipelines.insert(name, state);
         }
-        Ok(Self {
+        let mut backend = Self {
             device,
             queue,
             pipelines,
             split_k: false,
-        })
+            packed: None,
+        };
+        if mixed {
+            // One short-lived matrix input at a time. Commands are serial.
+            backend.packed = Some(backend.zeros(1024 * 5120 / 2)?);
+        }
+        Ok(backend)
     }
     pub(crate) fn name(&self) -> String {
         self.device.name().to_string()
@@ -156,6 +186,13 @@ impl Storage for Buffer {
     }
 }
 impl Engine for Metal {
+    fn prefill_tile(&self) -> usize {
+        if self.pipelines.contains_key("tensor_gemm") {
+            64
+        } else {
+            16
+        }
+    }
     type Buffer = Buffer;
     type Commands<'a> = Commands<'a>;
     fn zeros(&self, count: usize) -> Result<Buffer> {
@@ -171,21 +208,77 @@ impl Engine for Metal {
         buf.write(&data);
         Ok(buf)
     }
+    fn upload_matrix(&self, data: Vec<f32>) -> Result<Buffer> {
+        if self.packed.is_none() {
+            return self.upload(data);
+        }
+        ensure!(
+            data.len().is_multiple_of(2) && data.iter().all(|x| x.to_bits() & 65535 == 0),
+            "expected a BF16 text matrix"
+        );
+        let buf = self.zeros(data.len() / 2)?;
+        // SAFETY: this new shared buffer has exactly data.len() u16 elements,
+        // is idle and has no other references. Only BF16 kernels read it.
+        let dst = unsafe {
+            std::slice::from_raw_parts_mut(buf.0.contents().cast::<u16>().as_ptr(), data.len())
+        };
+        for (v, x) in dst.iter_mut().zip(data) {
+            *v = (x.to_bits() >> 16) as u16;
+        }
+        Ok(buf)
+    }
+    fn upload_bf16_matrix(&self, bytes: &[u8]) -> Result<Buffer> {
+        ensure!(
+            self.packed.is_some()
+                && cfg!(target_endian = "little")
+                && !bytes.is_empty()
+                && bytes.len().is_multiple_of(4),
+            "expected packed BF16 pairs for Metal text"
+        );
+        // SAFETY: Metal copies exactly bytes.len() readable bytes during the
+        // call. It owns the new shared storage and retains no pointer to the map.
+        let buffer = unsafe {
+            self.device.newBufferWithBytes_length_options(
+                NonNull::from(bytes).cast(),
+                bytes.len(),
+                MTLResourceOptions::StorageModeShared,
+            )
+        }
+        .context("cannot allocate packed BF16 text matrix")?;
+        Ok(Buffer(buffer))
+    }
     fn begin(&self) -> Result<Commands<'_>> {
+        self.commands(false)
+    }
+    fn begin_sampled(&self) -> Result<Commands<'_>> {
+        self.commands(true)
+    }
+}
+
+impl Metal {
+    fn commands(&self, sampled: bool) -> Result<Commands<'_>> {
         let start = Instant::now();
         let batch = self
             .queue
             .commandBuffer()
             .context("cannot create command buffer")?;
-        let encoder = batch
-            .computeCommandEncoder()
-            .context("cannot create compute encoder")?;
+        let encoding = if sampled {
+            Encoding::Sampled(counters::Counters::new(&self.device)?)
+        } else {
+            Encoding::Normal(
+                batch
+                    .computeCommandEncoder()
+                    .context("cannot create compute encoder")?,
+            )
+        };
         Ok(Commands {
             backend: self,
             tensor_dispatches: Default::default(),
+            flow_small_dispatches: Default::default(),
+            flow_fused_dispatches: Default::default(),
             split_attention_calls: Default::default(),
             batch,
-            encoder,
+            encoding,
             start,
         })
     }
@@ -248,9 +341,26 @@ impl Encoder<Buffer> for Commands<'_> {
             Op::Scan { rows } => ("scan", [rows, 0, 0, 0], 3072 * 32),
             Op::Swiglu { count } => ("swiglu", [0; 4], count),
             Op::Add { count } => ("residual", [0; 4], count),
-            Op::Last { offset } => ("last_row", [offset, 0, 0, 0], 1536),
+            Op::Copy { offset, count } => ("last_row", [offset, 0, 0, 0], count),
         };
-        if let Op::Attention { rows: 1, past } = op
+        if let (
+            Some(packed),
+            Op::Linear {
+                rows,
+                inner,
+                cols,
+                offset,
+            },
+        ) = (&self.backend.packed, op)
+        {
+            assert!(
+                rows <= 1024 && inner <= 5120 && offset == 0 && (rows * cols).is_multiple_of(32)
+            );
+            assert_eq!(b[2].0.length(), 2 * inner * cols);
+            self.dispatch("pack_bf16", params, rows * inner / 4, &[packed, b[1]]);
+            self.dispatch(name, params, threads, &[b[0], packed, b[2]]);
+            self.dispatch("round_bf16", params, rows * cols, &[b[0], packed, b[2]]);
+        } else if let Op::Attention { rows: 1, past } = op
             && past >= 64
             && self.backend.split_k
             && b.len() == 5
@@ -271,15 +381,27 @@ impl Encoder<Buffer> for Commands<'_> {
         }
     }
     fn finish(self) -> Result<Timing> {
-        self.complete()
+        Ok(self.complete(false)?.command)
+    }
+    fn finish_measured(self) -> Result<CommandProfile> {
+        self.complete(true)
     }
 }
 
 impl Commands<'_> {
-    fn dispatch(&self, name: &str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
+    fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
         let (grid, group) = if name == "tensor_gemm" {
             self.tensor_dispatches.set(self.tensor_dispatches.get() + 1);
             (size(params[2] / 64, params[0] / 64), size(128, 1))
+        } else if matches!(name, "v2_flow_gemm" | "v2_flow_silu") {
+            if name == "v2_flow_silu" {
+                self.flow_fused_dispatches
+                    .set(self.flow_fused_dispatches.get() + 1);
+            }
+            self.flow_small_dispatches
+                .set(self.flow_small_dispatches.get() + 1);
+            self.tensor_dispatches.set(self.tensor_dispatches.get() + 1);
+            (size(params[2] / 32, params[0] / 16), size(32, 1))
         } else if name == "gemm" {
             (size(params[2] / 32, params[0] / 16), size(32, 1))
         } else {
@@ -288,26 +410,43 @@ impl Commands<'_> {
             (size(threads / width, 1), size(width, 1))
         };
         let params = params.map(|v| u32::try_from(v).unwrap());
-        self.encoder
-            .setComputePipelineState(&self.backend.pipelines[name]);
-        // SAFETY: fixed graph bindings 0..=8 have the layout in barbet.metal.
-        // Slot 9 is an inline uint4 copied by Metal. The command buffer retains
-        // every MTLBuffer until completion. All offsets above count float elements.
-        unsafe {
-            for (i, buf) in b.iter().enumerate() {
-                self.encoder.setBuffer_offset_atIndex(Some(&buf.0), 0, i);
+        let run = |encoder: &ProtocolObject<dyn MTLComputeCommandEncoder>| {
+            encoder.setComputePipelineState(&self.backend.pipelines[name]);
+            // SAFETY: fixed graph bindings 0..=8 have the layout in barbet.metal.
+            // Slot 9 is an inline uint4 copied by Metal. The command buffer retains
+            // every MTLBuffer until completion. All offsets above count float elements.
+            unsafe {
+                for (i, buf) in b.iter().enumerate() {
+                    encoder.setBuffer_offset_atIndex(Some(&buf.0), 0, i);
+                }
+                encoder.setBytes_length_atIndex(NonNull::from(&params).cast(), 16, 9);
             }
-            self.encoder
-                .setBytes_length_atIndex(NonNull::from(&params).cast(), 16, 9);
+            encoder.dispatchThreadgroups_threadsPerThreadgroup(grid, group);
+        };
+        match &self.encoding {
+            Encoding::Normal(encoder) => run(encoder),
+            Encoding::Sampled(trace) => trace.record(&self.batch, name, params, run),
         }
-        self.encoder
-            .dispatchThreadgroups_threadsPerThreadgroup(grid, group);
     }
-    fn complete(self) -> Result<Timing> {
-        self.encoder.endEncoding();
+    fn complete(self, measured: bool) -> Result<CommandProfile> {
+        let counters = match self.encoding {
+            Encoding::Normal(encoder) => {
+                encoder.endEncoding();
+                None
+            }
+            Encoding::Sampled(c) => {
+                c.check()?;
+                Some((c, counters::clock(&self.backend.device)))
+            }
+        };
         let encode_ms = self.start.elapsed().as_secs_f64() * 1000.;
         let submit = Instant::now();
         self.batch.commit();
+        let submit_ms = if measured {
+            submit.elapsed().as_secs_f64() * 1000.
+        } else {
+            0.
+        };
         self.batch.waitUntilCompleted();
         let wait_ms = submit.elapsed().as_secs_f64() * 1000.;
         ensure!(
@@ -316,12 +455,23 @@ impl Commands<'_> {
             self.batch.error()
         );
         let gpu_ms = (self.batch.GPUEndTime() - self.batch.GPUStartTime()) * 1000.;
-        Ok(Timing {
-            encode_ms,
-            wait_ms,
-            gpu_ms,
-            tensor_dispatches: self.tensor_dispatches.get(),
-            split_attention_calls: self.split_attention_calls.get(),
+        let stages = if let Some((c, start)) = counters {
+            c.resolve(start, counters::clock(&self.backend.device))?
+        } else {
+            Default::default()
+        };
+        Ok(CommandProfile {
+            submit_ms,
+            stages,
+            command: Timing {
+                encode_ms,
+                wait_ms,
+                gpu_ms,
+                tensor_dispatches: self.tensor_dispatches.get(),
+                flow_small_dispatches: self.flow_small_dispatches.get(),
+                flow_fused_dispatches: self.flow_fused_dispatches.get(),
+                split_attention_calls: self.split_attention_calls.get(),
+            },
         })
     }
 }
@@ -330,6 +480,7 @@ impl Commands<'_> {
 mod tests {
     use super::*;
     use crate::ops::cpu::Cpu;
+
     #[test]
     #[ignore = "requires Metal and unified memory"]
     fn operator_parity() -> Result<()> {

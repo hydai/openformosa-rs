@@ -86,7 +86,7 @@ fn wave(src: impl Read, mut consume: impl FnMut(&[i16]) -> Result<()>) -> Result
     Ok(())
 }
 
-fn read_audio(path: &Path, consume: impl FnMut(&[i16]) -> Result<()>) -> Result<()> {
+pub(super) fn read_audio(path: &Path, consume: impl FnMut(&[i16]) -> Result<()>) -> Result<()> {
     if path == Path::new("-") {
         raw(io::stdin().lock(), consume)
     } else {

@@ -5,12 +5,10 @@ use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Instant};
 mod asr;
 mod bench;
+mod rss;
 
 #[derive(Parser)]
-#[command(
-    version,
-    about = "Native Barbet generation and experimental BlackBear-Flash ASR"
-)]
+#[command(version, about = "Local inference for OpenFormosa models")]
 struct Options {
     #[command(subcommand)]
     command: Command,

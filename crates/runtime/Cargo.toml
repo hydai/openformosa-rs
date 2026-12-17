@@ -3,15 +3,30 @@ name = "openformosa-runtime"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Only opt-in tests need the authorized snapshot and local reference audio.
+flash-validation = []
+
 [dependencies]
 anyhow.workspace = true
 memmap2 = "0.9"
-rustfft = "6.4"
-sha1 = "0.11"
 serde.workspace = true
-serde_json.workspace = true
+# Preserve cue seconds at half-tick and half-sample boundaries.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
+libm = "0.2"
+rayon = "1.12"
+unicode-normalization = "0.1"
+# Same regex engine used by tokenizers, including lookahead in the frozen syllable patterns.
+onig = { version = "6.5", default-features = false }
+unicode-general-category = "1.1"
 tokenizers = { version = "0.21.4", default-features = false, features = ["onig"] }
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rustfft = "6.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -19,5 +34,5 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 objc2-metal = { version = "0.3.2", default-features = false, features = [
     "std", "objc2-core-foundation", "MTLAllocation", "MTLBuffer", "MTLCommandBuffer",
     "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder",
-    "MTLComputePipeline", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTypes",
+    "MTLComputePass", "MTLCounters", "MTLComputePipeline", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTypes",
 ] }

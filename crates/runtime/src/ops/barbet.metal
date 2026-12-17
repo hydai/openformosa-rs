@@ -8,25 +8,35 @@ using namespace metal;
 #define INDEX uint i [[thread_position_in_grid]]
 #define LANE uint lane [[thread_index_in_simdgroup]]
 
-kernel void embed(device float *out, device const float *table, device const float *ids, INDEX) {
-    out[i] = table[uint(ids[i / 1536]) * 1536 + i % 1536];
+#ifdef MIXED_TEXT
+#define PROJ bfloat
+#define PROJ4 bfloat4
+#define PROJ_TILE simdgroup_bfloat8x8
+#else
+#define PROJ float
+#define PROJ4 float4
+#define PROJ_TILE simdgroup_float8x8
+#endif
+
+kernel void embed(device float *out, device const PROJ *table, device const float *ids, INDEX) {
+    out[i] = float(table[uint(ids[i / 1536]) * 1536 + i % 1536]);
 }
 
 // p = (rows, K, N, output offset). Weights are stored as [N,K].
-kernel void gemv(device float *out, device const float4 *x, device const float4 *w,
+kernel void gemv(device float *out, device const PROJ4 *x, device const PROJ4 *w,
                  PARAMS, INDEX, LANE) {
     uint row = (i / 32) / p.z, col = (i / 32) % p.z;
     uint k4 = p.y / 4;
     float sum = 0;
     for (uint k = lane; k < k4; k += 32) {
-        sum += dot(x[row*k4 + k], w[col*k4 + k]);
+        sum += dot(float4(x[row*k4 + k]), float4(w[col*k4 + k]));
     }
     sum = simd_sum(sum);
     if (lane == 0) out[p.w + row*p.z + col] = sum;
 }
 
 // One SIMD group accumulates a 16x32 tile. Non-divisible shapes use gemv.
-kernel void gemm(device float *out, device const float *x, device const float *w,
+kernel void gemm(device float *out, device const PROJ *x, device const PROJ *w,
                  PARAMS, uint2 tile [[threadgroup_position_in_grid]]) {
     uint row = tile.y * 16, col = tile.x * 32;
     simdgroup_float8x8 acc[2][4];
@@ -34,7 +44,7 @@ kernel void gemm(device float *out, device const float *x, device const float *w
         for (uint j = 0; j < 4; ++j)
             acc[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
     for (uint k = 0; k < p.y; k += 8) {
-        simdgroup_float8x8 a[2], b;
+        PROJ_TILE a[2], b;
         for (uint i = 0; i < 2; ++i)
             simdgroup_load(a[i], x + (row+i*8)*p.y+k, p.y);
         for (uint j = 0; j < 4; ++j) {
@@ -48,6 +58,7 @@ kernel void gemm(device float *out, device const float *x, device const float *w
             simdgroup_store(acc[i][j], out+p.w+(row+i*8)*p.z+col+j*8, p.z);
 }
 
+#ifndef MIXED_TEXT
 kernel void rms(device float4 *out, device const float4 *x, device const float4 *w,
                 PARAMS, INDEX, LANE) {
     uint row = i / 32;
@@ -134,6 +145,7 @@ kernel void swiglu(device float *gate, device const float *up, INDEX) {
 
 kernel void residual(device float *x, device const float *y, INDEX) { x[i] += y[i]; }
 
+#endif
 kernel void last_row(device float *out, device const float *x, PARAMS, INDEX) {
     out[i] = x[p.x+i];
 }

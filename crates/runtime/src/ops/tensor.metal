@@ -2,10 +2,10 @@
 using namespace mpp::tensor_ops;
 
 // Metal 4 prefill, four SIMD groups per output tile. The existing buffers
-// already store W in [output, input] order. Keep full FP32 precision.
-// The MPP type dispatch requires unqualified float tensor elements. x and w
-// are used as inputs only. Never write to their shared storage.
-kernel void tensor_gemm(device float *out, device float *x, device float *w,
+// already store W in [output, input] order. Mixed V2 text uses two BF16
+// inputs with FP32 accumulation. All other graphs retain FP32 inputs.
+// MPP requires unqualified elements. x and w remain read-only.
+kernel void tensor_gemm(device float *out, device PROJ *x, device PROJ *w,
                         PARAMS, uint2 tile [[threadgroup_position_in_grid]]) {
     constexpr auto config = matmul2d_descriptor(64, 64, int(dynamic_extent), false, true, false);
     matmul2d<config, execution_simdgroups<4>> product;

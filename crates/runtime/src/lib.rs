@@ -1,4 +1,4 @@
-//! Native Barbet Structured SFT and experimental BlackBear-Flash inference.
+//! Native Barbet, BlackBear-Flash and BlackBear inference.
 mod artifact;
 pub mod flash;
 pub use artifact::*;
@@ -7,7 +7,7 @@ mod graph;
 mod ops;
 use anyhow::{Result, ensure};
 pub use graph::Checkpoint;
-use graph::{Forward, Graph, Network};
+use graph::{Forward, Graph, Input, Network};
 pub use ops::Timing;
 use std::path::Path;
 
@@ -151,10 +151,30 @@ impl Session<'_> {
             ids.iter().all(|id| (*id as usize) < TOKENS),
             "invalid token ID"
         );
+        self.feed(ids.chunks(self.chunk).map(Input::Ids))
+    }
+
+    fn push_embeddings(&mut self, data: &[f32]) -> Result<Vec<f32>> {
+        self.active()?;
+        ensure!(
+            !data.is_empty()
+                && data.len().is_multiple_of(HIDDEN)
+                && data.len() / HIDDEN <= self.capacity - self.position
+                && data.iter().all(|x| x.is_finite()),
+            "invalid embedding shape, value or capacity"
+        );
+        self.feed(data.chunks(self.chunk * HIDDEN).map(Input::Embeddings))
+    }
+
+    fn feed<'b>(&mut self, input: impl Iterator<Item = Input<'b>>) -> Result<Vec<f32>> {
         self.state = State::Running;
         let mut logits = Vec::new();
-        let mut batches = ids.chunks(self.chunk).peekable();
+        let mut batches = input.peekable();
         while let Some(batch) = batches.next() {
+            let rows = match batch {
+                Input::Ids(v) => v.len(),
+                Input::Embeddings(v) => v.len() / HIDDEN,
+            };
             let output = batches.peek().is_none();
             #[cfg(target_os = "macos")]
             let result =
@@ -164,7 +184,7 @@ impl Session<'_> {
             match result {
                 Ok((values, t)) => {
                     logits = values;
-                    self.position += batch.len();
+                    self.position += rows;
                     self.timing.encode_ms += t.encode_ms;
                     self.timing.wait_ms += t.wait_ms;
                     self.timing.gpu_ms += t.gpu_ms;

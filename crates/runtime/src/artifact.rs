@@ -7,6 +7,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     path::Path,
+    time::Instant,
 };
 use tokenizers::Tokenizer;
 
@@ -69,6 +70,45 @@ pub struct Artifact {
     mmap: Mmap,
     start: usize,
     index: Index,
+    pub(crate) index_ns: u128,
+    pub(crate) weight_hash_ns: u128,
+}
+
+/// A borrowed range of an already checked, immutable safetensors payload.
+pub(crate) struct TensorView<'a> {
+    dtype: Dtype,
+    bytes: &'a [u8],
+}
+
+impl<'a> TensorView<'a> {
+    pub(crate) fn bf16_matrix(&self) -> Result<&'a [u8]> {
+        ensure!(
+            self.dtype == Dtype::BF16
+                && !self.bytes.is_empty()
+                && self.bytes.len().is_multiple_of(4),
+            "expected an even number of BF16 matrix elements"
+        );
+        Ok(self.bytes)
+    }
+
+    pub(crate) fn expand(&self) -> Vec<f32> {
+        match self.dtype {
+            Dtype::BF16 => self
+                .bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes([0, 0, b[0], b[1]]))
+                .collect(),
+            Dtype::F32 => self
+                .bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+        }
+    }
 }
 
 fn validate_config(config: &Value, profile: &Value) -> Result<()> {
@@ -208,7 +248,16 @@ pub(crate) fn parse(data: &[u8]) -> Result<(usize, Index)> {
 }
 
 fn validate_index(index: &Index) -> Result<()> {
-    let layout = expected();
+    validate_layout(index, false)
+}
+
+fn validate_layout(index: &Index, full_fp32: bool) -> Result<()> {
+    let mut layout = expected();
+    if full_fp32 {
+        for (dtype, _) in layout.values_mut() {
+            *dtype = Dtype::F32;
+        }
+    }
     for (name, (dtype, shape)) in &layout {
         let t = index.get(name).with_context(|| format!("missing {name}"))?;
         ensure!(
@@ -233,9 +282,13 @@ fn verify(bytes: &[u8], pin: &FilePin) -> Result<()> {
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
+    hex_digest(&Sha256::digest(bytes))
+}
+
+pub(crate) fn hex_digest(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    let mut out = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
         write!(&mut out, "{byte:02x}").unwrap();
     }
     out
@@ -244,7 +297,34 @@ pub fn sha256(bytes: &[u8]) -> String {
 impl Artifact {
     /// The mapped model file must remain immutable for the lifetime of the artifact.
     pub fn open(dir: &Path) -> Result<Self> {
-        let manifest: Manifest = serde_json::from_str(MANIFEST)?;
+        Self::open_pinned(dir, serde_json::from_str(MANIFEST)?, false)
+    }
+
+    // The task decoder shares the validated topology, never the SFT weight pin.
+    pub(crate) fn task_decoder(dir: &Path, pin: &Value, checksum: &str) -> Result<Self> {
+        let mut manifest: Manifest = serde_json::from_str(MANIFEST)?;
+        manifest.repo = pin["repo"].as_str().context("task repo")?.into();
+        manifest.revision = pin["revision"].as_str().context("task revision")?.into();
+        manifest.files.clear();
+        for name in ["config.json", "tokenizer.json", "model.safetensors"] {
+            let meta = &pin["files"][format!("barbet/{name}")];
+            let digest = if name == "model.safetensors" {
+                checksum
+            } else {
+                meta["sha256"].as_str().context("task SHA-256")?
+            };
+            manifest.files.insert(
+                name.into(),
+                FilePin {
+                    bytes: meta["bytes"].as_u64().context("task length")?,
+                    sha256: digest.into(),
+                },
+            );
+        }
+        Self::open_pinned(dir, manifest, true)
+    }
+
+    fn open_pinned(dir: &Path, manifest: Manifest, full_fp32: bool) -> Result<Self> {
         let weights = "model.safetensors";
         for file in fs::read_dir(dir).context("cannot open model directory")? {
             let file = file?;
@@ -300,9 +380,39 @@ impl Artifact {
         let file = File::open(dir.join(weights))?;
         // SAFETY: read-only mapping of a local, immutable snapshot. No writer in this runtime.
         let mmap = unsafe { MmapOptions::new().map(&file) }?;
+        let parse_start = Instant::now();
         let (start, index) = parse(&mmap).context(weights)?;
-        validate_index(&index).context(weights)?;
+        if full_fp32 {
+            validate_layout(&index, true)
+        } else {
+            validate_index(&index)
+        }
+        .context(weights)?;
+        let index_ns = parse_start.elapsed().as_nanos();
+        let hash_start = Instant::now();
         verify(&mmap, &manifest.files[weights]).context(weights)?;
+        let weight_hash_ns = hash_start.elapsed().as_nanos();
+        let mut artifact = Self::from_index(
+            manifest,
+            tokenizer.context("missing tokenizer.json")?,
+            mmap,
+            start,
+            index,
+        )?;
+        artifact.index_ns = index_ns;
+        artifact.weight_hash_ns = weight_hash_ns;
+        Ok(artifact)
+    }
+
+    // SikaDeer stores just one copy of tied weights. Its entire decoder,
+    // including A_log and D, was exported as BF16, unlike the SFT and ASR.
+    fn from_index(
+        manifest: Manifest,
+        tokenizer: Tokenizer,
+        mmap: Mmap,
+        start: usize,
+        index: Index,
+    ) -> Result<Self> {
         let fp32_names = index
             .iter()
             .filter(|(_, t)| t.dtype == Dtype::F32)
@@ -328,10 +438,12 @@ impl Artifact {
         };
         Ok(Self {
             inventory,
-            tokenizer: tokenizer.context("missing tokenizer.json")?,
+            tokenizer,
             mmap,
             start,
             index,
+            index_ns: 0,
+            weight_hash_ns: 0,
         })
     }
     /// Single-user turn from the pinned chat_template.jinja, without evaluating templates.
@@ -352,6 +464,12 @@ impl Artifact {
             .get_ids()
             .to_vec())
     }
+
+    pub(crate) fn char_encoding(&self, text: &str) -> Result<tokenizers::Encoding> {
+        self.tokenizer
+            .encode_char_offsets(text, false)
+            .map_err(|e| anyhow::anyhow!("tokenize with offsets: {e}"))
+    }
     pub fn decode(&self, ids: &[u32], skip_special: bool) -> Result<String> {
         ensure!(
             ids.iter().all(|id| (*id as usize) < TOKENS),
@@ -361,26 +479,42 @@ impl Artifact {
             .decode(ids, skip_special)
             .map_err(|e| anyhow::anyhow!("decode: {e}"))
     }
-    pub fn tensors(&self) -> impl Iterator<Item = (&str, Vec<f32>)> {
+    /// Gather only the embedding rows in a multimodal prompt.
+    pub(crate) fn embeddings(&self, ids: &[u32]) -> Result<Vec<f32>> {
+        let t = &self.index["model.embed_tokens.weight"];
+        let stride = if t.dtype == Dtype::BF16 { 2 } else { 4 };
+        let mut output = Vec::with_capacity(ids.len() * HIDDEN);
+        for &id in ids {
+            ensure!((id as usize) < TOKENS, "invalid embedding ID");
+            let begin = self.start + t.data_offsets[0] + id as usize * HIDDEN * stride;
+            for b in self.mmap[begin..begin + HIDDEN * stride].chunks_exact(stride) {
+                output.push(if stride == 2 {
+                    f32::from_le_bytes([0, 0, b[0], b[1]])
+                } else {
+                    f32::from_le_bytes(b.try_into()?)
+                });
+            }
+        }
+        Ok(output)
+    }
+
+    pub(crate) fn tensor_views(&self) -> impl Iterator<Item = (&str, TensorView<'_>)> {
         self.index.iter().map(|(name, t)| {
             let [lo, hi] = t.data_offsets;
             let bytes = &self.mmap[self.start + lo..self.start + hi];
-            let values = match t.dtype {
-                Dtype::BF16 => bytes
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|b| f32::from_le_bytes([0, 0, b[0], b[1]]))
-                    .collect(),
-                Dtype::F32 => bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|b| f32::from_le_bytes(*b))
-                    .collect(),
-            };
-            (name.as_str(), values)
+            (
+                name.as_str(),
+                TensorView {
+                    dtype: t.dtype,
+                    bytes,
+                },
+            )
         })
+    }
+
+    pub fn tensors(&self) -> impl Iterator<Item = (&str, Vec<f32>)> {
+        self.tensor_views()
+            .map(|(name, tensor)| (name, tensor.expand()))
     }
 }
 
@@ -388,6 +522,42 @@ impl Artifact {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn bf16_view_preserves_little_endian_bits() -> Result<()> {
+        // The input does not have to be aligned as a u16 slice.
+        let raw = [0xff, 0x00, 0x80, 0x80, 0x3f, 0x01, 0x00, 0xc1, 0x7f];
+        let view = TensorView {
+            dtype: Dtype::BF16,
+            bytes: &raw[1..],
+        };
+        assert_eq!(view.bf16_matrix()?.as_ptr(), raw[1..].as_ptr());
+        assert_eq!(
+            view.expand()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>(),
+            [0x80000000, 0x3f800000, 0x00010000, 0x7fc10000]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn raw_matrix_rejects_wrong_dtype_or_partial_pairs() {
+        let fp32 = TensorView {
+            dtype: Dtype::F32,
+            bytes: &[0, 0, 128, 63],
+        };
+        assert_eq!(fp32.expand(), [1.0]);
+        assert!(fp32.bf16_matrix().is_err());
+        for n in [0, 1, 2, 3, 6] {
+            let view = TensorView {
+                dtype: Dtype::BF16,
+                bytes: &[0; 8][..n],
+            };
+            assert!(view.bf16_matrix().is_err());
+        }
+    }
 
     fn sample(entries: &str) -> Vec<u8> {
         let mut header = format!("{{{entries}}}");
@@ -435,6 +605,24 @@ mod tests {
             })
             .collect();
         validate_index(&index).unwrap();
+        assert!(validate_layout(&index, true).is_err());
+        let mut fp32 = expected()
+            .into_iter()
+            .map(|(name, (_, shape))| {
+                (
+                    name,
+                    Tensor {
+                        dtype: Dtype::F32,
+                        shape,
+                        data_offsets: [0, 0],
+                    },
+                )
+            })
+            .collect::<Index>();
+        validate_layout(&fp32, true).unwrap();
+        assert!(validate_index(&fp32).is_err());
+        fp32.get_mut("model.embed_tokens.weight").unwrap().dtype = Dtype::BF16;
+        assert!(validate_layout(&fp32, true).is_err());
         let name = "model.layers.3.mixer.D";
         index.get_mut(name).unwrap().dtype = Dtype::BF16;
         assert!(validate_index(&index).is_err());

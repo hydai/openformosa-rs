@@ -1,10 +1,66 @@
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
 use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Instant,
+};
+
+pub(crate) fn is_text_matrix(name: &str) -> bool {
+    name == "model.embed_tokens.weight"
+        || name.ends_with("_proj.weight")
+        || name.contains(".mixer.in_proj_")
+}
+
+#[test]
+fn only_embedding_and_projections_are_matrix_bindings() {
+    for name in [
+        "model.embed_tokens.weight",
+        "layer.self_attn.q_proj.weight",
+        "layer.mixer.in_proj_x.weight",
+    ] {
+        assert!(is_text_matrix(name));
+    }
+    for name in [
+        "model.norm.weight",
+        "layer.mixer.D",
+        "layer.mixer.conv1d.weight",
+        "layer.mixer.in_proj.bias",
+    ] {
+        assert!(!is_text_matrix(name));
+    }
+    assert!(cpu::MixedCpu.upload_bf16_matrix(&[0; 4]).is_err());
+}
+
+/// Host-side intervals. Index and hash are part of artifact loading. The
+/// remaining intervals are disjoint parts of V2 text graph construction.
+#[derive(Default, Debug, serde::Serialize)]
+pub struct TextUpload {
+    pub index_ns: u128,
+    pub weight_hash_ns: u128,
+    pub matrices: usize,
+    pub matrix_bytes: usize,
+    pub direct_matrices: usize,
+    pub matrix_fp32_bytes: usize,
+    pub matrix_expand_ns: u128,
+    pub matrix_upload_ns: u128,
+    pub other_tensors: usize,
+    pub other_expand_ns: u128,
+    pub other_upload_ns: u128,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    CausalLm,
+    // 28 blocks, sliding attention, speaker and acoustic feedback embeddings.
+    V1,
+    // 29 blocks, full attention, all normalized text rows.
+    V2Encoder,
+}
 
 pub(crate) struct Graph<E: Engine> {
     engine: E,
+    mode: Mode,
     weights: HashMap<String, E::Buffer>,
 }
 
@@ -16,7 +72,12 @@ enum Cache<B> {
 struct Work<'a, E: Engine> {
     model: &'a Graph<E>,
     layers: Vec<Cache<E::Buffer>>,
+    capacity: usize,
+    chunk: usize,
     watch: BTreeMap<usize, E::Buffer>,
+    #[cfg(test)]
+    inspect: bool,
+    snapshots: BTreeMap<String, (E::Buffer, usize)>,
     ids: E::Buffer,
     angles: E::Buffer,
     hidden: E::Buffer,
@@ -33,9 +94,16 @@ struct Work<'a, E: Engine> {
 
 pub type Checkpoint = BTreeMap<String, Vec<f32>>;
 
+pub(crate) enum Input<'a> {
+    Ids(&'a [u32]),
+    Embeddings(&'a [f32]),
+}
+
 pub(crate) trait Forward {
-    fn step(&mut self, ids: &[u32], past: usize, output: bool) -> Result<(Vec<f32>, Timing)>;
+    fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)>;
     fn checkpoint(&self, seen: usize) -> Checkpoint;
+    #[cfg(test)]
+    fn inspect_blocks(&mut self);
     fn reset(&mut self);
 }
 
@@ -47,9 +115,84 @@ impl<E: Engine> Graph<E> {
     pub(crate) fn new(engine: E, artifact: &Artifact) -> Result<Self> {
         let mut weights = HashMap::new();
         for (name, values) in artifact.tensors() {
-            weights.insert(name.to_string(), engine.upload(values)?);
+            let buffer = if is_text_matrix(name) {
+                engine.upload_matrix(values)?
+            } else {
+                engine.upload(values)?
+            };
+            weights.insert(name.to_string(), buffer);
         }
-        Ok(Self { engine, weights })
+        Ok(Self {
+            engine,
+            weights,
+            mode: Mode::CausalLm,
+        })
+    }
+
+    pub(crate) fn frozen_text(
+        engine: E,
+        artifact: &Artifact,
+        direct: bool,
+    ) -> Result<(Self, TextUpload)> {
+        let mut stats = TextUpload {
+            index_ns: artifact.index_ns,
+            weight_hash_ns: artifact.weight_hash_ns,
+            ..TextUpload::default()
+        };
+        let mut weights = HashMap::new();
+        for (name, tensor) in artifact.tensor_views() {
+            let matrix = is_text_matrix(name);
+            let buffer = if matrix && direct {
+                let bytes = tensor.bf16_matrix()?;
+                let start = Instant::now();
+                let buf = engine.upload_bf16_matrix(bytes)?;
+                stats.matrix_upload_ns += start.elapsed().as_nanos();
+                stats.matrices += 1;
+                stats.matrix_bytes += bytes.len();
+                stats.direct_matrices += 1;
+                buf
+            } else {
+                let start = Instant::now();
+                let values = tensor.expand();
+                let expand = start.elapsed().as_nanos();
+                if matrix {
+                    stats.matrices += 1;
+                    stats.matrix_bytes += tensor.bf16_matrix()?.len();
+                    stats.matrix_fp32_bytes += std::mem::size_of_val(values.as_slice());
+                    stats.matrix_expand_ns += expand;
+                    let start = Instant::now();
+                    let buf = engine.upload_matrix(values)?;
+                    stats.matrix_upload_ns += start.elapsed().as_nanos();
+                    buf
+                } else {
+                    stats.other_tensors += 1;
+                    stats.other_expand_ns += expand;
+                    let start = Instant::now();
+                    let buf = engine.upload(values)?;
+                    stats.other_upload_ns += start.elapsed().as_nanos();
+                    buf
+                }
+            };
+            weights.insert(name.to_string(), buffer);
+        }
+        Ok((
+            Self {
+                engine,
+                weights,
+                mode: Mode::V2Encoder,
+            },
+            stats,
+        ))
+    }
+
+    /// V1 consumes every hidden row after the 28th block. Its embedding
+    /// table stays CPU-side to allow substitution of the speaker slot.
+    pub(crate) fn semantic(engine: E, weights: HashMap<String, E::Buffer>) -> Self {
+        Self {
+            engine,
+            weights,
+            mode: Mode::V1,
+        }
     }
 }
 
@@ -57,7 +200,8 @@ impl<E: Engine> Network for Graph<E> {
     fn allocate(&self, capacity: usize, chunk: usize) -> Result<Box<dyn Forward + '_>> {
         let zeros = |n| self.engine.zeros(n);
         let mut layers = Vec::new();
-        for i in 0..LAYERS {
+        let depth = if self.mode == Mode::V1 { 28 } else { LAYERS };
+        for i in 0..depth {
             layers.push(if i % 4 == 3 {
                 Cache::Mamba {
                     conv: zeros(3328 * 4)?,
@@ -76,8 +220,13 @@ impl<E: Engine> Network for Graph<E> {
         }
         Ok(Box::new(Work {
             model: self,
+            capacity,
+            chunk,
             layers,
             watch,
+            #[cfg(test)]
+            inspect: false,
+            snapshots: BTreeMap::new(),
             ids: zeros(chunk)?,
             angles: zeros(chunk * 128)?,
             hidden: zeros(chunk * HIDDEN)?,
@@ -111,14 +260,25 @@ fn angles(past: usize, rows: usize) -> Vec<f32> {
 }
 
 impl<E: Engine> Forward for Work<'_, E> {
-    fn step(&mut self, ids: &[u32], past: usize, output: bool) -> Result<(Vec<f32>, Timing)> {
-        let rows = ids.len();
-        self.ids
-            .write(&ids.iter().map(|id| *id as f32).collect::<Vec<_>>());
+    #[cfg(test)]
+    fn inspect_blocks(&mut self) {
+        self.inspect = true;
+    }
+    fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)> {
+        let rows = match input {
+            Input::Ids(ids) => {
+                self.ids
+                    .write(&ids.iter().map(|id| *id as f32).collect::<Vec<_>>());
+                ids.len()
+            }
+            Input::Embeddings(values) => {
+                self.hidden.write(values);
+                values.len() / HIDDEN
+            }
+        };
         self.angles.write(&angles(past, rows));
         let cmd = self.model.engine.begin()?;
         let weights = &self.model.weights;
-        let embed = &weights["model.embed_tokens.weight"];
         let (h, n, tmp, x, z) = (
             &self.hidden,
             &self.norm,
@@ -126,7 +286,43 @@ impl<E: Engine> Forward for Work<'_, E> {
             &self.gate,
             &self.up,
         );
-        cmd.op(Op::Embed { rows }, &[h, embed, &self.ids]);
+        // Optional diagnostic copies stay in the same command buffer. The
+        // ordinary text path allocates no intermediate snapshots.
+        let trace = output && self.model.mode == Mode::V2Encoder;
+        #[cfg(test)]
+        let inspect = trace && self.inspect;
+        #[cfg(not(test))]
+        let inspect = false;
+        let mut save = |name: &str, src: &E::Buffer, width: usize| -> Result<()> {
+            let count = rows * width;
+            let dst = self.model.engine.zeros(count)?;
+            cmd.op(Op::Copy { offset: 0, count }, &[&dst, src]);
+            self.snapshots.insert(name.to_owned(), (dst, count));
+            Ok(())
+        };
+        if matches!(input, Input::Ids(_)) {
+            cmd.op(
+                Op::Embed { rows },
+                &[h, &weights["model.embed_tokens.weight"], &self.ids],
+            );
+        }
+        if trace {
+            save("embed", h, HIDDEN)?;
+        }
+        // A short audio prompt otherwise falls back to GEMV for every row.
+        // Pad *only* independent dense projections. Cache entries above the
+        // true end are invisible to attention and overwritten on the next step.
+        let padded = rows.next_multiple_of(self.model.engine.prefill_tile());
+        let matrix_rows = if (matches!(input, Input::Embeddings(_))
+            || self.model.mode == Mode::V2Encoder)
+            && (self.model.mode != Mode::V1 || rows > 1)
+            && padded <= self.chunk
+            && past + padded <= self.capacity
+        {
+            padded
+        } else {
+            rows
+        };
         let last = (rows - 1) * HIDDEN;
         for (i, cache) in self.layers.iter().enumerate() {
             let w = |name: &str| &weights[&format!("model.layers.{i}.{name}")];
@@ -134,7 +330,7 @@ impl<E: Engine> Forward for Work<'_, E> {
             let project = |dest: &E::Buffer, name: &str, cols, offset| {
                 cmd.op(
                     Op::Linear {
-                        rows,
+                        rows: matrix_rows,
                         inner: HIDDEN,
                         cols,
                         offset,
@@ -145,7 +341,7 @@ impl<E: Engine> Forward for Work<'_, E> {
             let linear = |dest: &E::Buffer, src: &E::Buffer, weight: &E::Buffer, inner| {
                 cmd.op(
                     Op::Linear {
-                        rows,
+                        rows: matrix_rows,
                         inner,
                         cols: HIDDEN,
                         offset: 0,
@@ -161,11 +357,24 @@ impl<E: Engine> Forward for Work<'_, E> {
                 },
                 &[n, h, w("input_layernorm.weight")],
             );
+            let detail = inspect || (trace && matches!(i, 0 | 3));
+            if detail {
+                save(&format!("norm{i}"), n, HIDDEN)?;
+            }
             match cache {
                 Cache::Attention { key, value } => {
                     project(x, "mixer.q_proj.weight", 2048, 0);
                     project(key, "mixer.k_proj.weight", 256, past * 256);
                     project(value, "mixer.v_proj.weight", 256, past * 256);
+                    if inspect {
+                        save(&format!("q{i}"), x, 2048)?;
+                        save(&format!("k{i}"), key, 256)?;
+                        save(&format!("v{i}"), value, 256)?;
+                    } else if detail {
+                        save("q", x, 2048)?;
+                        save("k", key, 256)?;
+                        save("v", value, 256)?;
+                    }
                     cmd.op(
                         Op::Rotary {
                             rows,
@@ -182,18 +391,33 @@ impl<E: Engine> Forward for Work<'_, E> {
                         },
                         &[key, mix("k_norm.weight"), &self.angles],
                     );
+                    if inspect {
+                        save(&format!("rotq{i}"), x, 2048)?;
+                        save(&format!("rotk{i}"), key, 256)?;
+                    }
                     cmd.op(Op::Attention { rows, past }, &[z, x, key, value, tmp]);
+                    if inspect {
+                        save(&format!("attention{i}"), z, 2048)?;
+                    } else if detail {
+                        save("attention", z, 2048)?;
+                    }
                     linear(tmp, z, mix("o_proj.weight"), 2048);
                 }
                 Cache::Mamba { conv, ssm } => {
                     project(z, "mixer.in_proj_z.weight", 3072, 0);
                     project(&self.dt, "mixer.in_proj_dt.weight", 24, 0);
+                    if inspect {
+                        save(&format!("z{i}"), z, 3072)?;
+                    }
                     for (name, dest, width, channel) in [
                         ("x", x, 3072, 0),
                         ("b", &self.b, 128, 3072),
                         ("c", &self.c, 128, 3200),
                     ] {
                         project(dest, &format!("mixer.in_proj_{name}.weight"), width, 0);
+                        if inspect {
+                            save(&format!("{name}{i}"), dest, width)?;
+                        }
                         cmd.op(
                             Op::Conv {
                                 rows,
@@ -230,8 +454,16 @@ impl<E: Engine> Forward for Work<'_, E> {
                         },
                         &[n, x, mix("norm.weight")],
                     );
+                    if inspect {
+                        save(&format!("scan{i}"), n, 3072)?;
+                    } else if detail {
+                        save("scan", n, 3072)?;
+                    }
                     linear(tmp, n, mix("out_proj.weight"), 3072);
                 }
+            }
+            if detail {
+                save(&format!("mix{i}"), tmp, HIDDEN)?;
             }
             cmd.op(
                 Op::Add {
@@ -239,6 +471,9 @@ impl<E: Engine> Forward for Work<'_, E> {
                 },
                 &[h, tmp],
             );
+            if detail {
+                save(&format!("residual{i}"), h, HIDDEN)?;
+            }
             cmd.op(
                 Op::Norm {
                     rows,
@@ -247,19 +482,52 @@ impl<E: Engine> Forward for Work<'_, E> {
                 },
                 &[n, h, w("post_attention_layernorm.weight")],
             );
+            if detail {
+                save(&format!("post{i}"), n, HIDDEN)?;
+            }
             project(x, "mlp.gate_proj.weight", 5120, 0);
             project(z, "mlp.up_proj.weight", 5120, 0);
+            if inspect {
+                save(&format!("gate{i}"), x, 5120)?;
+                save(&format!("up{i}"), z, 5120)?;
+            }
             cmd.op(Op::Swiglu { count: rows * 5120 }, &[x, z]);
+            if detail {
+                save(&format!("swiglu{i}"), x, 5120)?;
+            }
             linear(tmp, x, w("mlp.down_proj.weight"), 5120);
+            if detail {
+                save(&format!("mlp{i}"), tmp, HIDDEN)?;
+            }
             cmd.op(
                 Op::Add {
                     count: rows * HIDDEN,
                 },
                 &[h, tmp],
             );
-            if output && let Some(dest) = self.watch.get(&i) {
-                cmd.op(Op::Last { offset: last }, &[dest, h]);
+            if trace {
+                save(&format!("block{i}"), h, HIDDEN)?;
+            } else if output && let Some(dest) = self.watch.get(&i) {
+                cmd.op(
+                    Op::Copy {
+                        offset: last,
+                        count: HIDDEN,
+                    },
+                    &[dest, h],
+                );
             }
+        }
+        if self.model.mode != Mode::CausalLm {
+            cmd.op(
+                Op::Norm {
+                    rows,
+                    groups: 1,
+                    offset: 0,
+                },
+                &[n, h, &weights["model.norm.weight"]],
+            );
+            let timing = cmd.finish()?;
+            return Ok((n.read(0..rows * HIDDEN), timing));
         }
         if output {
             cmd.op(
@@ -277,7 +545,7 @@ impl<E: Engine> Forward for Work<'_, E> {
                     cols: VOCAB,
                     offset: 0,
                 },
-                &[&self.logits, n, embed],
+                &[&self.logits, n, &weights["model.embed_tokens.weight"]],
             );
         }
         let timing = cmd.finish()?;
@@ -292,6 +560,13 @@ impl<E: Engine> Forward for Work<'_, E> {
     }
 
     fn checkpoint(&self, seen: usize) -> Checkpoint {
+        if self.model.mode == Mode::V2Encoder {
+            return self
+                .snapshots
+                .iter()
+                .map(|(k, (buf, size))| (k.clone(), buf.read(0..*size)))
+                .collect();
+        }
         let mut values = Checkpoint::new();
         for (i, block) in &self.watch {
             values.insert(format!("block_last/{i}"), block.read(0..HIDDEN));
