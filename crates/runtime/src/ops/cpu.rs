@@ -1,6 +1,29 @@
 use super::*;
 use std::cell::RefCell;
 pub(crate) struct Cpu;
+
+/// Split independent rows only. Keep reductions within a row in their original
+/// order, and do not involve the Rayon pool for small buffers.
+pub(crate) fn for_rows(
+    values: &mut [f32],
+    width: usize,
+    visit: impl Fn(usize, &mut [f32]) + Send + Sync,
+) {
+    use rayon::prelude::*;
+    debug_assert!(values.len().is_multiple_of(width));
+    if values.len() < 32 * 1024 || rayon::current_num_threads() == 1 {
+        for (i, row) in values.chunks_exact_mut(width).enumerate() {
+            visit(i, row);
+        }
+    } else {
+        values
+            .par_chunks_exact_mut(width)
+            .with_min_len(8192usize.div_ceil(width))
+            .enumerate()
+            .for_each(|(i, row)| visit(i, row));
+    }
+}
+
 type Buffer = RefCell<Vec<f32>>;
 
 impl Storage for Buffer {

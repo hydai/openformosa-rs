@@ -14,4 +14,6 @@ target/release/openformosa-rs tts --model .local/magpie-fp32 --device auto \
 
 手動重跑可用 `--device metal`、`--device metal --tensor-ops`（通用 64×64）或 `--device metal --tensor-ops --flow-tile 16x32`。指定上述任一組都要求建立對應的管線。純 CPU 使用 `--device cpu`。
 
+AudioVAE 仍在 CPU 上執行。載入時將 19 組深度卷積權重依照各個取樣位置重排，大型張量的 Snake、偏差、深度卷積與最後輸出可在多條執行緒上處理獨立時間列。設定 `RAYON_NUM_THREADS=1` 可停用逐列平行化。Accelerate 的矩陣乘法另受 `VECLIB_MAXIMUM_THREADS` 控制。
+
 [轉換器](../tools/reference/convert_bluemagpie.py)先驗證[檔案](../references/bluemagpie-v1.json)，使用 `weights_only=True` 讀取，再比對[匯出摘要](../references/bluemagpie-export.json)。推論使用 `config.json`、`tokenizer.json` 和 `model.safetensors`，輸出 48 kHz 單聲道 PCM16 WAV。指定新檔名並檢查停止與截斷狀態。
