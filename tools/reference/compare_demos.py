@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ("barbet", "flash", "blackbear", "sikadeer", "v1", "v2", "v1-capped", "v2-fixed")
 PY = ".local/Barbet/.venv/bin/python"
-RUST = "target/release/examples/readme_bench"
+RUST = str(Path(os.environ.get("CARGO_TARGET_DIR") or "target") / "release/examples/readme_bench")
 EXTRAS = {
     "sikadeer": [
         "opencv-python-headless==5.1.0.95",
@@ -56,8 +56,8 @@ def resident(cmd):
         else:
             raise RuntimeError(f"failed to load {cmd[-2:]}")
 
-        def request():
-            proc.stdin.write("\n")
+        def request(command=""):
+            proc.stdin.write(command + "\n")
             proc.stdin.flush()
             line = proc.stdout.readline()
             if not line:

@@ -3,10 +3,13 @@
 import io
 import json
 import unittest
+from collections import Counter
 from contextlib import contextmanager, redirect_stdout
+from itertools import pairwise
 from unittest.mock import patch
 
 from reference import compare_demos as demo
+from reference import flash_profile as flash
 
 
 def pair(i, a, b):
@@ -60,3 +63,42 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(summary["rounds"], 4)
         self.assertEqual(summary["torch_range"], [5, 5])
         self.assertEqual(summary["rust_range"], [5, 5])
+
+
+class FlashProfileTests(unittest.TestCase):
+    def test_balanced_positions_and_neighbours(self):
+        for count in (3, 5):
+            schedule = list(flash.orders(list(range(count))))
+            self.assertEqual(len(schedule), count * 2)
+            for column in zip(*schedule):
+                self.assertEqual(Counter(column), {k: 2 for k in range(count)})
+            pairs = Counter(pair for order in schedule for pair in pairwise(order))
+            self.assertEqual(pairs, {(a, b): 2 for a in range(count)
+                                     for b in range(count) if a != b})
+
+    def test_event_timing_and_dispatch(self):
+        sample = dict(ms=10, setup_ms=.5, at_ms=[3, 4, 5, 7, 9], result=list("abcde"),
+                      frames=[[7]] * 5, ctc=[[7]] * 5,
+                      timing=[dict(gpu_ms=1, wait_ms=1.2, encode_ms=.1, tensor_dispatches=0)] * 5)
+        flash.check("fresh", sample, sample)
+        stats = flash.metrics(sample)
+        self.assertEqual((stats["first_ms"], stats["rest_ms"], stats["step_5_ms"]), (3, 7, 2))
+        self.assertEqual(stats["gpu_ms"], 5)
+        with self.assertRaises(ValueError):
+            flash.metrics(sample | {"setup_ms": 7})
+        self.assertAlmostEqual(stats["first_host_wait_ms"], .2)
+        for key in ("frames", "ctc", "result"):
+            with self.assertRaises(ValueError):
+                flash.check("reset", sample | {key: [0] * 5}, sample)
+        with self.assertRaises(ValueError):
+            flash.check("tensor", sample, sample)
+        for times in ([1], [1, 4, 3, 5, 6], [1, 2, 3, 4, 11], [1, 2, 3, 4, float("nan")]):
+            with self.assertRaises(ValueError):
+                flash.metrics(sample | {"at_ms": times})
+
+    def test_paired_differences_are_not_differences_of_medians(self):
+        rows = [dict(fresh=dict(ms=f), reset=dict(ms=r), mps=dict(ms=10))
+                for f, r in [(10, 8), (20, 21), (22, 9)]]
+        summary = flash.summary(rows)
+        self.assertEqual(summary["timings"]["fresh"]["p95_ms"], 22)
+        self.assertEqual(summary["paired"]["reset-fresh"], {"ms": -2, "faster": 2})

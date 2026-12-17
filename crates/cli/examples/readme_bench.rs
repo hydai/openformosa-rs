@@ -1,4 +1,4 @@
-//! Resident half of tools/reference/compare_demos.py. One empty input line per request.
+//! Resident benchmark worker. The optional Flash profile accepts fresh or reset per line.
 use anyhow::{Result, bail, ensure};
 use openformosa_rs_runtime::{
     Artifact, MetalOptions, Model, blackbear, bluemagpie,
@@ -36,6 +36,52 @@ fn serve<T: serde::Serialize>(mut run: impl FnMut() -> Result<T>) -> Result<()> 
     Ok(())
 }
 
+// Keep timing and raw frame checks outside the regular README measurement path.
+fn profile_flash(tensor: bool) -> Result<()> {
+    let input = pcm()?;
+    let asset = flash::Snapshot::open(Path::new(".local/blackbear-flash-fp32"))?;
+    let model = flash::Model::metal(asset, false, tensor)?;
+    let mut reusable = model.session("zh")?;
+    println!("ready");
+    io::stdout().flush()?;
+    for command in io::stdin().lock().lines() {
+        let command = command?;
+        let start = Instant::now();
+        let elapsed = || start.elapsed().as_secs_f64() * 1000.;
+        let mut fresh = match command.as_str() {
+            "fresh" => Some(model.session("zh")?),
+            "reset" => {
+                reusable.reset();
+                None
+            }
+            _ => bail!("expected fresh or reset"),
+        };
+        let stream = fresh.as_mut().unwrap_or(&mut reusable);
+        let setup = elapsed();
+        let mut events = Vec::new();
+        for chunk in input.chunks(flash::CHUNK) {
+            for event in stream.push(chunk)? {
+                events.push((event, elapsed()));
+            }
+        }
+        let event = stream.finish()?;
+        events.push((event, elapsed()));
+        drop(fresh);
+        let ms = elapsed();
+        let response = json!({
+            "ms": ms, "setup_ms": setup,
+            "at_ms": events.iter().map(|(_,t)| *t).collect::<Vec<_>>(),
+            "result": events.iter().map(|(e,_)| &e.text).collect::<Vec<_>>(),
+            "frames": events.iter().map(|(e,_)| &e.frame_ids).collect::<Vec<_>>(),
+            "ctc": events.iter().map(|(e,_)| &e.ids).collect::<Vec<_>>(),
+            "timing": events.iter().map(|(e,_)| e.timing).collect::<Vec<_>>(),
+        });
+        println!("{response}");
+        io::stdout().flush()?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     ensure!(args.len() == 3, "use readme_bench MODEL cpu|metal");
@@ -62,6 +108,10 @@ fn main() -> Result<()> {
                 let tokens = session.generate(&ids, 8)?;
                 Ok((model.artifact.decode(&tokens, true)?, tokens))
             })
+        }
+        "flash-profile" | "flash-profile-tensor" => {
+            ensure!(metal, "Flash profile requires Metal");
+            profile_flash(args[1] == "flash-profile-tensor")
         }
         "flash" => {
             let input = pcm()?;

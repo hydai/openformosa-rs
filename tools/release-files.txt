@@ -306,6 +306,7 @@ tools/reference/convert_magpie_voice.py
 tools/reference/export_magpie_native.py
 tools/reference/export_magpie_rule.py
 tools/reference/export_magpie_syllable.py
+tools/reference/flash_profile.py
 tools/reference/flash_release.py
 tools/reference/magpie_engine.py
 tools/reference/magpie_pku.py

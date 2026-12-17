@@ -47,7 +47,7 @@ def barbet(device):
     return run
 
 
-def asr(device, flash):
+def asr(device, flash, stamps=None):
     import numpy as np
 
     with wave.open(str(ROOT / "docs/demos/bluemagpie-v2.wav")) as f:
@@ -68,7 +68,14 @@ def asr(device, flash):
 
         def run():
             events = model.stream(chunks=iter(chunks), language="zh")
-            return [e["text"] if e["final"] else e["new"] for e in events]
+            if stamps is None:
+                return [e["text"] if e["final"] else e["new"] for e in events]
+            stamps.clear()
+            texts = []
+            for e in events:
+                texts.append(e["text"] if e["final"] else e["new"])
+                stamps.append(time.perf_counter_ns())
+            return texts
 
     else:
         from capture_blackbear import load_model
@@ -208,9 +215,11 @@ if __name__ == "__main__":
         require(torch.backends.mps.is_available(), "MPS unavailable")
     torch.set_num_threads(4)
     torch.manual_seed(0)
+    stamps = []
     loaders = {
         "barbet": barbet,
         "flash": lambda d: asr(d, True),
+        "flash-profile": lambda d: asr(d, True, stamps),
         "blackbear": lambda d: asr(d, False),
         "sikadeer": sikadeer,
         "v1": v1,
@@ -230,4 +239,7 @@ if __name__ == "__main__":
             if device == "mps":
                 torch.mps.synchronize()
             ms = (time.perf_counter_ns() - start) / 1e6
-            print(json.dumps({"ms": ms, "result": result}, ensure_ascii=False), flush=True)
+            row = {"ms": ms, "result": result}
+            if name == "flash-profile":
+                row["at_ms"] = [(t - start) / 1e6 for t in stamps]
+            print(json.dumps(row, ensure_ascii=False), flush=True)
