@@ -128,7 +128,8 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 
 - BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 一次辨識整張告示時，CPU 和 GPU 分別為 **1.10×**、**1.20×**。[其他影像尺寸與直排測試](docs/records/2026-12-17-resident-optimizations.md)另列。
 - Flash 每句建立新 session，重用提示投影和聲學工作區，在 GPU 選字。這台 Mac 會自動啟用 TensorOps。另測 144 對，MPS 與 Rust 的中位數為 33.1 和 25.0 ms。[查看首段延遲、一般 Metal 與啟動時間](docs/records/2026-12-17-flash-optimizations.md)。
-- BlueMagpie 另測相同生成量的耗時。V1 上限 18 個區塊可能截短語音，V2 固定 2.68 秒。等長不代表音質相同。
+- BlueMagpie 在 GPU 自然生成時，上游用 MPS 抽樣，Rust 沿用 CPU 亂數。即使種子相同，兩邊抽到的值也不同。這句話的音訊長度（上游 → Rust）為 V1 **3.84 → 2.88 秒**、V2 **2.58 → 2.68 秒**。[交換取樣值就能重現兩組長度](docs/records/2026-12-17-speech-lengths.md)。
+- 等量測試將 V1 上限設為 18 個區塊，V2 固定為 2.68 秒。V1 可能因上限而截短，等長也不代表音質相同。
 - [語音合成的 GPU 測試](docs/records/2026-12-17-resident-optimizations.md)使用 `--device auto`。這台 Mac 的 V1 和 V2 都選到 TensorOps 與 16×32 分塊，V2 另將音色取樣與文字編碼並行。舊版一般 Metal 的等量倍率為 [V1 0.44×、V2 0.77×](docs/records/2026-12-17-performance.md)。
 
 GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。各模型的參數、耗時範圍與重跑命令可查閱[六款模型的原始對照](docs/records/2026-12-17-performance.md)、[Flash](docs/records/2026-12-17-flash-optimizations.md) 和[兩款語音合成與 OCR](docs/records/2026-12-17-resident-optimizations.md)。

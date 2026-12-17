@@ -59,6 +59,8 @@ Flash 下次先在沒有 Metal 4 的 Mac 上跑 [D103](records/2026-12-17-flash-
 
 [D105–D107](records/2026-12-17-resident-optimizations.md) 已將 V2 和 V1 的自動後端選擇、AudioVAE 與 SikaDeer CPU 優化整合至正式程式。測首頁的 V1、V2 GPU 要在 `compare_demos.py` 指定 `--tts-auto`，只測語音模型。省略會走一般 Metal，方便對照。D104 補丁只適用於整合前的 `c227de6`。
 
+[D108 自然時長對照](records/2026-12-17-speech-lengths.md)已用雙向重播確認首頁兩款 TTS 的差異來源。Rust 在 CPU 和 Metal 都沿用 CPU 的亂數序列，V1 影響聲學回饋與停止機率，V2 影響音色及時長計畫。`tts_draws.patch` 只用於 `9c48546` 的獨立副本。新增案例先核對噪音，再檢查量化及時長取整。首頁保持原始耗時與等量測試分列。
+
 下一步在沒有 Metal 4 的 Mac 驗證語音合成自動回退、低記憶體機型載入模型時的資源用量，以及 OCR 遇到不同解析度時的時間和數值容差。長文的音質與自然停止仍要獨立驗收。
 
 發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。
