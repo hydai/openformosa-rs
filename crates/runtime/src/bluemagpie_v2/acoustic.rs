@@ -23,7 +23,10 @@ use std::{
 
 #[path = "flow.rs"]
 pub mod flow;
+#[path = "flow_input.rs"]
+pub mod flow_input;
 use flow::{FlowOptions, FlowOutputTile, Profile};
+use flow_input::{InputPath, Probe};
 
 #[path = "acoustic_weights.rs"]
 mod acoustic_weights;
@@ -113,6 +116,7 @@ pub struct Renderer {
     pub load: RendererLoad,
     inner: Box<dyn Run>,
     pub(super) flow_output: FlowOutputTile,
+    pub(super) probe: Probe,
 }
 trait Run {
     fn load_timing(&mut self, dir: &Path) -> Result<()>;
@@ -123,7 +127,13 @@ trait Run {
         window: crate::ops::WindowSink<'_>,
     ) -> Result<TimingOutput>;
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput>;
-    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output>;
+    fn flow(
+        &self,
+        c: &Conditions<'_>,
+        n: usize,
+        output: FlowOutputTile,
+        probe: Probe,
+    ) -> Result<Output>;
     fn decode(&self, z: &[f32]) -> Result<Output>;
 }
 struct Network<E: Engine> {
@@ -144,6 +154,7 @@ impl Renderer {
         Ok(Self {
             backend: "cpu".to_owned(),
             flow_output: FlowOutputTile::Inherit,
+            probe: Probe::default(),
             inner,
             load,
         })
@@ -189,6 +200,7 @@ impl Renderer {
         Ok(Self {
             backend,
             flow_output: output,
+            probe: Probe::default(),
             inner,
             load,
         })
@@ -213,9 +225,9 @@ impl Renderer {
     ) -> Result<Output> {
         let n = c.validate()?;
         #[cfg(target_os = "macos")]
-        return objc2::rc::autoreleasepool(|_| self.inner.flow(c, n, output));
+        return objc2::rc::autoreleasepool(|_| self.inner.flow(c, n, output, self.probe));
         #[cfg(not(target_os = "macos"))]
-        self.inner.flow(c, n, output)
+        self.inner.flow(c, n, output, self.probe)
     }
     /// Decoder stage only. Return rows for the upstream join and watermark stages.
     pub fn decode(&self, z: &[f32]) -> Result<Output> {
@@ -646,7 +658,13 @@ impl<E: Engine> Run for Network<E> {
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput> {
         self.encode_score(input, trace)
     }
-    fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output> {
+    fn flow(
+        &self,
+        c: &Conditions<'_>,
+        n: usize,
+        output: FlowOutputTile,
+        probe: Probe,
+    ) -> Result<Output> {
         let begin = Instant::now();
         let t = &self.host;
         let mut base = project(t, "hard", c.hard, 768);
@@ -667,7 +685,13 @@ impl<E: Engine> Run for Network<E> {
         let mut z = c.noise.to_vec();
         let mut timing = Timing::default();
         let mut first_velocity = vec![];
-        let mut x = vec![0.; n * 2 * D];
+        let elements = n * 2 * D;
+        let mut x = if probe.path == InputPath::Direct {
+            Vec::new()
+        } else {
+            vec![0.; elements]
+        };
+        let timed = self.flow_options.profile != Profile::Off;
         let mut profile = (self.flow_options.profile != Profile::Off).then(|| flow::Trace {
             frames: n,
             setup_ms: elapsed(begin),
@@ -686,17 +710,39 @@ impl<E: Engine> Run for Network<E> {
                 *v /= 1. + (-*v).exp();
             }
             let emb = project(t, "time.2", &emb, D);
+            let embedding = timed.then(Instant::now);
             let input = project(t, "input", &z, LATENT);
-            for (i, ((o, b), v)) in x
-                .iter_mut()
-                .zip(&base)
-                .zip(input.iter().cycle())
-                .enumerate()
-            {
-                *o = *v + *b + emb[i % D];
-            }
-            s.hidden.write(&x);
-            let input_ms = elapsed(start);
+            let projection = timed.then(Instant::now);
+            // Each velocity command finishes synchronously, including the last
+            // one using s.hidden. Only write active rows before the next encode.
+            let copied = match probe.path {
+                InputPath::Direct => {
+                    s.hidden
+                        .fill_shared(elements, |out| flow_input::rows(out, &input, &base, &emb))?;
+                    None
+                }
+                InputPath::Copy | InputPath::Rows => {
+                    if probe.path == InputPath::Copy {
+                        for (i, ((o, b), v)) in x
+                            .iter_mut()
+                            .zip(&base)
+                            .zip(input.iter().cycle())
+                            .enumerate()
+                        {
+                            *o = *v + *b + emb[i % D];
+                        }
+                    } else {
+                        flow_input::rows(&mut x, &input, &base, &emb);
+                    }
+                    let mixed = timed.then(Instant::now);
+                    s.hidden.write(&x);
+                    mixed
+                }
+            };
+            let prepared = Instant::now();
+            let audit = probe
+                .audit
+                .then(|| flow_input::digest(&s.hidden.read(0..elements)));
             let batch = self.velocity(&mut s, n, &inject, output)?;
             add(&mut timing, batch.command);
             let read = Instant::now();
@@ -708,12 +754,24 @@ impl<E: Engine> Run for Network<E> {
                 z[i] += v / c.steps as f32;
             }
             ensure!(z.iter().all(|v| v.is_finite()), "nonfinite V2 Euler step");
+            let velocity_hash = probe.audit.then(|| flow_input::digest(&y));
             if k == 0 {
                 first_velocity = y;
             }
             if let Some(trace) = &mut profile {
                 trace.steps.push(flow::Step {
-                    input_ms,
+                    input_ms: prepared.duration_since(start).as_secs_f64() * 1000.,
+                    input_parts: flow_input::Parts::measure(
+                        probe.path,
+                        elements,
+                        start,
+                        embedding.unwrap(),
+                        projection.unwrap(),
+                        copied.unwrap_or(prepared),
+                        prepared,
+                    ),
+                    input_audit: audit
+                        .map(|input| [input, velocity_hash.unwrap(), flow_input::digest(&z)]),
                     fused_dispatches: batch.command.flow_fused_dispatches,
                     output_dispatches: batch.command.flow_output_dispatches,
                     batch,

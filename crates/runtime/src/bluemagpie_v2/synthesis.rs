@@ -8,6 +8,7 @@ use profile::lap;
 pub use profile::{ChunkProfile, CommandWindow, PlanProfile, Scheduling};
 
 pub use super::acoustic::flow::{FlowOptions, FlowOutputTile, Profile as FlowProfile};
+pub use super::acoustic::flow_input::InputPath;
 pub use super::acoustic::{SealProfile, SealThreads};
 use super::{
     Encoder, EncoderWeights,
@@ -236,6 +237,10 @@ impl Synthesizer {
             overlap_voice: false,
             can_overlap_voice: device != Device::Cpu && voice == VoiceDevice::Cpu,
         })
+    }
+
+    pub fn set_flow_input(&mut self, path: InputPath, audit: bool) {
+        self.renderer.probe = super::acoustic::flow_input::Probe { path, audit };
     }
 
     /// Include per-chunk planning timings in subsequent receipts.

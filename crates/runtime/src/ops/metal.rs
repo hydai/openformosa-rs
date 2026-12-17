@@ -265,6 +265,20 @@ impl Storage for Buffer {
             )
         }
     }
+    fn fill_shared(&mut self, count: usize, fill: impl FnOnce(&mut [f32])) -> Result<()> {
+        ensure!(
+            count > 0 && count <= self.0.length() / 4 && count <= isize::MAX as usize / 4,
+            "invalid shared prefix"
+        );
+        // SAFETY: the Flow scratch allocation is a non-aliased, shared Metal
+        // buffer aligned for f32. Only called before encoding (and after
+        // waitUntilCompleted on reuse). The view cannot escape this callback.
+        let values = unsafe {
+            std::slice::from_raw_parts_mut(self.0.contents().cast::<f32>().as_ptr(), count)
+        };
+        fill(values);
+        Ok(())
+    }
     fn clear(&mut self) {
         // SAFETY: after completion and before encoding, the CPU owns the bytes.
         unsafe {

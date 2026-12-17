@@ -6,8 +6,8 @@ use clap::{Args, ValueEnum};
 use openformosa_runtime::bluemagpie_v2::{
     layout::Fit,
     synthesis::{
-        Device, FlowOptions, FlowOutputTile, FlowProfile, MetalBatchClock, Options as Settings,
-        SealThreads, Synthesizer, VoiceDevice,
+        Device, FlowOptions, FlowOutputTile, FlowProfile, InputPath, MetalBatchClock,
+        Options as Settings, SealThreads, Synthesizer, VoiceDevice,
     },
 };
 use serde::Deserialize;
@@ -133,6 +133,10 @@ fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    flow_input: InputPath,
+    #[serde(default)]
+    audit_flow_input: bool,
     #[serde(default, deserialize_with = "read_seal_threads")]
     seal_threads: Option<SealThreads>,
     #[serde(default)]
@@ -244,6 +248,8 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None
     } else {
         let req = Request {
+            flow_input: InputPath::Copy,
+            audit_flow_input: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: args.text.context("missing text")?,
@@ -322,7 +328,22 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let effective = req.flow_out_tile.resolve(output)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
-        let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
+        let path = req.flow_input;
+        let audit = req.audit_flow_input;
+        ensure!(
+            path == InputPath::Copy || device != Device::Cpu,
+            "experimental Flow input requires Metal"
+        );
+        ensure!(
+            !audit || args.profile_flow.as_deref() == Some("steps"),
+            "input audit requires step profiling"
+        );
+        model.set_flow_input(path, audit);
+        let result = req.write(&mut model, effective, seal, clock.as_ref());
+        model.set_flow_input(InputPath::Copy, false);
+        let mut row = result?;
+        row["flow_input"] = json!(path);
+        row["audit_flow_input"] = json!(audit);
         if choice.is_some() || args.profile_seal {
             row["seal_threads"] = json!(seal as u8);
         }
@@ -461,6 +482,8 @@ mod tests {
     fn refuse_existing_and_racing_destinations() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Request {
+            flow_input: InputPath::Copy,
+            audit_flow_input: false,
             seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: "測試".into(),

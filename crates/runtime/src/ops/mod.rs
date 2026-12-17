@@ -8,6 +8,10 @@ pub(crate) mod interval;
 pub(crate) trait Storage: Sized {
     fn read(&self, range: Range<usize>) -> Vec<f32>;
     fn write(&mut self, values: &[f32]);
+    /// Synchronously fill only the active f32 prefix of an idle shared buffer.
+    fn fill_shared(&mut self, _count: usize, _fill: impl FnOnce(&mut [f32])) -> Result<()> {
+        anyhow::bail!("direct input requires Metal shared storage")
+    }
     fn clear(&mut self);
 }
 

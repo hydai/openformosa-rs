@@ -108,6 +108,9 @@ pub struct Trace {
 #[derive(Serialize)]
 pub struct Step {
     pub input_ms: f64,
+    pub input_parts: super::flow_input::Parts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_audit: Option<[String; 3]>,
     pub fused_dispatches: usize,
     pub output_dispatches: usize,
     #[serde(flatten)]
