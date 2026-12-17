@@ -662,6 +662,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openformosa-g2p"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "openformosa-pku"
 version = "0.1.0"
 dependencies = [

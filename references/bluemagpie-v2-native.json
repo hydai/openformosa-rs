@@ -1,0 +1,22 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "packages": {
+    "dragonmapper": "0.3.0",
+    "zhon": "2.1.1"
+  },
+  "files": {
+    "frontend.json": {
+      "bytes": 505563,
+      "sha256": "b9544e078c23f6df304301855a1deb0f82348c93a1aba69fde6c7a6fb3ebed9c"
+    },
+    "hanzi_pinyin_words.tsv": {
+      "bytes": 3552109,
+      "sha256": "c19b4acf191f3508fce0369ed37098e70e7ae6031a0f4eb652862b93cba83e10"
+    },
+    "hanzi_pinyin_characters.tsv": {
+      "bytes": 444391,
+      "sha256": "631966522ad9ec66f9756195345ba8196ebe8cb63155699beea8627f5632f645"
+    }
+  },
+  "taiwanese_syllables": 6223
+}

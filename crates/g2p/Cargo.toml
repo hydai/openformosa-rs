@@ -1,0 +1,14 @@
+[package]
+name = "openformosa-g2p"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[[example]]
+name = "bluemagpie_v2_g2p"
+crate-type = ["cdylib"]

@@ -1,0 +1,20 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "source": "458703a48557e323c15956ba1819e5e9877a9567",
+  "dictionary_words": 15290,
+  "words": 20890,
+  "variants": 28483,
+  "simplified": 2702,
+  "corpus_words": 330750,
+  "rows": 397505,
+  "files": {
+    "lexicon.json": {
+      "bytes": 1612251,
+      "sha256": "e97f28e9584520ebadf2ac91714fd1009324c2682abe9b4b9e02234b89e229ec"
+    },
+    "counts.tsv": {
+      "bytes": 14564381,
+      "sha256": "70f990b27db37a471503dd45d0e6c280d22063b74a8a3756be5490b70990d33a"
+    }
+  }
+}
