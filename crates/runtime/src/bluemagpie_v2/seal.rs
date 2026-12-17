@@ -5,7 +5,9 @@ use crate::ops::cpu::{gemm, gemm_into};
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
 use serde_json::Value;
-use std::{path::Path, time::Instant};
+use std::path::Path;
+#[cfg(test)]
+use std::time::Instant;
 
 #[path = "seal_profile.rs"]
 mod profile;
@@ -127,19 +129,35 @@ impl AudioSeal {
         threads: SealThreads,
         profile: Option<&mut SealProfile>,
     ) -> Result<Vec<f32>> {
-        let marked = self.workers(threads)?.install(|| match profile {
-            None => self.generate(samples, |_, _| {}, None),
-            Some(p) => {
-                p.stages.reserve(35);
-                let mut last = Instant::now();
-                let mut detail = SealDetail::default();
-                let y =
-                    self.generate(samples, |key, _| p.stage(key, &mut last), Some(&mut detail))?;
-                p.stage("mix", &mut last);
-                p.detail = detail;
-                Ok(y)
-            }
-        })?;
+        let pool = self.workers(threads)?;
+        let marked = if let Some(p) = profile {
+            // Allocate the trace buffer before entering the pool. Both ends
+            // of each thread-clock subtraction run on one OS thread.
+            let mut trace = Vec::with_capacity(35);
+            let mut detail = SealDetail::default();
+            let before = profile::Stamp::now()?;
+            let (y, entry, leave) = pool.install(|| -> Result<_> {
+                let entry = profile::Stamp::now()?;
+                let y = self.generate(
+                    samples,
+                    |key, _| {
+                        let stamp = profile::Stamp::now();
+                        trace.push((key.to_owned(), stamp));
+                    },
+                    Some(&mut detail),
+                )?;
+                let stamp = profile::Stamp::now();
+                trace.push(("mix".to_owned(), stamp));
+                let leave = profile::Stamp::now()?;
+                Ok((y, entry, leave))
+            })?;
+            let after = profile::Stamp::now()?;
+            p.record(before, entry, trace, leave, after)?;
+            p.detail = detail;
+            y
+        } else {
+            pool.install(|| self.generate(samples, |_, _| {}, None))?
+        };
         ensure!(marked != samples, "unchanged AudioSeal output");
         Ok(marked)
     }
@@ -499,6 +517,26 @@ mod tests {
                 assert_eq!(p.stages.len(), 35);
                 assert_eq!(p.stages.last().unwrap().name, "mix");
                 assert!(p.other_ms >= 0.);
+                let cpu = &p.cpu;
+                assert_eq!(
+                    cpu.install.wall_ns,
+                    cpu.enter_ns + cpu.worker.wall_ns + cpu.return_ns
+                );
+                assert_eq!(
+                    cpu.install.process_ns,
+                    cpu.enter_process_ns + cpu.worker.process_ns + cpu.return_process_ns
+                );
+                assert!(
+                    p.stages.iter().map(|s| s.interval.thread_ns).sum::<u64>()
+                        <= cpu.worker.thread_ns
+                );
+                assert!(
+                    p.stages.iter().map(|s| s.interval.process_ns).sum::<u64>()
+                        <= cpu.worker.process_ns
+                );
+                assert!(
+                    p.stages.iter().map(|s| s.interval.wall_ns).sum::<u64>() <= cpu.worker.wall_ns
+                );
                 assert_eq!(
                     model.workers(threads)?.current_num_threads(),
                     threads as usize
