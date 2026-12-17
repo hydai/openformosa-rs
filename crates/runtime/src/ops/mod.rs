@@ -24,6 +24,7 @@ pub(crate) trait Engine {
 // validated, fixed-shape graph may be encoded. The first binding is the output.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
+    Flash(crate::flash::ops::FlashOp),
     Embed {
         rows: usize,
     },

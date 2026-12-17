@@ -3,10 +3,14 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use openformosa_runtime::{Artifact, Model, session_bytes};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Instant};
+mod asr;
 mod bench;
 
 #[derive(Parser)]
-#[command(version, about = "Local Barbet Structured SFT inference")]
+#[command(
+    version,
+    about = "Native Barbet generation and experimental BlackBear-Flash ASR"
+)]
 struct Options {
     #[command(subcommand)]
     command: Command,
@@ -41,6 +45,8 @@ struct Inference {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Stream 16 kHz mono PCM through BlackBear-Flash, or check the audio frontend.
+    Asr(asr::Options),
     /// Verify the pinned snapshot and report tensor and cache sizes.
     Inspect {
         #[arg(long)]
@@ -123,6 +129,7 @@ fn execute(code: &mut u8) -> Result<()> {
 
     *code = 3;
     match options.command {
+        Command::Asr(args) => asr::run(args, code)?,
         Command::Inspect { model, prompt } => {
             let artifact = Artifact::open(&model)?;
             let mut info = json!(artifact.inventory);

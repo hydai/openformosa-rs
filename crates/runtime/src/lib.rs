@@ -1,5 +1,6 @@
-//! Native inference for the pinned Barbet Structured SFT release.
+//! Native Barbet Structured SFT and experimental BlackBear-Flash inference.
 mod artifact;
+pub mod flash;
 pub use artifact::*;
 
 mod graph;

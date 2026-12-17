@@ -1,0 +1,57 @@
+{
+  "repo": "OpenFormosa/blackbear-flash-asr",
+  "revision": "a5e204d67e99cf551a0036d79b6b72a770c4190b",
+  "tree": "https://huggingface.co/api/models/OpenFormosa/blackbear-flash-asr/tree/a5e204d67e99cf551a0036d79b6b72a770c4190b",
+  "files": {
+    "manifest.json": {
+      "bytes": 290,
+      "git_blob": "ad20784379ddb9bdb96d9c0b40645630a5b57d48",
+      "sha256": "e6be00ef4db55d3f7aac1b19095ac4b60583cdbd18453bd3c66fc62d567f8471"
+    },
+    "config.json": {
+      "bytes": 659,
+      "sha256": "dbe742723ae8d35f52da6ac71ea3b300f4cbebaf4604f3ef5c2af786fc4d6f38"
+    },
+    "model.safetensors": {
+      "bytes": 191004288,
+      "sha256": "c8944f84ce501e1e2b9d0f37476bdf5a7b8be193da90cb24e82e3a403f6de33f"
+    },
+    "tokenizer.json": {
+      "bytes": 626253,
+      "sha256": "c6b8ad6041b9d56450337240503488d3cdf1a61deacee4cfb713a654d0f37c02"
+    }
+  },
+  "source": "https://github.com/OpenFormosa/blackbear-flash-asr",
+  "commit": "093daca8dead58a745c62c57f6e38db6e12dd088",
+  "source_sha256": {
+    "model.py": "968a29eb91e74f756db11f82e82d9fa196efe2b5a16ede917af9914ad9d0dbc6",
+    "api.py": "c5429f5c76fdcd6c622bfe56dc72757b3b0f25d4dc9e3f7bd0a293132f29c7ba",
+    "scoring.py": "7fa1785a47bc727f5b2608106c7203fde3f9fdfff5378c37d30037bdec18850d"
+  },
+  "model": {
+    "model_dim": 640,
+    "attention_heads": 10,
+    "ffn_hidden": 2560,
+    "blocks_per_stage": [
+      4
+    ],
+    "left_windows_ms": [
+      2560
+    ],
+    "conditioner_dim": 384,
+    "sample_rate": 24000,
+    "n_mels": 128,
+    "win_length": 600,
+    "hop_length": 240,
+    "chunk_ms": 640,
+    "vocab_size": 8192
+  },
+  "prompt_rows": {
+    "auto": 39,
+    "en": 49,
+    "hak": 51,
+    "ja": 49,
+    "nan": 51,
+    "zh": 51
+  }
+}

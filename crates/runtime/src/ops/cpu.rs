@@ -208,6 +208,7 @@ impl Encoder<Buffer> for Cpu {
     fn op(&self, op: Op, b: &[&Buffer]) {
         let out = &mut *b[0].borrow_mut();
         match op {
+            Op::Flash(op) => op.cpu(out, b),
             Op::Embed { rows } => {
                 let embedding = b[1].borrow();
                 for (i, id) in b[2].borrow()[..rows].iter().enumerate() {

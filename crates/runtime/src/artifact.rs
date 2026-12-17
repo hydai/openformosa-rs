@@ -34,18 +34,18 @@ struct Manifest {
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, Eq, PartialEq)]
-enum Dtype {
+pub(crate) enum Dtype {
     BF16,
     F32,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Tensor {
-    dtype: Dtype,
-    shape: Vec<usize>,
-    data_offsets: [usize; 2],
+pub(crate) struct Tensor {
+    pub(crate) dtype: Dtype,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) data_offsets: [usize; 2],
 }
-type Index = BTreeMap<String, Tensor>;
+pub(crate) type Index = BTreeMap<String, Tensor>;
 
 #[derive(Debug, Serialize)]
 pub struct Inventory {
@@ -172,7 +172,7 @@ impl<'de> Deserialize<'de> for Header {
     }
 }
 
-fn parse(data: &[u8]) -> Result<(usize, Index)> {
+pub(crate) fn parse(data: &[u8]) -> Result<(usize, Index)> {
     let len = usize::try_from(u64::from_le_bytes(
         data.get(..8).context("truncated header size")?.try_into()?,
     ))?;

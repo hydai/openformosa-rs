@@ -27,6 +27,12 @@ pub(crate) struct Commands<'a> {
 
 impl Metal {
     pub(crate) fn new(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false)
+    }
+    pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, true)
+    }
+    fn compile(tensor_ops: bool, flash: bool) -> Result<Self> {
         ensure!(
             objc2::available!(macos = 15.0),
             "Metal backend requires macOS 15+"
@@ -37,7 +43,7 @@ impl Metal {
             "need Apple7 or newer unified memory GPU"
         );
         ensure!(
-            device.recommendedMaxWorkingSetSize() >= 4_475_196_384,
+            device.recommendedMaxWorkingSetSize() >= if flash { 512 << 20 } else { 4_475_196_384 },
             "insufficient Metal working set"
         );
         let queue = device
@@ -62,6 +68,23 @@ impl Metal {
             "residual",
             "last_row",
         ];
+        if flash {
+            source.push_str(include_str!("../flash/encoder.metal"));
+            kernels = vec![
+                "gemm",
+                "gemv",
+                "residual",
+                "flash_bias",
+                "flash_norm",
+                "flash_condition",
+                "flash_modulate",
+                "flash_attention",
+                "flash_gate",
+                "flash_glu",
+                "flash_depth",
+                "flash_half_add",
+            ];
+        }
         if tensor_ops {
             ensure!(
                 objc2::available!(macos = 26.0) && device.supportsFamily(MTLGPUFamily::Metal4),
@@ -74,7 +97,7 @@ impl Metal {
         let source = NSString::from_str(&source);
         let lib = device
             .newLibraryWithSource_options_error(&source, Some(&options))
-            .map_err(|e| anyhow!("barbet.metal: {e}"))?;
+            .map_err(|e| anyhow!("Metal shader compilation failed: {e}"))?;
         let mut pipelines = HashMap::new();
         for name in kernels {
             let f = lib
@@ -181,6 +204,7 @@ impl Encoder<Buffer> for Commands<'_> {
         // All non-matrix grids are exact multiples of 128 threads except for
         // small norms and paired Q/K, for which one SIMD group is sufficient.
         let (name, params, threads) = match op {
+            Op::Flash(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
             Op::Linear {
                 rows,

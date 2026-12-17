@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 anyhow.workspace = true
 memmap2 = "0.9"
+rustfft = "6.4"
+sha1 = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

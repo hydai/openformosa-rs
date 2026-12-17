@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow.workspace = true
+hound = "3.5"
 clap = { version = "4", features = ["derive"] }
 openformosa-runtime = { path = "../runtime" }
 serde_json.workspace = true

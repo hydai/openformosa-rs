@@ -1,0 +1,76 @@
+{
+  "zh": {
+    "repo": "adi-gov-tw/Taiwan-Tongues-ASR-CE-dataset-zhtw-sample",
+    "revision": "ae716234c7188e2b87431b7c1a8a18036819b334",
+    "license": "cc0-1.0",
+    "files": {
+      "test/test-000000.tar": {
+        "bytes": 35594240,
+        "sha256": "74d5f3463d9b57b4603f7a8bdae7b77282feb01a64e440121fe54d709a0a1aed"
+      }
+    }
+  },
+  "nan": {
+    "repo": "adi-gov-tw/Taiwan-Tongues-ASR-CE-dataset-hokkien-sample",
+    "revision": "bd6f66281acd082d26cd5e40f8d6289e2adf40d1",
+    "license": "cc0-1.0",
+    "files": {
+      "test/test-000000.tar": {
+        "bytes": 5632000,
+        "sha256": "6d5182d08cd4fc294cac2e2832469147ecbbf130875388e06e24989ec547a8c0"
+      }
+    }
+  },
+  "mixed": {
+    "repo": "JacobLinCool/TaiMECS",
+    "revision": "83f397e41840ba187cc6833e1320bd2e5fa858f1",
+    "license": "cc-by-4.0",
+    "files": {
+      "metadata.jsonl": {
+        "bytes": 43740,
+        "git_blob": "ab0275479b4f0fcc8a93debc03cbb1e96a040f81",
+        "sha256": "bf2f84a5fae2c5c233d00397d01e98944de5a4ce827a447c9c522b10a8a27f3b"
+      },
+      "001.mp3": {
+        "bytes": 358701,
+        "sha256": "fb2b2c7f72e1d9536a9755140977ad848fb0dd5dcc330d8e1e55f257bb432fae"
+      },
+      "002.mp3": {
+        "bytes": 317997,
+        "sha256": "fdace646ca489d65fc7c1ff42613e8008be6483895300381dfdc4bb8996d63d1"
+      },
+      "003.mp3": {
+        "bytes": 276525,
+        "sha256": "085afcb96432ddff7dc1c2ba88c5effc5f2c810e800c361b5ed7fcd0ab472440"
+      },
+      "004.mp3": {
+        "bytes": 268845,
+        "sha256": "9addf5701d0184314641eedee3316da9e27931dd1848b630e9a694afb56c7d4f"
+      },
+      "005.mp3": {
+        "bytes": 247341,
+        "sha256": "352febe49028664ec25df8472cca28abcbf5ee72bea34d2cb2f5abaa5aa30556"
+      },
+      "006.mp3": {
+        "bytes": 265773,
+        "sha256": "01c6285c3c1a2a5f4b2d6cf24de958bb555d9611fea507372c156b9e1b5e55db"
+      },
+      "007.mp3": {
+        "bytes": 260397,
+        "sha256": "d456b8559b4e3ead080e4d757221972f9730557b4e8309b13af0fe2fdd3caccf"
+      },
+      "008.mp3": {
+        "bytes": 285741,
+        "sha256": "8ad2aecde5b33bc6da1ac4f38ce7d93200f4f4d0b2e3cc32896aa79a163db375"
+      },
+      "009.mp3": {
+        "bytes": 261933,
+        "sha256": "aa6854c0c5deadec84f1afa69765045bd322fa95517bd8cd587c98c8ba829752"
+      },
+      "010.mp3": {
+        "bytes": 241965,
+        "sha256": "b890b83010a5487adf5ad138fbab32f11350512421fa306881f58ef9423fdeef"
+      }
+    }
+  }
+}

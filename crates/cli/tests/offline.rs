@@ -62,3 +62,53 @@ fn offline_cli() {
         format!("{}\n", fixture["cases"][0]["text"].as_str().unwrap())
     );
 }
+
+#[test]
+fn flash_cli() {
+    let base = ["asr", "--input", "-"];
+    run(&base, 2);
+    run(&[&base[..], &["--model", "missing"]].concat(), 3);
+    run(
+        &[&base[..], &["--model", "missing", "--device", "coreml"]].concat(),
+        4,
+    );
+    run(
+        &[&base[..], &["--model", "missing", "--tensor-ops"]].concat(),
+        2,
+    );
+    run(&[&base[..], &["--features-only", "--stream"]].concat(), 2);
+    let report = run(&[&base[..], &["--features-only"]].concat(), 0);
+    let meta: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(meta["encoder_frames"], 0);
+    assert_eq!(meta["type"], "features");
+}
+
+#[test]
+#[ignore = "requires synthetic Flash WAV"]
+fn flash_wave() {
+    let dir = std::env::var_os("FLASH_TEST_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/flash-v2")
+        });
+    let out = run(
+        &[
+            "asr",
+            "--input",
+            dir.join("noise.wav").to_str().unwrap(),
+            "--features-only",
+        ],
+        0,
+    );
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/flash-synthetic.json")).unwrap();
+    assert_eq!(meta["pcm_i16_sha256"], fixture["wave_i16_sha256"]);
+    assert_eq!(meta["mel_shape"], serde_json::json!([301, 128]));
+    assert_eq!(meta["encoder_frames"], 151);
+    assert_eq!(meta["eof_frames"], 24);
+    run(
+        &["asr", "--input", "-", "--model", dir.to_str().unwrap()],
+        3,
+    );
+}
