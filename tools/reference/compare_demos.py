@@ -96,11 +96,16 @@ def summarize(rows):
     )
 
 
-def bench(model, backend, warmup, rounds, tiled=False):
+TTS = ("v1", "v2", "v1-capped", "v2-fixed")
+
+
+def bench(model, backend, warmup, rounds, tiled=False, auto=False):
+    if auto and (model not in TTS or backend != "gpu" or tiled):
+        raise ValueError("tts-auto requires a GPU speech workload without manual overrides")
     if tiled and (model, backend) != ("v2-fixed", "gpu"):
         raise ValueError("16x32 with overlap requires v2-fixed on GPU")
-    variant = ["tensor-16x32-overlap"] if tiled else []
-    fields = {"variant": variant[0]} if tiled else {}
+    variant = ["tts-auto"] if auto else ["tensor-16x32-overlap"] if tiled else []
+    fields = {"variant": variant[0]} if variant else {}
     gpu = backend == "gpu"
     with ExitStack() as stack:
         py = stack.enter_context(resident(upstream(model, "mps" if gpu else "cpu")))
@@ -126,11 +131,16 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--tensor-16x32-overlap", action="store_true",
                         help="test V2 TensorOps, 16x32 flow tiles and concurrent CPU voice sampling")
+    parser.add_argument("--tts-auto", action="store_true",
+                        help="test automatic V1/V2 GPU settings and require the measured TensorOps route")
     args = parser.parse_args()
+    if args.tts_auto and (args.tensor_16x32_overlap or args.backends != ["gpu"]
+                          or not set(args.models) <= set(TTS)):
+        parser.error("--tts-auto requires --backends gpu and only V1/V2 models without overrides")
     if args.tensor_16x32_overlap and (args.models != ["v2-fixed"] or args.backends != ["gpu"]):
         parser.error("--tensor-16x32-overlap requires --models v2-fixed --backends gpu")
     if args.warmup < 1 or args.rounds < 2 or args.rounds % 2:
         parser.error("warm up at least once and use a positive even number of rounds")
     for model in args.models:
         for backend in args.backends:
-            bench(model, backend, args.warmup, args.rounds, args.tensor_16x32_overlap)
+            bench(model, backend, args.warmup, args.rounds, args.tensor_16x32_overlap, args.tts_auto)

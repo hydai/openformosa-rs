@@ -7,7 +7,10 @@ import sys
 import time
 import wave
 
-from barbet_case import ROOT, require
+if __package__:
+    from .barbet_case import ROOT, require
+else:
+    from barbet_case import ROOT, require
 
 LOCAL = ROOT / ".local"
 LINE = "早安，今天我們一起去花蓮看海。"

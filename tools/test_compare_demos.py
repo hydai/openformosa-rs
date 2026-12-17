@@ -8,6 +8,7 @@ from contextlib import contextmanager, redirect_stdout
 from itertools import pairwise
 from unittest.mock import patch
 
+from reference import check_v1_routes as v1_routes
 from reference import check_v2_routes as routes
 from reference import compare_demos as demo
 from reference import flash_profile as flash
@@ -127,6 +128,12 @@ class FlashProfileTests(unittest.TestCase):
 
 
 class StageProfileTests(unittest.TestCase):
+    def test_scalar_attention_is_only_for_cpu_ocr(self):
+        with self.assertRaises(ValueError):
+            stages.profile("v1-capped", 1, 2, False, scalar_exp=True)
+        with self.assertRaises(ValueError):
+            stages.profile("sikadeer", 1, 2, True, scalar_exp=True)
+
     def test_v1_charges_all_patches_and_excludes_gaps(self):
         p = stages.Observer(lambda: None)
         p.points = dict(flow=list(range(0, 54, 3)), denoised=list(range(2, 56, 3)),
@@ -184,7 +191,13 @@ class StageProfileTests(unittest.TestCase):
         row["profile"]["flow"]["tensor_dispatches"] = 13608
         stages.check("v1-capped", pair, work, tensor=True)
 
-    def test_tiled_variant_is_explicit_and_separate(self):
+    def test_auto_requires_only_gpu_speech_without_explicit_tiles(self):
+        for model, backend, tiled in [("sikadeer", "gpu", False), ("v1", "cpu", False),
+                                      ("v2-fixed", "gpu", True)]:
+            with self.assertRaises(ValueError):
+                demo.bench(model, backend, 2, 2, tiled=tiled, auto=True)
+
+    def test_gpu_variants_are_labeled_on_every_request_and_summary(self):
         with self.assertRaises(ValueError):
             demo.bench("v1-capped", "gpu", 2, 2, tiled=True)
         with self.assertRaises(ValueError):
@@ -196,13 +209,17 @@ class StageProfileTests(unittest.TestCase):
             commands.append(cmd)
             yield lambda: dict(ms=1, result=[42880, [134]])
 
-        output = io.StringIO()
-        with patch.object(demo, "resident", fake), redirect_stdout(output):
-            demo.bench("v2-fixed", "gpu", 2, 2, tiled=True)
-        tag = "tensor-16x32-overlap"
-        self.assertEqual(commands, [demo.upstream("v2-fixed", "mps"),
-                                    [demo.RUST, "v2-fixed", "metal", tag]])
-        self.assertTrue(all(json.loads(s)["variant"] == tag for s in output.getvalue().splitlines()))
+        for tag, flags in [("tensor-16x32-overlap", {"tiled": True}), ("tts-auto", {"auto": True})]:
+            with self.subTest(tag=tag):
+                commands.clear()
+                output = io.StringIO()
+                with patch.object(demo, "resident", fake), redirect_stdout(output):
+                    demo.bench("v2-fixed", "gpu", 2, 2, **flags)
+                self.assertEqual(commands, [demo.upstream("v2-fixed", "mps"),
+                                            [demo.RUST, "v2-fixed", "metal", tag]])
+                rows = [json.loads(s) for s in output.getvalue().splitlines()]
+                self.assertEqual(len(rows), 5)
+                self.assertTrue(all(r["variant"] == tag for r in rows))
 
 
 class V2RouteTests(unittest.TestCase):
@@ -230,3 +247,20 @@ class V2RouteTests(unittest.TestCase):
             read.return_value = b"other"
             with self.assertRaises(ValueError):
                 routes.check(case, "fast", record, path)
+
+
+class V1RouteTests(unittest.TestCase):
+    def test_same_sample_count_does_not_mask_truncation_or_generic_dispatch(self):
+        case = v1_routes.CASES[0]
+        count = 18 * 9 * 12 * 7
+        chunk = dict(patches=18, reason="stop_hysteresis", flow_small_dispatches=count,
+                     flow=dict(tensor_dispatches=count), stop_probabilities=[], pause_samples=0)
+        result = dict(capped=False, steps=10, seed=314159, cfg=2, sample_rate=48000, clipped=0,
+                      tensor_ops=True, fallback=None, samples=138240, peak=0.9,
+                      wav_sha256=v1_routes.hashlib.sha256(b"audio").hexdigest(), chunks=[chunk])
+        with patch.object(v1_routes.Path, "read_bytes", return_value=b"audio"):
+            path = v1_routes.Path("test.wav")
+            v1_routes.check(result, path, case, True)
+            for change in [dict(reason="max_len"), dict(flow_small_dispatches=0)]:
+                with self.assertRaises(ValueError):
+                    v1_routes.check(result | dict(chunks=[chunk | change]), path, case, True)

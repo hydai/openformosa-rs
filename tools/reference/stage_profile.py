@@ -152,10 +152,12 @@ def check(model, pair, reference, tensor=False):
     return {side: split(model, pair[side]) for side in ("torch", "rust")}
 
 
-def profile(model, warmup, rounds, tensor):
+def profile(model, warmup, rounds, tensor, scalar_exp=False):
+    if scalar_exp and (model != "sikadeer" or tensor):
+        raise ValueError("scalar exponentials require a CPU OCR profile")
     device = DEVICES[model]
     backend = "metal" if device == "mps" else "cpu"
-    mode = "stages-tensor" if tensor else "stages"
+    mode = "stages-scalar-exp" if scalar_exp else "stages-tensor" if tensor else "stages"
     with ExitStack() as stack:
         py = stack.enter_context(demo.resident([*demo.upstream(model, device), "stages"]))
         rs = stack.enter_context(demo.resident([demo.RUST, model, backend, mode]))
@@ -184,9 +186,12 @@ if __name__ == "__main__":
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--tensor-ops", action="store_true")
+    parser.add_argument("--scalar-exp", action="store_true", help="use scalar CPU vision exponentials")
     args = parser.parse_args()
+    if args.scalar_exp and args.model != "sikadeer":
+        parser.error("--scalar-exp requires sikadeer")
     if args.warmup < 1 or args.rounds < 2 or args.rounds % 2:
         parser.error("warm up at least once and use a positive even number of rounds")
     if args.tensor_ops and DEVICES[args.model] != "mps":
         parser.error("TensorOps requires a Metal profile")
-    profile(args.model, args.warmup, args.rounds, args.tensor_ops)
+    profile(args.model, args.warmup, args.rounds, args.tensor_ops, args.scalar_exp)

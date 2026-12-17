@@ -7,6 +7,7 @@ use openformosa_rs_runtime::{
 };
 use serde_json::{Value, json};
 use std::{
+    io::{self, BufRead, Write},
     path::Path,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -28,12 +29,63 @@ fn rss() -> Result<u64> {
     anyhow::bail!("requires Darwin RSS units")
 }
 
+// The same worker builds against the pre-optimization runtime. Keep reference
+// checks, file access and JSON serialization outside the request timer.
+fn cpu_case(model: &Path, dir: &Path, name: &str) -> Result<()> {
+    let task = match name {
+        "blank" => Task::Text,
+        "vertical" | "column" => Task::Vertical,
+        _ => anyhow::bail!("expected blank, vertical or column"),
+    };
+    let cards: Value = serde_json::from_slice(&std::fs::read(dir.join("reference.json"))?)?;
+    let case = cards["cases"]
+        .as_array()
+        .and_then(|cases| cases.iter().find(|c| c["name"] == name))
+        .ok_or_else(|| anyhow::anyhow!("missing RGB case {name}"))?;
+    let [h, w] = serde_json::from_value(case["original"].clone())?;
+    let image = Image::rgb(h, w, std::fs::read(dir.join(format!("{name}.rgb")))?)?;
+    ensure!(case["rgb"] == image.rgb_sha256(), "fixture RGB");
+    let model = Model::cpu(Snapshot::open(model)?)?;
+    println!("ready");
+    io::stdout().flush()?;
+    for request in io::stdin().lock().lines() {
+        ensure!(request?.is_empty());
+        let start = Instant::now();
+        let r = model.read(&image, task, 2048)?;
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        let text = sha256(r.text.as_bytes());
+        let ctc = r.ctc_text.as_deref().map(|s| sha256(s.as_bytes()));
+        ensure!(
+            case["text"] == text
+                && case["marked"] == sha256(r.marked.as_bytes())
+                && case["ctc"]["text"] == json!(ctc)
+                && case["tokens"] == r.metrics.generated
+                && case["budget"] == r.metrics.budget
+                && case["stop"] == r.stop,
+            "divergence {name}"
+        );
+        println!(
+            "{}",
+            json!({"ms":ms,"result":[text,ctc,r.metrics.generated,r.stop]})
+        );
+        io::stdout().flush()?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().collect();
     ensure!(
         args.len() == 5,
-        "sikadeer_bench MODEL EXAMPLES REFERENCE_DIR RUN(1|2)"
+        "sikadeer_bench MODEL EXAMPLES REFERENCE_DIR RUN(1|2) or cpu-case MODEL REFERENCE_DIR NAME"
     );
+    if args[1] == "cpu-case" {
+        return cpu_case(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            &args[4].to_string_lossy(),
+        );
+    }
     let run = args[4].to_string_lossy().parse::<usize>()?;
     ensure!((1..=2).contains(&run), "run must be 1 or 2");
     let read = |file: &str| -> Result<Value> {

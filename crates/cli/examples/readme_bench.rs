@@ -96,18 +96,21 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let mode = args.get(3).map(String::as_str);
     let stages = matches!(mode, Some("stages" | "stages-tensor"));
+    let scalar_exp = mode == Some("stages-scalar-exp");
     let tiled = mode == Some("tensor-16x32-overlap");
+    let auto = mode == Some("tts-auto");
     let tensor = tiled || mode == Some("stages-tensor");
     ensure!(
         args.len() == 3
             || (args.len() == 4
                 && match args[1].as_str() {
-                    "sikadeer" => stages && !tensor && args[2] == "cpu",
-                    "v1-capped" => stages && args[2] == "metal",
-                    "v2-fixed" => (stages || tiled) && args[2] == "metal",
+                    "sikadeer" => (stages || scalar_exp) && !tensor && args[2] == "cpu",
+                    "v1" | "v2" => auto && args[2] == "metal",
+                    "v1-capped" => (stages || auto) && args[2] == "metal",
+                    "v2-fixed" => (stages || tiled || auto) && args[2] == "metal",
                     _ => false,
                 }),
-        "use readme_bench MODEL cpu|metal [stages|stages-tensor|tensor-16x32-overlap]"
+        "use readme_bench MODEL cpu|metal [stages|stages-tensor|tensor-16x32-overlap|tts-auto|stages-scalar-exp]"
     );
     let metal = match args[2].as_str() {
         "metal" => true,
@@ -203,10 +206,10 @@ fn main() -> Result<()> {
             let model = if metal {
                 sikadeer::Model::metal(asset, false, opts)?
             } else {
-                sikadeer::Model::cpu(asset)?
+                sikadeer::Model::cpu_with_vector_exp(asset, !scalar_exp)?
             };
             serve_report(|| {
-                let (out, profile) = if stages {
+                let (out, profile) = if stages || scalar_exp {
                     let (out, profile) = model.read_profiled(&image, sikadeer::Task::Text, 96)?;
                     (out, Some(profile))
                 } else {
@@ -221,7 +224,11 @@ fn main() -> Result<()> {
                 ..bluemagpie::Options::default()
             };
             let asset = bluemagpie::Snapshot::open(Path::new(".local/magpie-fp32"))?;
-            let model = if metal {
+            let model = if auto {
+                let model = bluemagpie::Model::auto(asset)?;
+                ensure!(model.small_dit, "automatic V1 route did not select 16x32");
+                model
+            } else if metal {
                 bluemagpie::Model::metal(asset, false, tensor)?
             } else {
                 bluemagpie::Model::cpu(asset)?
@@ -229,6 +236,10 @@ fn main() -> Result<()> {
             serve_report(|| {
                 let mut speech = model.speak(SENTENCE, None, options)?;
                 ensure!(speech.chunks.len() == 1);
+                if auto {
+                    let chunk = &speech.chunks[0];
+                    ensure!(chunk.flow_small_dispatches == 9 * 12 * 7 * chunk.patches);
+                }
                 let result = (speech.audio.len(), speech.chunks[0].patches);
                 Ok((result, if stages { speech.chunks.pop() } else { None }))
             })
@@ -241,7 +252,15 @@ fn main() -> Result<()> {
             } else {
                 Device::Cpu
             };
-            let mut model = if tiled {
+            let mut model = if auto {
+                let (model, selected, _) =
+                    Synthesizer::load_auto(Path::new(".local"), VoiceDevice::Cpu)?;
+                ensure!(
+                    selected == Device::Tensor,
+                    "automatic V2 route did not select TensorOps"
+                );
+                model
+            } else if tiled {
                 let flow = FlowOptions {
                     small_tiles: true,
                     ..FlowOptions::default()
@@ -268,7 +287,7 @@ fn main() -> Result<()> {
                     let (speech, stats) = model.synthesize(SENTENCE, &options)?;
                     ensure!(speech.pad == 0 && speech.overflow == 0);
                     ensure!(stats.flow_frames == [134] && speech.samples.len() == 42880);
-                    if tiled {
+                    if tiled || auto {
                         ensure!(
                             stats.flow_small_dispatches > 0 && stats.voice_overlap,
                             "requested V2 path was not dispatched"
@@ -285,7 +304,10 @@ fn main() -> Result<()> {
                 });
             }
             serve(|| {
-                let (speech, _) = model.synthesize(SENTENCE, &Options::default())?;
+                let (speech, stats) = model.synthesize(SENTENCE, &Options::default())?;
+                if auto {
+                    ensure!(stats.flow_small_dispatches > 0 && stats.voice_overlap);
+                }
                 Ok(speech.samples.len())
             })
         }

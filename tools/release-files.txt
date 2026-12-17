@@ -293,6 +293,7 @@ tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
 tools/reference/capture_blackbear.py
 tools/reference/capture_flash.py
+tools/reference/check_v1_routes.py
 tools/reference/check_v2_routes.py
 tools/reference/compare_demos.py
 tools/reference/convert_bluemagpie.py
