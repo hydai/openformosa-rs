@@ -504,6 +504,7 @@ fn command_window(
     gpu_start: f64,
     gpu_end: f64,
     returned: f64,
+    kernel: (f64, f64),
 ) -> Result<CommandWindow> {
     ensure!(
         start > 0.
@@ -513,9 +514,23 @@ fn command_window(
             && start <= gpu_start
             && gpu_start < gpu_end
             && gpu_end <= returned,
-        "invalid Metal text command timestamps"
+        "invalid Metal command timestamps"
     );
+    let (first, last) = kernel;
+    // Driver scheduling is optional evidence. Keep the host and GPU times
+    // even when the driver reports no scheduling timestamps for this buffer.
+    let scheduling = if first == 0. || last == 0. {
+        Scheduling::Unavailable
+    } else if start <= first && first <= last && last <= returned {
+        Scheduling::Measured {
+            start_ms: (first - start) * 1000.,
+            end_ms: (last - start) * 1000.,
+        }
+    } else {
+        Scheduling::Invalid
+    };
     Ok(CommandWindow {
+        scheduling,
         submit_end_ms: (submitted - start) * 1000.,
         gpu_start_ms: (gpu_start - start) * 1000.,
         gpu_end_ms: (gpu_end - start) * 1000.,
@@ -619,7 +634,12 @@ impl Commands<'_> {
         let gpu_ms = (gpu_end - gpu_start) * 1000.;
         if let Some(out) = window {
             *out = Some(command_window(
-                start, submitted, gpu_start, gpu_end, returned,
+                start,
+                submitted,
+                gpu_start,
+                gpu_end,
+                returned,
+                (self.batch.kernelStartTime(), self.batch.kernelEndTime()),
             )?);
         }
         let stages = if let Some((c, start)) = counters {
@@ -651,11 +671,16 @@ mod tests {
 
     #[test]
     fn command_window_uses_one_epoch_and_allows_overlap() -> Result<()> {
-        let w = command_window(30., 30.002, 30.001, 30.008, 30.012)?;
+        let w = command_window(30., 30.002, 30.001, 30.008, 30.012, (30.0005, 30.0015))?;
         assert!((w.submit_end_ms - 2.).abs() < 1e-8);
         assert!((w.gpu_start_ms - 1.).abs() < 1e-8);
         assert!((w.gpu_end_ms - 8.).abs() < 1e-8);
         assert!((w.returned_ms - 12.).abs() < 1e-8);
+        let Scheduling::Measured { start_ms, end_ms } = w.scheduling else {
+            anyhow::bail!("lost overlapping CPU schedule")
+        };
+        assert!((start_ms - 0.5).abs() < 1e-8);
+        assert!((end_ms - 1.5).abs() < 1e-8);
         for (submit, start, end, returned) in [
             (1., 0., 0., 3.),
             (4., 1., 2., 3.),
@@ -663,8 +688,41 @@ mod tests {
             (1., 2., 4., 3.),
             (1., 2., 3., f64::NAN),
         ] {
-            assert!(command_window(1., submit, start, end, returned).is_err());
+            assert!(command_window(1., submit, start, end, returned, (0., 0.)).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn scheduling_does_not_replace_missing_times_with_zero() -> Result<()> {
+        for kernel in [
+            (0., 0.),
+            (0., 2.),
+            (1., 0.),
+            (0.5, 2.),
+            (3., 2.),
+            (2., 5.),
+            (f64::NAN, 2.),
+            (2., f64::INFINITY),
+        ] {
+            let w = command_window(1., 1.1, 2., 3., 4., kernel)?;
+            assert_eq!(w.gpu_start_ms, 1000.);
+            let value = serde_json::to_value(w)?;
+            let status = if kernel.0 == 0. || kernel.1 == 0. {
+                "unavailable"
+            } else {
+                "invalid"
+            };
+            assert_eq!(value["scheduling"], serde_json::json!({"status":status}));
+        }
+        let w = command_window(1., 1.1, 2., 3., 4., (1., 1.))?;
+        assert!(matches!(
+            w.scheduling,
+            Scheduling::Measured {
+                start_ms: 0.,
+                end_ms: 0.
+            }
+        ));
         Ok(())
     }
 

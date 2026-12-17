@@ -1,7 +1,7 @@
 //! Optional wall intervals for the native planning pass. No user text,
 //! token IDs, hidden states or speaker embeddings enter the receipt.
 use crate::Timing;
-pub use crate::ops::CommandWindow;
+pub use crate::ops::{CommandWindow, Scheduling};
 use serde::Serialize;
 use std::time::Instant;
 
@@ -39,6 +39,9 @@ pub struct ChunkProfile {
     pub predict_ms: f64,
     pub positions: usize,
     pub predict_command: Timing,
+    /// Independent origin at the duration command's own commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub predict_window: Option<CommandWindow>,
     pub timeline_ms: f64,
 }
 

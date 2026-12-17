@@ -247,7 +247,7 @@ impl Bindings {
         for &i in &a.token {
             features.extend_from_slice(row(states, i));
         }
-        let r = renderer.predict(
+        let r = renderer.predict_with_window(
             &TimingInput {
                 ids: &a.timing_ids,
                 ends: &a.ends,
@@ -255,6 +255,7 @@ impl Bindings {
                 speaker: &voice[..192],
             },
             false,
+            profile.as_deref_mut().map(|p| &mut p.predict_window),
         )?;
         if let Some(p) = profile.as_deref_mut() {
             p.predict_ms = lap(&mut encode);

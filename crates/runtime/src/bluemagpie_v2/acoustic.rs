@@ -116,7 +116,12 @@ pub struct Renderer {
 }
 trait Run {
     fn load_timing(&mut self, dir: &Path) -> Result<()>;
-    fn predict(&self, input: &TimingInput, trace: bool) -> Result<TimingOutput>;
+    fn predict(
+        &self,
+        input: &TimingInput,
+        trace: bool,
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<TimingOutput>;
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput>;
     fn flow(&self, c: &Conditions<'_>, n: usize, output: FlowOutputTile) -> Result<Output>;
     fn decode(&self, z: &[f32]) -> Result<Output>;
@@ -630,8 +635,13 @@ impl<E: Engine> Run for Network<E> {
     fn load_timing(&mut self, dir: &Path) -> Result<()> {
         self.load_timing_weights(dir)
     }
-    fn predict(&self, input: &TimingInput, trace: bool) -> Result<TimingOutput> {
-        self.predict_timing(input, trace)
+    fn predict(
+        &self,
+        input: &TimingInput,
+        trace: bool,
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<TimingOutput> {
+        self.predict_timing(input, trace, window)
     }
     fn score(&self, input: &ScoreInput, trace: bool) -> Result<ScoreOutput> {
         self.encode_score(input, trace)

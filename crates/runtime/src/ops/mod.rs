@@ -112,6 +112,22 @@ pub struct CommandWindow {
     pub gpu_start_ms: f64,
     pub gpu_end_ms: f64,
     pub returned_ms: f64,
+    pub scheduling: Scheduling,
+}
+
+/// CPU scheduling of this command buffer, relative to the same commit as
+/// CommandWindow. Its interval may overlap commit or GPU execution.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Scheduling {
+    Measured {
+        start_ms: f64,
+        end_ms: f64,
+    },
+    /// At least one Metal timestamp was zero.
+    Unavailable,
+    /// Non-finite, reversed, or outside the host's observed command window.
+    Invalid,
 }
 
 /// No sink means profiling is disabled. An empty result means no Metal

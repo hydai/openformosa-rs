@@ -4,7 +4,7 @@ pub(crate) mod profile;
 mod pronunciation;
 
 use profile::lap;
-pub use profile::{ChunkProfile, CommandWindow, PlanProfile};
+pub use profile::{ChunkProfile, CommandWindow, PlanProfile, Scheduling};
 
 pub use super::acoustic::flow::{FlowOptions, FlowOutputTile, Profile as FlowProfile};
 use super::{

@@ -63,11 +63,24 @@ impl Renderer {
     /// Predict prior-only ticks at global rate one. Local tempo overrides are
     /// applied later by the integer timeline planner.
     pub fn predict(&self, input: &TimingInput, trace: bool) -> Result<TimingOutput> {
+        self.predict_with_window(input, trace, None)
+    }
+
+    pub(crate) fn predict_with_window(
+        &self,
+        input: &TimingInput,
+        trace: bool,
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<TimingOutput> {
+        ensure!(
+            !trace || window.is_none(),
+            "per-layer timing has no single command window"
+        );
         input.validate()?;
         #[cfg(target_os = "macos")]
-        return objc2::rc::autoreleasepool(|_| self.inner.predict(input, trace));
+        return objc2::rc::autoreleasepool(|_| self.inner.predict(input, trace, window));
         #[cfg(not(target_os = "macos"))]
-        self.inner.predict(input, trace)
+        self.inner.predict(input, trace, window)
     }
 }
 
@@ -162,7 +175,12 @@ impl<E: Engine> Network<E> {
         Ok(())
     }
 
-    pub(super) fn predict_timing(&self, input: &TimingInput, trace: bool) -> Result<TimingOutput> {
+    pub(super) fn predict_timing(
+        &self,
+        input: &TimingInput,
+        trace: bool,
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<TimingOutput> {
         ensure!(
             self.host.contains_key("timing.phone.weight"),
             "timing weights missing"
@@ -236,7 +254,7 @@ impl<E: Engine> Network<E> {
                 cmd = self.engine.begin()?;
             }
         }
-        add(&mut timing, cmd.finish()?);
+        add(&mut timing, cmd.finish_with_window(window)?);
         let mut y = h.read(0..rows * WIDTH);
         if trace {
             hidden.extend_from_slice(&y);
