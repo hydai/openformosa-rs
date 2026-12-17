@@ -45,9 +45,10 @@ pub(super) struct Options {
     /// FFN matrix tile for V2 flow. 16x32 uses TensorOps for projections of up to 512 rows.
     #[arg(long, default_value="64x64",value_parser=["64x64","16x32"])]
     flow_tile: String,
-    /// Override the second short flow FFN projection only (requires --flow-tile 16x32).
+    /// Override the second flow FFN projection only (requires --flow-tile 16x32).
+    /// 16x32-long extends 16x32 above 512 rows. Other overrides affect short matrices.
     /// 32x32 requires a multiple of 32 active rows and otherwise uses 16x32.
-    #[arg(long, value_parser=["16x16","16x64","32x32"])]
+    #[arg(long, value_parser=["16x16","16x64","32x32","16x32-long"])]
     flow_out_tile: Option<String>,
     /// Fuse the 16x32 input projection, bias and SiLU (experimental, requires --flow-tile 16x32).
     #[arg(long)]
@@ -224,6 +225,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         Some("16x16") => FlowOutputTile::Tile16x16,
         Some("16x64") => FlowOutputTile::Tile16x64,
         Some("32x32") => FlowOutputTile::Tile32x32,
+        Some("16x32-long") => FlowOutputTile::Long16x32,
         None => FlowOutputTile::Inherit,
         _ => unreachable!("validated flow output tile"),
     };

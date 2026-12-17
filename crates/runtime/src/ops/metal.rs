@@ -525,8 +525,8 @@ fn command_window(
 
 impl Commands<'_> {
     fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
-        // Only short V2 FFNs reach this specialized kernel. Long blocks
-        // already use tensor_gemm, even for the same inner and outer sizes.
+        // The long output override reuses v2_flow_gemm. It needs no
+        // extra pipeline. Count only the calls that switched from 64x64.
         let (name, flow_rows, flow_cols) = if let ("v2_flow_gemm", [rows, 4096, 1024, _]) =
             (name, params)
             && let Some((height, width)) = self.backend.flow_output_tile.for_rows(rows)
@@ -534,6 +534,12 @@ impl Commands<'_> {
             self.flow_output_dispatches
                 .set(self.flow_output_dispatches.get() + 1);
             ("v2_flow_out", height, width)
+        } else if name == "v2_flow_gemm" && params[0] > 512 {
+            debug_assert_eq!(self.backend.flow_output_tile, FlowOutputTile::Long16x32);
+            debug_assert_eq!((params[1], params[2]), (4096, 1024));
+            self.flow_output_dispatches
+                .set(self.flow_output_dispatches.get() + 1);
+            (name, 16, 32)
         } else {
             (name, 16, 32)
         };
@@ -880,6 +886,7 @@ fn v2_flow_tile_parity() -> Result<()> {
         FlowOutputTile::Tile16x16,
         FlowOutputTile::Tile16x64,
         FlowOutputTile::Tile32x32,
+        FlowOutputTile::Long16x32,
     ] {
         check_flow_tile(tile)?;
     }
@@ -908,14 +915,16 @@ fn check_flow_tile(tile: FlowOutputTile) -> Result<()> {
                 .collect(),
         )
     };
-    let x = generate(512 * 4096)?;
+    let long = tile == FlowOutputTile::Long16x32;
+    let x = generate(if long { 2048 * 4096 } else { 512 * 4096 })?;
     let w = generate(1024 * 4096)?;
     for (inner, cols) in [(1024, 4096), (4096, 1024)] {
-        let baseline = m.zeros(512 * cols)?;
+        let limit = if long && inner == 4096 { 2048 } else { 512 };
+        let baseline = m.zeros(limit * cols)?;
         let cmd = m.begin()?;
         cmd.op(
             Op::Linear {
-                rows: 512,
+                rows: limit,
                 inner,
                 cols,
                 offset: 0,
@@ -929,13 +938,14 @@ fn check_flow_tile(tile: FlowOutputTile) -> Result<()> {
                 && t.flow_output_dispatches == 0,
             "expected baseline"
         );
-        let expected = baseline.read(0..512 * cols);
-        let aligned = (16..=512).step_by(16);
+        let expected = baseline.read(0..limit * cols);
+        let aligned = (16..=limit).step_by(16);
         // Include batches that would appear 32-aligned after 16-row padding.
         let partial = (14..=510)
             .step_by(16)
             .filter(|_| tile == FlowOutputTile::Tile32x32);
-        for rows in aligned.chain(partial) {
+        let tails = (514..limit).step_by(16);
+        for rows in aligned.chain(partial).chain(tails) {
             let padded = usize::next_multiple_of(rows, 16);
             let candidate = m.upload(vec![f32::NAN; (padded + 16) * cols])?;
             let cmd = m.begin()?;
@@ -948,6 +958,7 @@ fn check_flow_tile(tile: FlowOutputTile) -> Result<()> {
                 && match tile {
                     FlowOutputTile::Inherit => false,
                     FlowOutputTile::Tile32x32 => rows % 32 == 0,
+                    FlowOutputTile::Long16x32 => rows > 512,
                     _ => true,
                 };
             ensure!(

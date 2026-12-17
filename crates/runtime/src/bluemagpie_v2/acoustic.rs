@@ -122,6 +122,7 @@ trait Run {
 }
 struct Network<E: Engine> {
     flow_options: FlowOptions,
+    flow_output: flow::FlowOutputTile,
     engine: E,
     host: Table<Vec<f32>>,
     weights: Table<E::Buffer>,
@@ -179,6 +180,7 @@ impl Renderer {
         let backend = format!("metal:{}", e.name());
         let mut inner = Box::new(Network::load(e, bundle, codec, mode, &mut load)?);
         inner.flow_options = flow_options;
+        inner.flow_output = output;
         Ok(Self {
             backend,
             inner,
@@ -392,6 +394,7 @@ impl<E: Engine> Network<E> {
         load.speech.mask_ns = start.elapsed().as_nanos();
         Ok(Self {
             flow_options: FlowOptions::default(),
+            flow_output: flow::FlowOutputTile::Inherit,
             engine,
             host,
             weights,
@@ -484,9 +487,9 @@ impl<E: Engine> Network<E> {
         };
         let small = self.flow_options.small(codec, rows);
         let project = |buffers: [&E::Buffer; 2], key: &str, inner: usize, cols: usize| {
-            if small {
-                // Keep active rows until the Metal tile is chosen. Only the
-                // independent FFN products may touch the 16-row padding.
+            if small || self.flow_output.extend_output(codec, rows, inner) {
+                // Preserve active rows for tile selection. A long first
+                // projection already covers the entire 64-row extent.
                 cmd.op(
                     Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
                     &[

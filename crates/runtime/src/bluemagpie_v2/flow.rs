@@ -13,7 +13,7 @@ pub enum Profile {
     Stages,
 }
 
-/// Override only the short 4096 -> 1024 projection of the acoustic flow.
+/// Override only the 4096 -> 1024 projection of the acoustic flow.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowOutputTile {
     #[default]
@@ -22,6 +22,8 @@ pub enum FlowOutputTile {
     Tile16x64,
     /// Use 32 rows only when the unpadded batch is a multiple of 32.
     Tile32x32,
+    /// Reuse the short projection kernel above 512 rows as well.
+    Long16x32,
 }
 
 impl FlowOutputTile {
@@ -37,14 +39,18 @@ impl FlowOutputTile {
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn dimensions(self) -> Option<(usize, usize)> {
         match self {
-            Self::Inherit => None,
+            Self::Inherit | Self::Long16x32 => None,
             Self::Tile16x16 => Some((16, 16)),
             Self::Tile16x64 => Some((16, 64)),
             Self::Tile32x32 => Some((32, 32)),
         }
     }
 
-    // The first projection only populates rows rounded up to 16. A larger
+    pub(super) fn extend_output(self, codec: bool, rows: usize, inner: usize) -> bool {
+        self == Self::Long16x32 && !codec && inner == 4096 && (513..=2048).contains(&rows)
+    }
+
+    // The short first projection only populates rows rounded up to 16. A larger
     // tile may not read past that extent or be selected by padding alone.
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn for_rows(self, rows: usize) -> Option<(usize, usize)> {
@@ -131,6 +137,7 @@ mod tests {
             FlowOutputTile::Tile16x16,
             FlowOutputTile::Tile16x64,
             FlowOutputTile::Tile32x32,
+            FlowOutputTile::Long16x32,
         ] {
             for small_tiles in [true, false] {
                 let flow = FlowOptions {
@@ -165,6 +172,28 @@ mod tests {
             assert_eq!(tile, (short && rows % 32 == 0).then_some((32, 32)));
             let height = tile.unwrap_or((16, 32)).0;
             assert_eq!(rows.div_ceil(height) * height, rows.next_multiple_of(16));
+        }
+    }
+
+    #[test]
+    fn long_output_excludes_codec_input_and_short_tiles() {
+        for rows in 0..=2049 {
+            let long = FlowOutputTile::Long16x32;
+            assert_eq!(
+                long.extend_output(false, rows, 4096),
+                (513..=2048).contains(&rows)
+            );
+            assert!(!long.extend_output(true, rows, 4096));
+            assert!(!long.extend_output(false, rows, 1024));
+            assert_eq!(long.for_rows(rows), None);
+            for other in [
+                FlowOutputTile::Inherit,
+                FlowOutputTile::Tile16x16,
+                FlowOutputTile::Tile16x64,
+                FlowOutputTile::Tile32x32,
+            ] {
+                assert!(!other.extend_output(false, rows, 4096));
+            }
         }
     }
 
