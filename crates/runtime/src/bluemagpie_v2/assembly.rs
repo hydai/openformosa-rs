@@ -476,9 +476,8 @@ mod tests {
         let dir = std::env::var_os("MAGPIE_JOIN_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| root.join(".local/magpie-join/reference"));
-        let doc: serde_json::Value = serde_json::from_slice(&fs::read(
-            root.join("tests/fixtures/bluemagpie/join/reference.json"),
-        )?)?;
+        let doc: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("tests/fixtures/bluemagpie/join/reference.json"))?)?;
         let mut count = 0;
         for row in doc["cases"].as_array().unwrap() {
             let name = row["name"].as_str().unwrap();

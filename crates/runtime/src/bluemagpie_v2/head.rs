@@ -51,6 +51,17 @@ pub struct NumberReadings {
     calls: Vec<Call>,
 }
 
+impl NumberReadings {
+    pub(crate) fn profile(&self, plan: &mut super::super::synthesis::PlanProfile) {
+        plan.number_cache_hits = self.hits;
+        for call in self.calls.iter().filter(|c| !c.reused) {
+            plan.number_encodes += 1;
+            plan.number_text_ms += call.encode_ms;
+            plan.number_gpu_ms += call.timing.gpu_ms;
+        }
+    }
+}
+
 #[derive(Default)]
 struct Readings {
     runs: VecDeque<(String, String)>,

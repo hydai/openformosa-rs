@@ -1,0 +1,313 @@
+//! BlueMagpie V2 single-shot and persistent CLI, with no child processes.
+mod wav;
+
+use anyhow::{Context, Result, ensure};
+use clap::{Args, ValueEnum};
+use openformosa_runtime::bluemagpie_v2::{
+    layout::Fit,
+    synthesis::{Device, FlowOptions, FlowProfile, Options as Settings, Synthesizer, VoiceDevice},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    io::{self, BufRead, Read, Write},
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Backend {
+    Cpu,
+    Metal,
+    Tensor,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum VoiceBackend {
+    Cpu,
+    Metal,
+}
+
+#[derive(Args)]
+pub(super) struct Options {
+    /// Root containing the pinned V2 assets, Barbet and converted tables.
+    #[arg(long)]
+    assets: PathBuf,
+    /// Use metal or tensor explicitly on supported Macs. AudioSeal uses CPU.
+    #[arg(long, value_enum, default_value = "cpu")]
+    device: Backend,
+    /// Select the speaker prior independently from the acoustic model.
+    #[arg(long, value_enum, default_value = "cpu")]
+    voice_device: VoiceBackend,
+    /// FFN matrix tile for V2 flow. 16x32 uses TensorOps for projections of up to 512 rows.
+    #[arg(long, default_value="64x64",value_parser=["64x64","16x32"])]
+    flow_tile: String,
+    /// Fuse the 16x32 input projection, bias and SiLU (experimental, requires --flow-tile 16x32).
+    #[arg(long)]
+    flow_fuse_silu: bool,
+    /// Per-step timings, or intrusive per-dispatch Metal counter sampling.
+    #[arg(long,value_parser=["steps","stages"])]
+    profile_flow: Option<String>,
+    /// Report per-chunk pronunciation, speaker, text encoder and duration timings.
+    #[arg(long)]
+    profile_plan: bool,
+    /// Sample the CPU speaker concurrently with Metal or TensorOps text encoding.
+    #[arg(long)]
+    overlap_voice: bool,
+    #[arg(long, required_unless_present = "batch")]
+    text: Option<String>,
+    /// New .wav file in an existing directory. Existing names are never replaced.
+    #[arg(long, required_unless_present = "batch")]
+    output: Option<PathBuf>,
+    /// Read one {"text":...,"output":...,"options":{...}} request per stdin line.
+    #[arg(long,conflicts_with_all=["text","output","seed","steps","cfg","duration","max_chars","fit","continuity"])]
+    batch: bool,
+    #[arg(long, allow_negative_numbers = true, default_value_t = 17)]
+    seed: i64,
+    #[arg(long, default_value_t = 8)]
+    steps: usize,
+    #[arg(long, default_value_t = 2.5)]
+    cfg: f64,
+    #[arg(long, default_value_t = 60)]
+    max_chars: usize,
+    #[arg(long)]
+    continuity: bool,
+    /// Target seconds. Overflow is reported without truncating the speech.
+    #[arg(long)]
+    duration: Option<f64>,
+    #[arg(long,default_value="auto",value_parser=["auto","fill","max"])]
+    fit: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    text: String,
+    output: PathBuf,
+    #[serde(default)]
+    options: Settings,
+}
+
+impl Request {
+    fn validate(&self) -> Result<()> {
+        self.options.validate(&self.text)?;
+        let path = &self.output;
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        ensure!(
+            dir.is_dir()
+                && path
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
+                && path
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+            "choose a new .wav path in an existing directory"
+        );
+        Ok(())
+    }
+
+    fn write(self, model: &mut Synthesizer) -> Result<Value> {
+        let start = Instant::now();
+        let (audio, stats) = model.synthesize(&self.text, &self.options)?;
+        let receipt = wav::save(&self.output, &audio)?;
+        Ok(json!({
+            "ok":true,"backend":model.backend(),"voice_backend":model.voice_backend(),"seed":self.options.seed,"steps":self.options.steps,
+            "cfg":self.options.cfg,"sample_rate":16000,"samples":audio.samples.len(),
+            "pad":audio.pad,"overflow":audio.overflow,"audio_sha256":audio.output,
+            "watermark":"AudioSeal","wav":receipt,"timing":stats,
+            "request_ms":start.elapsed().as_secs_f64()*1000.,
+            "peak_rss_bytes":super::rss::peak_rss_bytes()
+        }))
+    }
+}
+
+fn batch(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    mut render: impl FnMut(Request) -> Result<Value>,
+) -> Result<()> {
+    let mut data = Vec::new();
+    let mut count = 0;
+    let mut failed = 0;
+    // Allow JSON escapes for the full 256 KiB input, with bounded framing.
+    const LIMIT: u64 = 2 << 20;
+    loop {
+        data.clear();
+        let n = Read::by_ref(&mut input)
+            .take(LIMIT + 1)
+            .read_until(b'\n', &mut data)?;
+        if n == 0 {
+            break;
+        }
+        ensure!(n as u64 <= LIMIT, "oversized V2 input line");
+        count += 1;
+        let mut row = serde_json::from_slice::<Request>(&data)
+            .map_err(anyhow::Error::from)
+            .and_then(|req| {
+                req.validate()?;
+                render(req)
+            })
+            .unwrap_or_else(|e| {
+                failed += 1;
+                json!({"ok":false,"error":format!("{e:#}")})
+            });
+        row["line"] = json!(count);
+        writeln!(output, "{row}")?;
+        output.flush()?;
+    }
+    ensure!(count > 0, "missing V2 batch requests");
+    ensure!(failed == 0, "{failed} of {count} V2 requests failed");
+    Ok(())
+}
+
+pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
+    *code = 2;
+    let single = if args.batch {
+        None
+    } else {
+        let req = Request {
+            text: args.text.context("missing text")?,
+            output: args.output.context("missing output")?,
+            options: Settings {
+                seed: args.seed,
+                steps: args.steps,
+                cfg: args.cfg,
+                max_chars: args.max_chars,
+                continuity: args.continuity,
+                duration: args.duration,
+                fit: match args.fit.as_str() {
+                    "fill" => Fit::Fill,
+                    "max" => Fit::Max,
+                    _ => Fit::Auto,
+                },
+            },
+        };
+        req.validate()?;
+        Some(req)
+    };
+    let device = match args.device {
+        Backend::Cpu => Device::Cpu,
+        Backend::Metal => Device::Metal,
+        Backend::Tensor => Device::Tensor,
+    };
+    ensure!(
+        !args.overlap_voice
+            || (device != Device::Cpu && matches!(args.voice_device, VoiceBackend::Cpu)),
+        "--overlap-voice requires --device metal or tensor and --voice-device cpu"
+    );
+    *code = 3;
+    let start = Instant::now();
+    let voice = match args.voice_device {
+        VoiceBackend::Cpu => VoiceDevice::Cpu,
+        VoiceBackend::Metal => VoiceDevice::Metal,
+    };
+    let flow = FlowOptions {
+        small_tiles: args.flow_tile == "16x32",
+        fuse_silu: args.flow_fuse_silu,
+        profile: match args.profile_flow.as_deref() {
+            Some("steps") => FlowProfile::Steps,
+            Some("stages") => FlowProfile::Stages,
+            _ => FlowProfile::Off,
+        },
+    };
+    let mut model = Synthesizer::load_with_flow(&args.assets, device, voice, flow)?;
+    model.set_plan_profiling(args.profile_plan);
+    model.set_voice_overlap(args.overlap_voice)?;
+    let load = start.elapsed().as_secs_f64() * 1000.;
+    let mut render = |req: Request| {
+        let mut row = req.write(&mut model)?;
+        row["load_ms"] = json!(load);
+        if device == Device::Tensor {
+            row["flow_tile"] = json!(args.flow_tile);
+            row["flow_fuse_silu"] = json!(args.flow_fuse_silu);
+        }
+        if let Some(profile) = &args.profile_flow {
+            row["profile_flow"] = json!(profile);
+        }
+        row["device"] = json!(match device {
+            Device::Cpu => "cpu",
+            Device::Metal => "metal",
+            Device::Tensor => "tensor",
+        });
+        Ok(row)
+    };
+    *code = 5;
+    if let Some(req) = single {
+        writeln!(io::stdout().lock(), "{}", render(req)?)?;
+        Ok(())
+    } else {
+        batch(io::stdin().lock(), io::stdout().lock(), render)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_recovers_and_keeps_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.wav");
+        let good = json!({"text":"測試","output":path});
+        let bad = json!({"text":"測試","output":path,"options":{"step":2}});
+        let input = format!("{{\n{bad}\n{good}\n{good}");
+        let mut output = vec![];
+        let mut calls = 0;
+        let status = batch(input.as_bytes(), &mut output, |req| {
+            calls += 1;
+            ensure!(calls > 1, "simulated error");
+            Ok(json!({"ok":true,"steps":req.options.steps}))
+        });
+        assert_eq!(status.unwrap_err().to_string(), "3 of 4 V2 requests failed");
+        let rows: Vec<Value> = output
+            .as_slice()
+            .lines()
+            .map(|x| serde_json::from_str(&x.unwrap()).unwrap())
+            .collect();
+        assert_eq!(calls, 2);
+        assert_eq!(rows.len(), 4);
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row["line"], i + 1);
+            assert_eq!(row["ok"], i == 3);
+        }
+        assert_eq!(rows[3]["steps"], 8);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn empty_and_oversize_batches_stop_early() {
+        for data in [vec![], vec![b' '; (2 << 20) + 1]] {
+            let mut output = vec![];
+            assert!(batch(&data[..], &mut output, |_| panic!()).is_err());
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
+    fn refuse_existing_and_racing_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Request {
+            text: "測試".into(),
+            output: dir.path().join("bad.raw"),
+            options: Settings::default(),
+        };
+        assert!(r.validate().is_err());
+        r.output.set_extension("wav");
+        r.validate().unwrap();
+        std::fs::write(&r.output, b"old").unwrap();
+        assert!(r.validate().is_err());
+        assert!(wav::publish(&r.output, b"new").is_err());
+        assert_eq!(std::fs::read(&r.output).unwrap(), b"old");
+        #[cfg(unix)]
+        {
+            r.output = dir.path().join("link.wav");
+            std::os::unix::fs::symlink(dir.path().join("missing"), &r.output).unwrap();
+            assert!(r.validate().is_err());
+            assert!(wav::publish(&r.output, b"new").is_err());
+            assert!(r.output.is_symlink());
+        }
+    }
+}

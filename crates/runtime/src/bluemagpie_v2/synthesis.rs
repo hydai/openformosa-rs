@@ -1,0 +1,441 @@
+//! End-to-end BlueMagpie V2. All models stay in the calling process and
+//! Metal work stays on the inference thread. No worker or language adapter.
+pub(crate) mod profile;
+mod pronunciation;
+
+use profile::lap;
+pub use profile::{ChunkProfile, PlanProfile};
+
+pub use super::acoustic::flow::{FlowOptions, Profile as FlowProfile};
+use super::{
+    Encoder, EncoderWeights,
+    acoustic::{
+        AudioSeal, DecoderMode, English, MAX_FRAMES, MAX_SEAL_SAMPLES, NumberHead, Renderer,
+        VoicePrior,
+    },
+    assembly::{Assembly, Marked, Sampling},
+    binding::{
+        Bindings, ResidentVoice, VoiceSchedule,
+        switch::{CodeSwitch, Inline, IntegerPlan, NativePku, Selector, Taiwanese},
+    },
+    layout,
+    markup::Markup,
+    plain::Plain,
+    rules, split,
+};
+use anyhow::{Context, Result, ensure};
+use pronunciation::MandarinReader;
+use serde::{Deserialize, Serialize};
+use std::{path::Path, thread, time::Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Device {
+    Cpu,
+    Metal,
+    Tensor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceDevice {
+    Cpu,
+    Metal,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Options {
+    pub seed: i64,
+    pub steps: usize,
+    pub cfg: f64,
+    pub max_chars: usize,
+    pub continuity: bool,
+    pub duration: Option<f64>,
+    pub fit: layout::Fit,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            seed: 17,
+            steps: 8,
+            cfg: 2.5,
+            max_chars: 60,
+            continuity: false,
+            duration: None,
+            fit: layout::Fit::Auto,
+        }
+    }
+}
+
+impl Options {
+    pub fn validate(&self, text: &str) -> Result<()> {
+        ensure!(
+            !text.trim().is_empty() && text.len() <= split::MAX_BYTES && self.max_chars > 0,
+            "invalid V2 input length"
+        );
+        ensure!(
+            self.duration
+                .is_none_or(|d| d > 0. && d <= MAX_SEAL_SAMPLES as f64 / 16000.),
+            "invalid V2 duration"
+        );
+        ensure!(
+            (1..=32).contains(&self.steps) && (self.cfg as f32).is_finite(),
+            "invalid V2 steps or guidance"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct Measurements {
+    pub chunks: usize,
+    pub voice_overlap: bool,
+    pub plan_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_profile: Option<PlanProfile>,
+    pub flow_ms: f64,
+    pub flow_gpu_ms: f64,
+    pub flow_tensor_dispatches: usize,
+    pub flow_small_dispatches: usize,
+    pub flow_fused_dispatches: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flow_profile: Vec<super::acoustic::flow::Trace>,
+    pub decode_ms: f64,
+    pub score_ms: f64,
+    pub seal_ms: f64,
+    pub synthesis_ms: f64,
+}
+
+/// Reuse the models across requests. The result is always marked 16 kHz mono.
+pub struct Synthesizer {
+    encoder: Encoder,
+    renderer: Renderer,
+    head: NumberHead,
+    english: English,
+    prior: VoicePrior,
+    seal: AudioSeal,
+    switch: CodeSwitch,
+    selector: Selector,
+    tokenizer: NativePku,
+    reader: MandarinReader,
+    taiwanese: Taiwanese,
+    voice: ResidentVoice,
+    bindings: Bindings,
+    profile_plan: bool,
+    overlap_voice: bool,
+    can_overlap_voice: bool,
+}
+
+impl Synthesizer {
+    pub fn load(root: &Path, device: Device) -> Result<Self> {
+        Self::load_with_voice(root, device, VoiceDevice::Cpu)
+    }
+
+    pub fn load_with_voice(root: &Path, device: Device, voice: VoiceDevice) -> Result<Self> {
+        Self::load_with_flow(root, device, voice, FlowOptions::default())
+    }
+    pub fn load_with_flow(
+        root: &Path,
+        device: Device,
+        voice: VoiceDevice,
+        flow: FlowOptions,
+    ) -> Result<Self> {
+        flow.validate_projection(device == Device::Tensor)?;
+        ensure!(
+            flow.profile == FlowProfile::Off || device != Device::Cpu,
+            "flow profiling requires Metal"
+        );
+        let bundle = root.join("magpie-v2-7b54570");
+        let decoder = root.join("magpie-v2-decoder");
+        let (speech, weights, (reader, taiwanese)) = thread::scope(|scope| -> Result<_> {
+            let weights = scope.spawn(|| EncoderWeights::open(&root.join("barbet-sft-25f6d3f")));
+            let reader = scope.spawn(|| MandarinReader::load(root, &bundle));
+            let speech = match device {
+                Device::Cpu => Renderer::cpu_with_decoder(&bundle, &decoder, DecoderMode::Preload),
+                #[cfg(target_os = "macos")]
+                Device::Metal | Device::Tensor => Renderer::metal_flow(
+                    &bundle,
+                    &decoder,
+                    device == Device::Tensor,
+                    DecoderMode::Preload,
+                    flow,
+                ),
+                #[cfg(not(target_os = "macos"))]
+                _ => anyhow::bail!("V2 Metal requires macOS"),
+            };
+            let weights = weights
+                .join()
+                .map_err(|_| anyhow::anyhow!("V2 encoder loader panicked"))?;
+            let reader = reader
+                .join()
+                .map_err(|_| anyhow::anyhow!("V2 pronunciation loader panicked"))?;
+            Ok((
+                speech.context("V2 acoustic model")?,
+                weights.context("V2 Barbet encoder")?,
+                reader.context("V2 Mandarin tables")?,
+            ))
+        })?;
+        let mut renderer = speech;
+        renderer.load_timing(&root.join("magpie-v2-timing"))?;
+        let encoder = match device {
+            Device::Cpu => weights.cpu_mixed()?,
+            #[cfg(target_os = "macos")]
+            Device::Metal | Device::Tensor => {
+                weights.metal_mixed_direct(device == Device::Tensor)?
+            }
+            #[cfg(not(target_os = "macos"))]
+            _ => anyhow::bail!("V2 Metal requires macOS"),
+        };
+        Ok(Self {
+            encoder,
+            renderer,
+            reader,
+            taiwanese,
+            head: NumberHead::load(&root.join("magpie-v2-head"))?,
+            english: English::load(&root.join("magpie-v2-english"))?,
+            prior: match voice {
+                VoiceDevice::Cpu => VoicePrior::cpu(&root.join("magpie-v2-voice"))?,
+                #[cfg(target_os = "macos")]
+                VoiceDevice::Metal => VoicePrior::metal(&root.join("magpie-v2-voice"))?,
+                #[cfg(not(target_os = "macos"))]
+                VoiceDevice::Metal => anyhow::bail!("V2 Metal voice requires macOS"),
+            },
+            seal: AudioSeal::cpu(&root.join("magpie-v2-seal"))?,
+            switch: CodeSwitch::load(&root.join("magpie-v2-switch"))?,
+            selector: Selector::load(&root.join("magpie-v2-reading"))?,
+            tokenizer: NativePku::load(
+                &root.join("magpie-v2-pku"),
+                &root.join("magpie-v2-features"),
+                &root.join("magpie-v2-tokenizer"),
+            )?,
+            voice: ResidentVoice::load(&bundle)?,
+            bindings: Bindings::load(&root.join("magpie-v2-binding"))?,
+            profile_plan: false,
+            overlap_voice: false,
+            can_overlap_voice: device != Device::Cpu && voice == VoiceDevice::Cpu,
+        })
+    }
+
+    /// Include per-chunk planning timings in subsequent receipts.
+    pub fn set_plan_profiling(&mut self, enabled: bool) {
+        self.profile_plan = enabled;
+    }
+
+    /// Sample the seeded CPU speaker concurrently with Metal text work.
+    pub fn set_voice_overlap(&mut self, enabled: bool) -> Result<()> {
+        ensure!(
+            !enabled || self.can_overlap_voice,
+            "voice overlap requires Metal text and CPU voice"
+        );
+        self.overlap_voice = enabled;
+        Ok(())
+    }
+
+    pub fn backend(&self) -> &str {
+        &self.renderer.backend
+    }
+
+    pub fn voice_backend(&self) -> &str {
+        &self.prior.backend
+    }
+
+    /// Drop every utterance's layout, voice and pending encoder rows on
+    /// success or failure. Pronunciation and dictionary caches stay resident.
+    pub fn synthesize(&mut self, text: &str, options: &Options) -> Result<(Marked, Measurements)> {
+        let result = self.render(text, options);
+        self.bindings.clear();
+        self.voice.clear();
+        self.head.clear_states();
+        result
+    }
+
+    fn plan(
+        &mut self,
+        text: &str,
+        options: &Options,
+        tagged: bool,
+        mut profile: Option<&mut PlanProfile>,
+        mut clock: Instant,
+    ) -> Result<layout::Request> {
+        let scan = Markup::scan(text).context("V2 markup")?;
+        let plans = rules::prepare(text, &scan)?;
+        if let Some(p) = profile.as_deref_mut() {
+            p.normalize_ms = lap(&mut clock);
+        }
+        thread::scope(|scope| {
+            let mut speaker = VoiceSchedule::start(
+                &mut self.prior,
+                scope,
+                options.seed as u32,
+                self.overlap_voice,
+            )?;
+            if let Some(p) = profile.as_deref_mut() {
+                p.voice_start_ms = lap(&mut clock);
+            }
+            let readings = self.head.read(&self.encoder, text, &scan, &plans, false)?;
+            if let Some(p) = profile.as_deref_mut() {
+                p.numbers_ms = lap(&mut clock);
+                readings.profile(p);
+            }
+            let (mut parts, rewrite) = Plain {
+                parts: readings.parts,
+                max_chars: options.max_chars,
+                latin: true,
+                split_words: true,
+            }
+            .normalize(scan.runs().len())?;
+            if rewrite {
+                self.english.rewrite(&mut parts.parts)?;
+            }
+            let (controls, request) = scan.resolve(parts)?;
+            let cuts = request.split()?;
+            ensure!(
+                (1..=MAX_FRAMES).contains(&cuts.chunks.len()),
+                "invalid V2 chunk count"
+            );
+            let chars: Vec<_> = request.text.chars().collect();
+            let mut chunks = Vec::with_capacity(cuts.chunks.len());
+            if let Some(p) = profile.as_deref_mut() {
+                p.split_ms = lap(&mut clock);
+            }
+            for (i, chunk) in cuts.chunks.iter().enumerate() {
+                let mut detail = profile.as_ref().map(|_| ChunkProfile::default());
+                let input = Inline::from_chunk(&chars, &controls, chunk)?;
+                let bound = self
+                    .switch
+                    .bind_local(
+                        input,
+                        &self.encoder,
+                        &self.english,
+                        &self.taiwanese,
+                        tagged,
+                        |question| {
+                            IntegerPlan::new(question)?.resolve_local(
+                                &self.selector,
+                                &self.tokenizer,
+                                |syllables, integers, oov| {
+                                    self.reader.answer(syllables, integers, oov)
+                                },
+                            )
+                        },
+                    )
+                    .with_context(|| format!("V2 pronunciation in chunk {}", i + 1))?;
+                if let Some(c) = detail.as_mut() {
+                    c.reading_ms = lap(&mut clock);
+                }
+                let voice = speaker.bind(&mut self.voice, &bound)?;
+                if let Some(c) = detail.as_mut() {
+                    c.voice_ms = lap(&mut clock);
+                }
+                let natural = self.bindings.prepare_local(
+                    bound,
+                    voice,
+                    &self.encoder,
+                    &self.renderer,
+                    (&mut self.head, &mut self.english),
+                    detail.as_mut(),
+                )?;
+                if let (Some(p), Some(c)) = (profile.as_deref_mut(), detail) {
+                    p.chunks.push(c);
+                    clock = Instant::now();
+                }
+                chunks.push(layout::Chunk {
+                    a: chunk.a,
+                    b: chunk.b,
+                    natural,
+                });
+            }
+            self.head.clear_states();
+            Ok(layout::Request {
+                length: chars.len(),
+                chunks,
+                cues: controls.anchors,
+                duration: options.duration,
+                fit: options.fit,
+            })
+        })
+    }
+
+    fn render(&mut self, text: &str, options: &Options) -> Result<(Marked, Measurements)> {
+        let start = Instant::now();
+        options.validate(text)?;
+        let (body, tagged) = self.taiwanese.normalize(text);
+        let mut profile = self.profile_plan.then(PlanProfile::default);
+        let req = self.plan(&body, options, tagged, profile.as_mut(), start)?;
+        let layout_start = profile.as_ref().map(|_| Instant::now());
+        let settings = Sampling::new(self.voice.seed()?, options.steps, options.cfg, !tagged)?;
+        let (mut assembly, layout) = Assembly::scheduled(&req, options.continuity, settings)?;
+        self.bindings.schedule(&req, &layout)?;
+        if let (Some(p), Some(time)) = (&mut profile, layout_start) {
+            p.layout_ms = ms(time);
+        }
+        let mut stats = Measurements {
+            plan_profile: profile,
+            voice_overlap: self.overlap_voice,
+            chunks: req.chunks.len(),
+            plan_ms: ms(start),
+            ..Default::default()
+        };
+        for _ in &req.chunks {
+            let chunk = self
+                .bindings
+                .render_next(&self.encoder, &self.renderer, &mut assembly)?;
+            let r = chunk.sampled.rendered;
+            stats.flow_ms += r.flow_ms;
+            stats.flow_gpu_ms += r.flow_timing.gpu_ms;
+            stats.flow_tensor_dispatches += r.flow_timing.tensor_dispatches;
+            stats.flow_small_dispatches += r.flow_timing.flow_small_dispatches;
+            stats.flow_fused_dispatches += r.flow_timing.flow_fused_dispatches;
+            if let Some(profile) = r.flow_profile {
+                stats.flow_profile.push(profile);
+            }
+            stats.decode_ms += r.decode_ms;
+            stats.score_ms += chunk.sampled.score_ms;
+        }
+        ensure!(self.bindings.is_empty(), "unfinished V2 chunks");
+        let audio = assembly.finish(&self.seal)?;
+        ensure!(audio.input != audio.output, "missing V2 watermark");
+        stats.seal_ms = audio.wall_ms;
+        stats.synthesis_ms = ms(start);
+        Ok((audio, stats))
+    }
+}
+
+fn ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_invalid_requests_before_inference() {
+        let mut req = Options::default();
+        for text in ["", "  ", &"字".repeat(split::MAX_BYTES / 3 + 1)] {
+            assert!(req.validate(text).is_err());
+        }
+        for seconds in [
+            0.,
+            -1.,
+            f64::NAN,
+            f64::INFINITY,
+            MAX_SEAL_SAMPLES as f64 / 16000. + 0.1,
+        ] {
+            req.duration = Some(seconds);
+            assert!(req.validate("甲").is_err());
+        }
+        req.duration = None;
+        for n in [0, 33] {
+            req.steps = n;
+            assert!(req.validate("甲").is_err());
+        }
+        req.steps = 32;
+        req.validate("甲").unwrap();
+        req.cfg = f64::MAX;
+        assert!(req.validate("甲").is_err());
+        assert!(
+            serde_json::from_str::<Options>(r#"{"duration":1,"cfg":0,"steps":7,"steps":1}"#)
+                .is_err()
+        );
+    }
+}

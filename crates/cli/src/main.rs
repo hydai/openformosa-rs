@@ -10,9 +10,13 @@ mod bluemagpie;
 mod rss;
 #[cfg(feature = "ocr")]
 mod sikadeer;
+mod tts_v2;
 
 #[derive(Parser)]
-#[command(version, about = "Local inference for OpenFormosa models")]
+#[command(
+    version,
+    about = "Native Barbet generation, BlackBear speech recognition and BlueMagpie V1/V2 speech synthesis"
+)]
 struct Options {
     #[command(subcommand)]
     command: Command,
@@ -49,6 +53,9 @@ struct Inference {
 enum Command {
     /// BlueMagpie V1 text to 48 kHz PCM16 WAV (experimental).
     Tts(bluemagpie::Options),
+    /// Native BlueMagpie V2 Mandarin, Taiwanese and English to watermarked 16 kHz WAV.
+    #[command(name = "tts-v2")]
+    TtsV2(tts_v2::Options),
     /// SikaDeer OCR with optional line and form checks (experimental).
     #[cfg(feature = "ocr")]
     Ocr(sikadeer::Options),
@@ -141,6 +148,7 @@ fn execute(code: &mut u8) -> Result<()> {
         #[cfg(feature = "ocr")]
         Command::Ocr(args) => sikadeer::run(args, code)?,
         Command::Tts(args) => bluemagpie::run(args, code)?,
+        Command::TtsV2(args) => tts_v2::run(args, code)?,
         Command::Asr(args) => asr::run(args, code)?,
         Command::Blackbear(args) => blackbear::run(args, code)?,
         Command::Inspect { model, prompt } => {

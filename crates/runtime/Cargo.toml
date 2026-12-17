@@ -10,6 +10,7 @@ ocr = []
 flash-validation = []
 
 [dependencies]
+openformosa-g2p = { path = "../g2p" }
 openformosa-pku = { path = "../pku" }
 anyhow.workspace = true
 memmap2 = "0.9"
