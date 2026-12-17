@@ -330,19 +330,20 @@ impl Assembly {
 
     /// Consumes the timeline. Only the complete marked waveform is returned.
     pub fn finish(self, generator: &AudioSeal) -> Result<Marked> {
-        self.finish_with_seal(generator, SealThreads::Four, None)
+        self.finish_with_seal(generator, SealThreads::Four, false, None)
     }
 
     pub(crate) fn finish_with_seal(
         mut self,
         generator: &AudioSeal,
         threads: SealThreads,
+        fused: bool,
         mut profile: Option<&mut SealProfile>,
     ) -> Result<Marked> {
         let (pad, overflow) = self.complete()?;
         let input = digest(&self.wave);
         let start = Instant::now();
-        let samples = generator.apply_with(&self.wave, threads, profile.as_deref_mut())?;
+        let samples = generator.apply_with(&self.wave, threads, fused, profile.as_deref_mut())?;
         let wall_ms = start.elapsed().as_secs_f64() * 1000.;
         if let Some(p) = profile {
             p.finish(wall_ms);

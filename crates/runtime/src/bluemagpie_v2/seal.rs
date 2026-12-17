@@ -118,23 +118,32 @@ impl AudioSeal {
 
     /// Finalize mono 16 kHz audio after all edits, before PCM quantization.
     pub fn apply(&self, samples: &[f32]) -> Result<Vec<f32>> {
-        self.apply_with(samples, SealThreads::Four, None)
+        self.apply_with(samples, SealThreads::Four, false, None)
     }
 
     pub(crate) fn apply_with(
         &self,
         samples: &[f32],
         threads: SealThreads,
+        fused: bool,
         profile: Option<&mut SealProfile>,
     ) -> Result<Vec<f32>> {
+        ensure!(
+            !fused || threads == SealThreads::Four,
+            "fused residual needs four AudioSeal workers"
+        );
         let marked = self.workers(threads)?.install(|| match profile {
-            None => self.generate(samples, |_, _| {}, None),
+            None => self.generate(samples, fused, |_, _| {}, None),
             Some(p) => {
                 p.stages.reserve(35);
                 let mut last = Instant::now();
                 let mut detail = SealDetail::default();
-                let y =
-                    self.generate(samples, |key, _| p.stage(key, &mut last), Some(&mut detail))?;
+                let y = self.generate(
+                    samples,
+                    fused,
+                    |key, _| p.stage(key, &mut last),
+                    Some(&mut detail),
+                )?;
                 p.stage("mix", &mut last);
                 p.detail = detail;
                 Ok(y)
@@ -149,15 +158,17 @@ impl AudioSeal {
         &self,
         samples: &[f32],
         threads: SealThreads,
+        fused: bool,
         trace: impl FnMut(&str, &[f32]) + Send,
     ) -> Result<Vec<f32>> {
         self.workers(threads)?
-            .install(|| self.generate(samples, trace, None))
+            .install(|| self.generate(samples, fused, trace, None))
     }
 
     fn generate(
         &self,
         samples: &[f32],
+        fused: bool,
         mut trace: impl FnMut(&str, &[f32]),
         mut detail: Option<&mut SealDetail>,
     ) -> Result<Vec<f32>> {
@@ -171,7 +182,7 @@ impl AudioSeal {
         let mut c = 32;
         for (i, s) in STRIDES.iter().copied().enumerate() {
             let j = 3 * i + 1;
-            self.residual(&mut x, &format!("enc.{j}"), c, detail.as_deref_mut());
+            self.residual(&mut x, &format!("enc.{j}"), c, fused, detail.as_deref_mut());
             trace(&format!("enc.{j}"), &x);
             activate(&mut x);
             trace(&format!("enc.{}", j + 1), &x);
@@ -206,7 +217,7 @@ impl AudioSeal {
             trace(&key, &x);
             c /= 2;
             let key = format!("dec.{}", j + 2);
-            self.residual(&mut x, &key, c, detail.as_deref_mut());
+            self.residual(&mut x, &key, c, fused, detail.as_deref_mut());
             trace(&key, &x);
         }
         activate(&mut x);
@@ -227,21 +238,35 @@ impl AudioSeal {
         Ok(x)
     }
 
-    fn residual(&self, x: &mut [f32], key: &str, c: usize, mut d: Option<&mut SealDetail>) {
+    fn residual(
+        &self,
+        x: &mut [f32],
+        key: &str,
+        c: usize,
+        fused: bool,
+        mut d: Option<&mut SealDetail>,
+    ) {
         let mut block = d.as_ref().map(|_| profile::Residual {
             channels: c,
             width: x.len() / c,
             ..Default::default()
         });
-        let mut tmp = measure(block.as_mut().map(|p| &mut p.copy_ms), || x.to_vec());
-        measure(block.as_mut().map(|p| &mut p.input_elu_ms), || {
-            activate(&mut tmp)
-        });
+        let mut tmp;
+        let input = if fused {
+            &*x
+        } else {
+            tmp = measure(block.as_mut().map(|p| &mut p.copy_ms), || x.to_vec());
+            measure(block.as_mut().map(|p| &mut p.input_elu_ms), || {
+                activate(&mut tmp)
+            });
+            &tmp
+        };
         let mut y = measure(d.as_deref_mut().map(|p| &mut p.residual_conv_ms), || {
             self.conv_inner(
-                &tmp,
+                input,
                 &format!("{key}.block.1"),
                 [c, 3, 1],
+                fused,
                 block.as_mut().map(|p| &mut p.three),
             )
         });
@@ -253,6 +278,7 @@ impl AudioSeal {
                 &y,
                 &format!("{key}.block.3"),
                 [c / 2, 1, 1],
+                false,
                 block.as_mut().map(|p| &mut p.one),
             )
         });
@@ -264,7 +290,7 @@ impl AudioSeal {
     }
 
     fn conv(&self, x: &[f32], key: &str, c: usize, k: usize, s: usize) -> Vec<f32> {
-        self.conv_inner(x, key, [c, k, s], None)
+        self.conv_inner(x, key, [c, k, s], false, None)
     }
 
     // Keep output initialization and the BLAS reduction identical in all modes.
@@ -273,6 +299,7 @@ impl AudioSeal {
         x: &[f32],
         key: &str,
         [c, k, s]: [usize; 3],
+        fused: bool,
         mut stats: Option<&mut profile::Conv>,
     ) -> Vec<f32> {
         let w = &self.weights[&format!("{key}.weight")];
@@ -287,7 +314,13 @@ impl AudioSeal {
             y
         });
         let cols;
-        let mat = if k == 1 {
+        let mat = if fused {
+            assert_eq!((k, s), (3, 1));
+            cols = measure(stats.as_deref_mut().map(|v| &mut v.fused_ms), || {
+                Self::activated_columns(x, c)
+            });
+            &cols
+        } else if k == 1 {
             x
         } else {
             cols = measure(stats.as_deref_mut().map(|v| &mut v.columns_ms), || {
@@ -299,6 +332,25 @@ impl AudioSeal {
             gemm_into::<true, false>(&mut y, w, mat, [m, t, c * k], [c * k, t, t], false, 1.);
         });
         y
+    }
+
+    // Each channel owns three adjacent rows. Compute ELU just once and
+    // leave the two outer padding values at positive zero, even for n=1.
+    fn activated_columns(x: &[f32], c: usize) -> Vec<f32> {
+        let n = x.len() / c;
+        let mut v = vec![0.; 3 * x.len()];
+        v.par_chunks_exact_mut(3 * n)
+            .zip(x.par_chunks_exact(n))
+            .for_each(|(cols, src)| {
+                let (left, tail) = cols.split_at_mut(n);
+                let (mid, right) = tail.split_at_mut(n);
+                for (dst, &val) in mid.iter_mut().zip(src) {
+                    *dst = elu(val);
+                }
+                left[1..].copy_from_slice(&mid[..n - 1]);
+                right[..n - 1].copy_from_slice(&mid[1..]);
+            });
+        v
     }
 
     // Left padding takes the odd extra tap. The last frame gets zero fill.
@@ -490,6 +542,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn activated_columns_match_each_bit() {
+        for n in [1, 2, 3, 319, 320, 641, 16385] {
+            let mut x = [-0., 0., -100., -0.01, 0.125, -1.25, 7., -7., 1.]
+                .into_iter()
+                .cycle()
+                .take(n * 5)
+                .collect::<Vec<_>>();
+            let got = AudioSeal::activated_columns(&x, 5);
+            activate(&mut x);
+            let expected = AudioSeal::columns(&x, 5, 3, 1);
+            assert_eq!(got.len(), 15 * n);
+            for (a, b) in got.iter().zip(expected) {
+                assert_eq!(a.to_bits(), b.to_bits(), "width {n}");
+            }
+        }
+    }
+
     // Diagnostic controls. The two extended signals are repeated input
     // samples, not newly synthesized speech or service-time benchmarks.
     #[test]
@@ -530,7 +600,7 @@ mod tests {
                 let (frames, x, expected) = &cases[(i + round) % 3];
                 let mut p = SealProfile::default();
                 let now = Instant::now();
-                let y = model.apply_with(x, SealThreads::Four, Some(&mut p))?;
+                let y = model.apply_with(x, SealThreads::Four, false, Some(&mut p))?;
                 let seal_ms = now.elapsed().as_secs_f64() * 1000.;
                 p.finish(seal_ms);
                 let hash =
@@ -569,9 +639,13 @@ mod tests {
                 .map(|v| f32::from_le_bytes(*v))
                 .collect::<Vec<_>>();
             assert_eq!(x.len(), case["samples"].as_u64().unwrap() as usize);
-            for threads in [SealThreads::Four, SealThreads::Eight] {
+            for (threads, fused) in [
+                (SealThreads::Four, false),
+                (SealThreads::Four, true),
+                (SealThreads::Eight, false),
+            ] {
                 let mut seen = std::collections::BTreeSet::new();
-                let y = model.run(&x, threads, |key, data| {
+                let y = model.run(&x, threads, fused, |key, data| {
                     assert!(seen.insert(key.to_string()));
                     let gold = if key == "signal" {
                         &case["signal"]
@@ -586,9 +660,20 @@ mod tests {
                 // Never return it to a caller as successfully marked speech.
                 let mut p = SealProfile::default();
                 let t = Instant::now();
-                let result = model.apply_with(&x, threads, Some(&mut p));
+                let result = model.apply_with(&x, threads, fused, Some(&mut p));
                 p.finish(t.elapsed().as_secs_f64() * 1000.);
                 assert_eq!(p.stages.len(), 35);
+                assert_eq!(p.detail.blocks.len(), 8);
+                for b in &p.detail.blocks {
+                    if fused {
+                        assert_eq!(
+                            (b.copy_ms, b.input_elu_ms, b.three.columns_ms),
+                            (0., 0., 0.)
+                        );
+                    } else {
+                        assert_eq!(b.three.fused_ms, 0.);
+                    }
+                }
                 assert_eq!(p.stages.last().unwrap().name, "mix");
                 assert!(p.other_ms >= 0.);
                 assert_eq!(
@@ -598,12 +683,15 @@ mod tests {
                 if x == y {
                     assert_eq!(name, "edge-1");
                     assert!(result.is_err());
-                    assert!(model.apply_with(&x, threads, None).is_err());
+                    assert!(model.apply_with(&x, threads, fused, None).is_err());
                 } else {
                     assert_eq!(hash(&result?), case["output"]);
-                    assert_eq!(hash(&model.apply_with(&x, threads, None)?), case["output"]);
+                    assert_eq!(
+                        hash(&model.apply_with(&x, threads, fused, None)?),
+                        case["output"]
+                    );
                 }
-                eprintln!("{name} {threads:?} OK");
+                eprintln!("{name} {threads:?} fused={fused} OK");
             }
         }
         Ok(())
@@ -637,7 +725,7 @@ mod tests {
             for pass in 0..=trials {
                 let start = std::time::Instant::now();
                 let mut now = start;
-                let y = model.run(&x, SealThreads::Four, |key, _| {
+                let y = model.run(&x, SealThreads::Four, false, |key, _| {
                     if pass > 0 {
                         *totals.entry(key.to_string()).or_default() +=
                             now.elapsed().as_secs_f64() * 1000.;

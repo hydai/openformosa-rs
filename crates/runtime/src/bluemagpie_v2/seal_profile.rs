@@ -24,6 +24,7 @@ pub struct SealDetail {
 pub struct Conv {
     pub bias_ms: f64,
     pub columns_ms: f64,
+    pub fused_ms: f64,
     pub gemm_ms: f64,
 }
 
