@@ -7,6 +7,7 @@ pub mod flash;
 #[cfg(feature = "ocr")]
 pub mod sikadeer;
 pub use artifact::*;
+pub use bluemagpie::noise::TtsRng;
 
 mod graph;
 mod ops;

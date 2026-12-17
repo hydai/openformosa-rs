@@ -81,10 +81,13 @@ pub(super) struct Options {
     /// Read one {"text":...,"output":...,"options":{...}} request per stdin line.
     /// With --flow-out-tile 16x32-long, a line can set "flow_out_tile":"inherit"
     /// to use the original projection for that utterance only.
-    #[arg(long,conflicts_with_all=["text","output","seed","steps","cfg","duration","max_chars","fit","continuity"])]
+    #[arg(long,conflicts_with_all=["text","output","seed","rng","steps","cfg","duration","max_chars","fit","continuity"])]
     batch: bool,
     #[arg(long, allow_negative_numbers = true, default_value_t = 17)]
     seed: i64,
+    /// Normal draws for the pinned PyTorch 2.11 reference. MPS requires Metal.
+    #[arg(long, default_value = "cpu", value_parser = super::rng_parser())]
+    rng: openformosa_rs_runtime::TtsRng,
     #[arg(long, default_value_t = 8)]
     steps: usize,
     #[arg(long, default_value_t = 2.5)]
@@ -186,7 +189,7 @@ impl Request {
         let receipt = wav::save(&self.output, &audio)?;
         let wav_ms = saving.map(|t| t.elapsed().as_secs_f64() * 1000.);
         let mut row = json!({
-            "ok":true,"backend":model.backend(),"voice_backend":model.voice_backend(),"seed":self.options.seed,"steps":self.options.steps,
+            "ok":true,"backend":model.backend(),"voice_backend":model.voice_backend(),"seed":self.options.seed,"rng":self.options.rng,"steps":self.options.steps,
             "cfg":self.options.cfg,"sample_rate":16000,"samples":audio.samples.len(),
             "pad":audio.pad,"overflow":audio.overflow,"audio_sha256":audio.output,
             "watermark":"AudioSeal","wav":receipt,"timing":stats,
@@ -252,6 +255,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             output: args.output.context("missing output")?,
             options: Settings {
                 seed: args.seed,
+                rng: args.rng,
                 steps: args.steps,
                 cfg: args.cfg,
                 max_chars: args.max_chars,
@@ -382,6 +386,33 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rng_is_a_strict_per_request_setting() {
+        use clap::Parser;
+        use openformosa_rs_runtime::TtsRng;
+        let mut row = json!({"text":"早安","output":"out.wav"});
+        let parse = |x: &Value| serde_json::from_value::<Request>(x.clone()).map(|r| r.options.rng);
+        assert_eq!(parse(&row).unwrap(), TtsRng::Cpu);
+        row["options"] = json!({"rng":"mps"});
+        assert_eq!(parse(&row).unwrap(), TtsRng::Mps);
+        for bad in [json!("metal"), json!(1), Value::Null] {
+            row["options"]["rng"] = bad;
+            assert!(parse(&row).is_err());
+        }
+        assert!(
+            crate::Options::try_parse_from([
+                "openformosa-rs",
+                "tts-v2",
+                "--assets",
+                ".",
+                "--batch",
+                "--rng",
+                "mps"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn automatic_backend_is_distinct_from_manual_gpu_controls() {

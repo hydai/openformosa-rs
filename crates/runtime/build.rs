@@ -5,6 +5,22 @@ fn main() {
     println!("cargo:rerun-if-changed=src/flash/spectrum.cpp");
     println!("cargo:rerun-if-changed=vendor/pocketfft/pocketfft_hdronly.h");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/bluemagpie/noise.mm");
+        cc::Build::new()
+            .cpp(true)
+            .std("c++17")
+            .file("src/bluemagpie/noise.mm")
+            .flag("-fobjc-arc")
+            .flag("-fobjc-arc-exceptions")
+            .compile("openformosa_noise");
+        for framework in [
+            "Foundation",
+            "Metal",
+            "MetalPerformanceShaders",
+            "MetalPerformanceShadersGraph",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
         cc::Build::new()
             .cpp(true)
             .std("c++17")

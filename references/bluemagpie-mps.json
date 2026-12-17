@@ -1,0 +1,118 @@
+{
+  "v1": {
+    "torch": "2.15.0",
+    "revision": "d0f2af8b66b20da4baa50644c0cd3f887a2eae2e",
+    "patches": [
+      {
+        "seed": 314159,
+        "count": 6144,
+        "sha256": "0376a11ef217f8daf42b37b60667c1c6dec9467bea4b0b60c22d7bfce8a2de92"
+      },
+      {
+        "seed": 0,
+        "count": 40960,
+        "sha256": "5dba918f3db3445c98ed5a38b5f9869ccc755f35556e1f59b496639c994d00d3"
+      },
+      {
+        "seed": 42,
+        "count": 4608,
+        "sha256": "53f6bd355a0e4b0ce147fbd1c92401ebd7571c09c927e637dbed44be5150a7e1"
+      },
+      {
+        "seed": 4294967295,
+        "count": 65536,
+        "sha256": "f1c64e591aaa01267442d7b49bf7de9b0ed64df81238ebb7cad554e06c8bcec8"
+      }
+    ]
+  },
+  "v2": {
+    "torch": "2.11.0",
+    "revision": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+    "speaker": [
+      {
+        "seed": 17,
+        "count": 192,
+        "sha256": "a6f33b9b7f3329fd6516e40dfd84d219382a71f301cbaf67df8bb73efe47eb91"
+      },
+      {
+        "seed": 0,
+        "count": 192,
+        "sha256": "669884754f234d5b46171d1c6717caae41dabbe03bc1e6e91df29244141bee86"
+      },
+      {
+        "seed": 42,
+        "count": 192,
+        "sha256": "9da2c854b4e331eb9cc75fd8fc03739fdc9ad4e42c756adad98800f99ad9b177"
+      },
+      {
+        "seed": 2147483647,
+        "count": 192,
+        "sha256": "d9a41c84dd2b5726da6419df97e06526d8f9e9f4fb7083869b15fa735fe0128b"
+      }
+    ],
+    "scaled": [
+      {
+        "seed": 17,
+        "count": 192,
+        "sha256": "906cc7c2ababd8567d7affd7de005c88f7ed673b21f1d196d92fe033b1ef8317"
+      },
+      {
+        "seed": 0,
+        "count": 192,
+        "sha256": "c415d99292805b6c2d642bf53348e76582f8eb3aab6540bd6b0b59d8392ac9fd"
+      },
+      {
+        "seed": 42,
+        "count": 192,
+        "sha256": "35efee07194ee19e3741aa0295e82bfef0ccf0b70b8aecdc3ed5eccf822f96ca"
+      },
+      {
+        "seed": 2147483647,
+        "count": 192,
+        "sha256": "21fd3f91d7d10f89bb7460bba5b58c8c998025f9b2c12b027ffcaf8ed0590a2e"
+      }
+    ],
+    "flow": [
+      {
+        "seed": 17,
+        "count": 4128,
+        "sha256": "e2526fa4b32b5ad044c79067b8c39b0088711efa2f36ec5edd3836a61a65d321"
+      },
+      {
+        "seed": 0,
+        "count": 5568,
+        "sha256": "6c07d32fc3efc701a2b1f2a4e90b2ee22396e6c247150748d9425306de1b4fc7"
+      },
+      {
+        "seed": 42,
+        "count": 4416,
+        "sha256": "672594a0eb9d702baa343bf333bd47b0d1a4183d8e50fb58e5cd4400493e402e"
+      },
+      {
+        "seed": 42,
+        "count": 4448,
+        "sha256": "a58502d17f12ba82449ba3036a473289ef289508f352cac849f30e637719c757"
+      },
+      {
+        "seed": -1,
+        "count": 32,
+        "sha256": "3ad0437f4f3a92fdc29d132489213e20f1eed12aa2fba4671103651a7eefe865"
+      },
+      {
+        "seed": 4294967313,
+        "count": 4128,
+        "sha256": "61d84f7a641f9d1ccaf5efd573650e36af86cd455ca80230a9d6ebfe998f77e1"
+      },
+      {
+        "seed": 4294975214,
+        "count": 1664,
+        "sha256": "969fd2a51f71fb0f833a0d9262f85f593a203a6d5b28a949dd0fe8408b434f99"
+      },
+      {
+        "seed": 9223372036854775807,
+        "count": 32768,
+        "sha256": "d10c72dee1475ee8c6075e47cc5da9ce0d05544ed4cff3edf8f8035619c209f8"
+      }
+    ]
+  }
+}

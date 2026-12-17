@@ -1,7 +1,10 @@
 //! Frozen, description-free BlueMagpie V2 speaker prior.
 use super::*;
-use crate::bluemagpie::noise::Noise;
 use crate::bluemagpie_v2::voice_ops::{BLOCKS, STEPS, VoiceOp, WIDTH};
+use crate::{
+    TtsRng,
+    bluemagpie::noise::{Noise, mps_v2},
+};
 
 pub struct VoiceOutput {
     pub embedding: Vec<f32>,
@@ -48,11 +51,20 @@ impl VoicePrior {
     }
     /// One random voice per utterance. Only the low 31 seed bits are used.
     pub fn sample_voice(&self, seed: u32, trace: bool) -> Result<VoiceOutput> {
+        self.sample_with_rng(seed, trace, TtsRng::Cpu)
+    }
+
+    pub(crate) fn sample_with_rng(
+        &self,
+        seed: u32,
+        trace: bool,
+        rng: TtsRng,
+    ) -> Result<VoiceOutput> {
         match &self.inner {
-            Backend::Cpu(cpu) => cpu.sample_voice(seed, trace),
+            Backend::Cpu(cpu) => cpu.sample_voice(seed, trace, rng),
             #[cfg(target_os = "macos")]
             Backend::Metal(metal) => {
-                objc2::rc::autoreleasepool(|_| metal.sample_voice(seed, trace))
+                objc2::rc::autoreleasepool(|_| metal.sample_voice(seed, trace, rng))
             }
         }
     }
@@ -61,6 +73,7 @@ impl VoicePrior {
         &'s mut self,
         scope: &'s std::thread::Scope<'s, 'env>,
         seed: u32,
+        rng: TtsRng,
     ) -> Result<std::thread::ScopedJoinHandle<'s, Result<VoiceOutput>>> {
         let cpu = match &mut self.inner {
             Backend::Cpu(cpu) => cpu,
@@ -69,14 +82,21 @@ impl VoicePrior {
         };
         Ok(std::thread::Builder::new()
             .name("v2-voice".into())
-            .spawn_scoped(scope, move || cpu.sample_voice(seed & 0x7fff_ffff, false))?)
+            .spawn_scoped(scope, move || cpu.sample_voice(seed, false, rng))?)
     }
 }
 
-fn noise(seed: u32) -> [f32; WIDTH] {
-    Noise::new(seed & 0x7fff_ffff)
-        .normal::<WIDTH>()
-        .map(|v| v * 0.6)
+fn noise(seed: u32, rng: TtsRng) -> Result<[f32; WIDTH]> {
+    let seed = seed & 0x7fff_ffff;
+    let raw = match rng {
+        TtsRng::Cpu => Noise::new(seed).normal::<WIDTH>(),
+        TtsRng::Mps => {
+            let mut x = [0.; WIDTH];
+            mps_v2(u64::from(seed), &mut x)?;
+            x
+        }
+    };
+    Ok(raw.map(|v| v * 0.6))
 }
 
 fn normalize(x: &[f32]) -> Result<Vec<f32>> {
@@ -112,14 +132,14 @@ impl<E: Engine> Prior<E> {
         Ok(Self { engine, weights })
     }
 
-    fn sample_voice(&self, seed: u32, trace: bool) -> Result<VoiceOutput> {
+    fn sample_voice(&self, seed: u32, trace: bool, rng: TtsRng) -> Result<VoiceOutput> {
         let start = Instant::now();
         let schedule = self
             .weights
             .get("voice.schedule")
             .context("voice weights missing")?;
         let mut path = self.engine.zeros((2 * STEPS + 1) * WIDTH)?;
-        path.write(&noise(seed));
+        path.write(&noise(seed, rng)?);
         let hidden = self.engine.zeros(D)?;
         let norm = self.engine.zeros(D)?;
         let wide = self.engine.zeros(2 * D)?;
@@ -169,8 +189,29 @@ impl<E: Engine> Prior<E> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires Metal, no model files"]
+    fn mps_rng_v2_speaker_and_temperature() -> Result<()> {
+        use crate::bluemagpie::noise::fixtures;
+        use crate::bluemagpie_v2::assembly::digest;
+        for row in fixtures("v2", "speaker") {
+            let mut x = [0.; WIDTH];
+            mps_v2(row["seed"].as_u64().unwrap(), &mut x)?;
+            assert_eq!(digest(&x), row["sha256"], "{row}");
+        }
+        for row in fixtures("v2", "scaled") {
+            let seed = row["seed"].as_u64().unwrap() as u32;
+            let x = noise(seed, TtsRng::Mps)?;
+            assert_eq!(digest(&x), row["sha256"], "{row}");
+            assert_eq!(x, noise(seed | (1 << 31), TtsRng::Mps)?);
+        }
+        Ok(())
+    }
+
     #[test]
     fn voice_seed_and_norm_boundaries() {
+        let noise = |seed| super::noise(seed, TtsRng::Cpu).unwrap();
         let x = noise(17);
         assert_eq!(x, noise((1 << 31) + 17));
         assert_ne!(x, noise(0));

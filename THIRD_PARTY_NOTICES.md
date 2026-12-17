@@ -28,6 +28,7 @@
 | 來源 | 適用部分及授權 |
 |---|---|
 | pocketfft | Flash 的原始 C++ 標頭。[版本](crates/runtime/vendor/pocketfft/README.md) · [條款](crates/runtime/vendor/pocketfft/LICENSE) |
+| PyTorch MPS | BlueMagpie 依固定版本重寫 FP32 常態取樣。[2.15 的 Metal 核心](https://github.com/pytorch/pytorch/blob/d0f2af8b66b20da4baa50644c0cd3f887a2eae2e/aten/src/ATen/native/mps/kernels/Distributions.metal)與[Philox](https://github.com/pytorch/pytorch/blob/d0f2af8b66b20da4baa50644c0cd3f887a2eae2e/c10/metal/random.h)、[2.11 的 MPSGraph](https://github.com/pytorch/pytorch/blob/70d99e998b4955e0049d13a98d77ae1b14db1f45/aten/src/ATen/native/mps/operations/Distributions.mm)與[狀態初始化](https://github.com/pytorch/pytorch/blob/70d99e998b4955e0049d13a98d77ae1b14db1f45/aten/src/ATen/mps/MPSGeneratorImpl.mm)。上游 Objective-C++ 檔案標示 Copyright © 2022 Apple Inc.。[PyTorch 授權](crates/runtime/vendor/attention/LICENSE) |
 | PyTorch 和 Arm Optimized Routines | 指數近似與歸約順序。[改寫說明](crates/runtime/vendor/attention/NOTICE.md) · [PyTorch](crates/runtime/vendor/attention/LICENSE) · [Arm](licenses/arm-optimized-routines/LICENSE) |
 | SLEEF | 音色和浮水印數學函式。[改寫說明](crates/runtime/vendor/voice/NOTICE.md) · [BSL-1.0](crates/runtime/vendor/voice/LICENSE) |
 | AudioSeal | Meta 的浮水印生成器與模型，原生版本重寫卷積與循環層。[說明](crates/runtime/vendor/audioseal/NOTICE.md) · [MIT](crates/runtime/vendor/audioseal/LICENSE) |

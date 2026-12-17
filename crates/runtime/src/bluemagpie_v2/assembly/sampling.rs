@@ -1,9 +1,10 @@
-//! Construct the released CPU FP32 flow inputs directly from the score.
+//! Construct the released FP32 flow inputs directly from the score.
 //! Previously generated frames participate in the random draw but have zero
 //! tail weight. The fresh score alone determines the next chunk's prefix.
 use super::{Assembly, Conditions, MAX_FRAMES, PREFIX, Rendered, Renderer, Timing, WIDTH, digest};
 use crate::{
-    bluemagpie::noise::Noise,
+    TtsRng,
+    bluemagpie::noise::{Noise, mps_v2},
     bluemagpie_v2::acoustic::{ScoreInput, Unit},
 };
 use anyhow::{Result, ensure};
@@ -16,7 +17,8 @@ const FEATURES: usize = 768;
 /// Fixed settings and per-utterance state. The CPU generator consumes the
 /// low 32 bits of the acoustic seed, independently of the speaker prior.
 pub struct Sampling {
-    seed: u32,
+    seed: u64,
+    rng: TtsRng,
     steps: usize,
     cfg: f64,
     tail: bool,
@@ -26,12 +28,23 @@ pub struct Sampling {
 
 impl Sampling {
     pub fn new(seed: u32, steps: usize, cfg: f64, tail: bool) -> Result<Self> {
+        Self::with_rng(u64::from(seed), TtsRng::Cpu, steps, cfg, tail)
+    }
+
+    pub(crate) fn with_rng(
+        seed: u64,
+        rng: TtsRng,
+        steps: usize,
+        cfg: f64,
+        tail: bool,
+    ) -> Result<Self> {
         ensure!(
             (1..=32).contains(&steps) && (cfg as f32).is_finite(),
             "invalid V2 sampling parameters"
         );
         Ok(Self {
             seed,
+            rng,
             steps,
             cfg,
             tail,
@@ -52,13 +65,24 @@ impl Sampling {
                 && units.iter().map(|u| u.ticks).sum::<usize>() == ticks,
             "invalid V2 sampling timeline"
         );
-        let seed = self.seed.wrapping_add((index as u32).wrapping_mul(7919));
         let frames = prefix + ticks / 2;
-        let mut rng = Noise::new(seed);
-        let mut noise = Vec::with_capacity(frames * WIDTH);
-        for _ in 0..frames {
-            noise.extend(rng.normal::<WIDTH>());
-        }
+        let seed = self.seed.wrapping_add((index as u64).wrapping_mul(7919));
+        let (seed, noise) = match self.rng {
+            TtsRng::Cpu => {
+                let mut rng = Noise::new(seed as u32);
+                let mut noise = Vec::with_capacity(frames * WIDTH);
+                for _ in 0..frames {
+                    noise.extend(rng.normal::<WIDTH>());
+                }
+                (u64::from(seed as u32), noise)
+            }
+            TtsRng::Mps => {
+                // One randn([1,T,32]) call, including the previous chunk's prefix.
+                let mut noise = vec![0.; frames * WIDTH];
+                mps_v2(seed, &mut noise)?;
+                (seed, noise)
+            }
+        };
         let mut weights = vec![0.; frames];
         if self.tail {
             tail_weights(units, &mut weights[prefix..]);
@@ -83,7 +107,7 @@ impl Sampling {
 }
 
 struct Draw {
-    seed: u32,
+    seed: u64,
     noise: Vec<f32>,
     weights: Vec<f32>,
     scale: Vec<f32>,
@@ -124,7 +148,7 @@ fn tail_weights(units: &[Unit], out: &mut [f32]) {
 pub struct SamplingTrace {
     pub frames: usize,
     pub prefix: usize,
-    seed: u32,
+    seed: u64,
     tail: bool,
     noise: String,
     weights: String,
@@ -237,6 +261,27 @@ mod tests {
                 stress: 0,
             })
             .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires Metal, no model files"]
+    fn mps_rng_v2_flow_full_seed_and_prefix() -> Result<()> {
+        for row in crate::bluemagpie::noise::fixtures("v2", "flow") {
+            let seed = row["seed"].as_i64().unwrap() as u64;
+            let frames = row["count"].as_u64().unwrap() as usize / WIDTH;
+            let (initial, index, prefix) = if seed == u64::from(u32::MAX) + 7919 {
+                (u64::from(u32::MAX), 1, 2)
+            } else {
+                (seed, 0, 0)
+            };
+            let s = Sampling::with_rng(initial, TtsRng::Mps, 8, 2.5, true)?;
+            let ticks = (frames - prefix) * 2;
+            let draw = s.draw(index, &units(&[ticks as i32]), prefix, ticks)?;
+            assert_eq!(draw.seed, seed);
+            assert_eq!(digest(&draw.noise), row["sha256"], "{row}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -37,6 +37,9 @@ pub(super) struct Options {
     /// Reuse this seed at the beginning of each text chunk.
     #[arg(long, default_value_t = 314159)]
     seed: u32,
+    /// Normal draws for the pinned PyTorch 2.15 reference. MPS requires Metal.
+    #[arg(long, default_value = "cpu", value_parser = super::rng_parser())]
+    rng: openformosa_rs_runtime::TtsRng,
     #[arg(long, default_value_t = 10)]
     steps: usize,
     #[arg(long, default_value_t = 2.)]
@@ -71,6 +74,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 2;
     let opt = bluemagpie::Options {
         seed: args.seed,
+        rng: args.rng,
         steps: args.steps,
         cfg: args.cfg,
         max_patches: args.max_patches,
@@ -129,7 +133,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         "{}",
         json!({"model":"bluemagpie-v1","backend":model.backend,"fallback":model.fallback,
         "tensor_ops":model.tensor_ops,"flow_tile":tile,"audio_vae":"cpu","research_speaker_b":args.research_speaker_b,
-        "seed":args.seed,"steps":args.steps,"cfg":args.cfg,"max_patches":args.max_patches,"max_chars":args.max_chars,
+        "seed":args.seed,"rng":args.rng,"steps":args.steps,"cfg":args.cfg,"max_patches":args.max_patches,"max_chars":args.max_chars,
         "sample_rate":SAMPLE_RATE,"samples":speech.audio.len(),"seconds":seconds,"wav_sha256":sha256(&wav),
         "peak":speech.audio.iter().copied().map(f32::abs).fold(0.,f32::max),
         "clipped":speech.audio.iter().filter(|x|x.abs()>=1.).count(),"capped":capped,"chunks":speech.chunks,
@@ -137,6 +141,37 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         "peak_rss_bytes":super::rss::peak_rss_bytes()})
     );
     Ok(())
+}
+
+#[test]
+fn rng_does_not_follow_the_inference_device() {
+    use clap::Parser;
+    use openformosa_rs_runtime::TtsRng;
+    let parse = |args: &[&str]| {
+        let cli = crate::Options::try_parse_from(
+            [
+                "openformosa-rs",
+                "tts",
+                "--model",
+                ".",
+                "--output",
+                "out.wav",
+                "--text",
+                "早安",
+                "--device",
+                "metal",
+            ]
+            .into_iter()
+            .chain(args.iter().copied()),
+        )?;
+        let crate::Command::Tts(opts) = cli.command else {
+            unreachable!()
+        };
+        Ok::<_, clap::Error>(opts.rng)
+    };
+    assert_eq!(parse(&[]).unwrap(), TtsRng::Cpu);
+    assert_eq!(parse(&["--rng", "mps"]).unwrap(), TtsRng::Mps);
+    assert!(parse(&["--rng", "metal"]).is_err());
 }
 
 #[test]

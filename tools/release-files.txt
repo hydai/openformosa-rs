@@ -66,6 +66,8 @@ crates/runtime/src/bluemagpie/acoustic.metal
 crates/runtime/src/bluemagpie/acoustic.rs
 crates/runtime/src/bluemagpie/mini.rs
 crates/runtime/src/bluemagpie/mod.rs
+crates/runtime/src/bluemagpie/noise.metal
+crates/runtime/src/bluemagpie/noise.mm
 crates/runtime/src/bluemagpie/noise.rs
 crates/runtime/src/bluemagpie/ops.rs
 crates/runtime/src/bluemagpie/tests.rs
@@ -230,6 +232,7 @@ references/blackbear-flash.json
 references/blackbear-layout.json
 references/blackbear-sutian.json
 references/bluemagpie-export.json
+references/bluemagpie-mps.json
 references/bluemagpie-v1.json
 references/bluemagpie-v2-binding.json
 references/bluemagpie-v2-decoder.json

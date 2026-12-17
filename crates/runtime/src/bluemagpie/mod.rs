@@ -9,7 +9,7 @@ mod text;
 mod vae;
 mod weights;
 use crate::{
-    HIDDEN, Timing,
+    HIDDEN, Timing, TtsRng,
     graph::{Graph, Input, Network},
     ops::Engine,
 };
@@ -28,6 +28,7 @@ pub const SAMPLES_PER_PATCH: usize = 7680;
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub seed: u32,
+    pub rng: TtsRng,
     pub steps: usize,
     pub cfg: f32,
     pub max_patches: usize,
@@ -37,6 +38,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 314159,
+            rng: TtsRng::Cpu,
             steps: 10,
             cfg: 2.,
             max_patches: 160,
@@ -303,7 +305,7 @@ impl<E: Engine> Native<E> {
         let mut h = adapted[(n - 1) * 2048..].to_vec();
         voice.apply(&mut h);
         let mut r = residual[(n - 1) * 2048..].to_vec();
-        let mut noise = noise::Noise::new(options.seed);
+        let mut noise = noise::Patches::new(options.rng, options.seed, options.max_patches)?;
         let mut latent = vec![];
         let mut flow = Timing::default();
         let mut flow_ms = 0.;
@@ -317,7 +319,7 @@ impl<E: Engine> Native<E> {
             } else {
                 &latent[latent.len() - 256..]
             };
-            let z = noise.patch();
+            let z = noise.patch(step);
             #[cfg(test)]
             {
                 out.trace.entry("mu").or_default().extend_from_slice(&mu);

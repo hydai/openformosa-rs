@@ -25,6 +25,7 @@ use super::{
     plain::Plain,
     rules, split,
 };
+use crate::TtsRng;
 use anyhow::{Context, Result, ensure};
 use pronunciation::MandarinReader;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,7 @@ pub enum VoiceDevice {
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     pub seed: i64,
+    pub rng: TtsRng,
     pub steps: usize,
     pub cfg: f64,
     pub max_chars: usize,
@@ -59,6 +61,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 17,
+            rng: TtsRng::Cpu,
             steps: 8,
             cfg: 2.5,
             max_chars: 60,
@@ -410,6 +413,7 @@ impl Synthesizer {
                 &mut self.prior,
                 scope,
                 options.seed as u32,
+                options.rng,
                 self.overlap_voice,
             )?;
             if let Some(p) = profile.as_deref_mut() {
@@ -512,7 +516,17 @@ impl Synthesizer {
         let mut profile = self.profile_plan.then(PlanProfile::default);
         let req = self.plan(&body, options, tagged, profile.as_mut(), start)?;
         let layout_start = profile.as_ref().map(|_| Instant::now());
-        let settings = Sampling::new(self.voice.seed()?, options.steps, options.cfg, !tagged)?;
+        ensure!(
+            self.voice.seed()? == options.seed as u32,
+            "V2 speaker seed mismatch"
+        );
+        let settings = Sampling::with_rng(
+            options.seed as u64,
+            options.rng,
+            options.steps,
+            options.cfg,
+            !tagged,
+        )?;
         let (mut assembly, layout) = Assembly::scheduled(&req, options.continuity, settings)?;
         assembly.flow_output = Some(output);
         self.bindings.schedule(&req, &layout)?;

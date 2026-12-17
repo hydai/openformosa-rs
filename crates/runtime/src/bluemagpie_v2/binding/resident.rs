@@ -1,5 +1,6 @@
 //! One description-free speaker and one recording condition per V2 utterance.
 use super::{Request, TAG};
+use crate::TtsRng;
 use crate::bluemagpie_v2::{
     acoustic::{VOICE_SIZE, VoiceOutput, VoicePrior},
     assembly::digest,
@@ -61,8 +62,8 @@ struct Active {
     values: Vec<f32>,
 }
 
-/// The speaker uses 31 seed bits. Retain all 32 bits to check the separate
-/// flow schedule, including negative and wrapped seeds.
+/// Retain the low 32 bits for the CPU schedule and the speaker check.
+/// The MPS Flow schedule takes the full seed directly from the request.
 pub struct ResidentVoice {
     pristine: Recording,
     active: Option<Active>,
@@ -73,7 +74,7 @@ type Task<'s> = ScopedJoinHandle<'s, Result<VoiceOutput>>;
 /// One job per utterance. Never send an encoder, Metal device, input
 /// string or previously generated speaker across the thread boundary.
 pub(crate) enum VoiceSchedule<'s> {
-    Serial(&'s VoicePrior, Option<u32>),
+    Serial(&'s VoicePrior, Option<u32>, TtsRng),
     Concurrent(Option<(u32, Task<'s>)>),
 }
 
@@ -82,12 +83,13 @@ impl<'s> VoiceSchedule<'s> {
         prior: &'s mut VoicePrior,
         scope: &'s Scope<'s, 'env>,
         seed: u32,
+        rng: TtsRng,
         overlap: bool,
     ) -> Result<Self> {
         Ok(if overlap {
-            Self::Concurrent(Some((seed, prior.spawn_cpu(scope, seed)?)))
+            Self::Concurrent(Some((seed, prior.spawn_cpu(scope, seed, rng)?)))
         } else {
-            Self::Serial(prior, Some(seed))
+            Self::Serial(prior, Some(seed), rng)
         })
     }
 
@@ -97,8 +99,11 @@ impl<'s> VoiceSchedule<'s> {
         req: &Request,
     ) -> Result<Speaker<'a, 's>> {
         match self {
-            Self::Serial(prior, seed) => {
-                Ok(Speaker::Ready(resident.bind(prior, seed.take(), req)?.0))
+            Self::Serial(prior, seed, rng) => {
+                let (values, _) = resident.bind_with(&prior.backend, seed.take(), req, |seed| {
+                    prior.sample_with_rng(seed, false, *rng)
+                })?;
+                Ok(Speaker::Ready(values))
             }
             Self::Concurrent(task) => match task.take() {
                 Some((seed, job)) => Ok(Speaker::Pending {
@@ -331,7 +336,7 @@ mod tests {
         for (tag, seed, values) in [(TAG, 0x80000011, &taiwanese), ("", 17, &expected)] {
             req.tag = tag.into();
             std::thread::scope(|scope| -> Result<()> {
-                let mut run = VoiceSchedule::start(&mut prior, scope, seed, true)?;
+                let mut run = VoiceSchedule::start(&mut prior, scope, seed, TtsRng::Cpu, true)?;
                 let (first, work) = run.bind(&mut s, &req)?.resolve(&req)?;
                 assert!(work > 0.);
                 assert_eq!(first, values);

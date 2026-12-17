@@ -12,6 +12,16 @@ mod rss;
 mod sikadeer;
 mod tts_v2;
 
+fn rng_parser() -> impl clap::builder::TypedValueParser<Value = openformosa_rs_runtime::TtsRng> {
+    use clap::builder::{PossibleValuesParser, TypedValueParser};
+    use openformosa_rs_runtime::TtsRng;
+    PossibleValuesParser::new(["cpu", "mps"]).map(|s| match s.as_str() {
+        "cpu" => TtsRng::Cpu,
+        "mps" => TtsRng::Mps,
+        _ => unreachable!(),
+    })
+}
+
 #[derive(Parser)]
 #[command(
     version,
