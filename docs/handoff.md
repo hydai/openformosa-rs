@@ -1,6 +1,6 @@
 # openformosa-rs 交接
 
-2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 仍在驗證 V2 整句效能。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並完成 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 查找開發與實驗歷史
 
@@ -57,6 +57,8 @@ python3 -B tools/check_release.py
 
 Flash 下次先在沒有 Metal 4 的 Mac 上跑 [D103](records/2026-12-17-flash-optimizations.md) 的 `--ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 
-依 [D104](records/2026-12-17-resident-gaps.md) 與 [D83、D97](decisions.md)，先用 V2 現有的 TensorOps、16×32 分塊及並行音色選項重跑[單段與多段基準](records/milestones.md#phase-5)，觀察不同句長與請求間隔下的耗時與加印 WAV。V1 的小矩陣實驗已通過四組參考測試，下一步擴大自然停止和長句檢查。SikaDeer 的四執行緒實驗接近打平，需量測不同解析度與版面的效果。兩個實驗只在隔離副本套用補丁。
+[D105–D107](records/2026-12-17-resident-optimizations.md) 已將 V2 和 V1 的自動後端選擇、AudioVAE 與 SikaDeer CPU 優化整合至正式程式。測首頁的 V1、V2 GPU 要在 `compare_demos.py` 指定 `--tts-auto`，只測語音模型。省略會走一般 Metal，方便對照。D104 補丁只適用於整合前的 `c227de6`。
+
+下一步在沒有 Metal 4 的 Mac 驗證語音合成自動回退、低記憶體機型載入模型時的資源用量，以及 OCR 遇到不同解析度時的時間和數值容差。長文的音質與自然停止仍要獨立驗收。
 
 發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。

@@ -70,11 +70,11 @@ out=$(mktemp -d .local/demo.XXXXXXXX)
 line='早安，今天我們一起去花蓮看海。'
 
 target/release/openformosa-rs tts --model .local/magpie-fp32 \
-  --device metal --text "$line" --seed 314159 --steps 10 --cfg 2 --output "$out/v1.wav"
+  --device auto --text "$line" --seed 314159 --steps 10 --cfg 2 --output "$out/v1.wav"
 afplay "$out/v1.wav"
 
 target/release/openformosa-rs tts-v2 --assets .local \
-  --device metal --text "$line" --seed 17 --steps 8 --cfg 2.5 --output "$out/v2.wav"
+  --device auto --text "$line" --seed 17 --steps 8 --cfg 2.5 --output "$out/v2.wav"
 afplay "$out/v2.wav"
 ```
 
@@ -120,18 +120,18 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 | Barbet 1B · 8 tokens | 625.7 → 319.6 | 1.96× | 136.8 → 109.6 | 1.25× |
 | BlackBear-Flash · 串流 | 218.5 → 118.6 | 1.84× | 33.7 → 25.3 | 1.33× |
 | BlackBear-ASR · 串流 | 4,127.8 → 1,730.3 | 2.39× | 1,655.4 → 708.8 | 2.34× |
-| SikaDeer OCR · 整圖 | 2,956.2 → 5,433.0 | 0.54× | 709.8 → 592.3 | 1.20× |
-| BlueMagpie V1 · 自然停止 | 5,681.2 → 4,989.9 | 1.14× | 2,044.8 → 3,543.6 | — |
-| BlueMagpie V1 · 上限 18 區塊 | 5,588.5 → 4,956.2 | 1.13× | 1,557.9 → 3,514.9 | 0.44× |
-| BlueMagpie V2 · 自然時長 | 9,546.9 → 1,648.0 | 5.79× | 269.3 → 352.4 | — |
-| BlueMagpie V2 · 固定 2.68 秒 | 9,530.1 → 1,646.4 | 5.79× | 269.6 → 351.7 | 0.77× |
+| SikaDeer OCR · 整圖 | 3,049.6 → 2,766.7 | 1.10× | 709.8 → 592.3 | 1.20× |
+| BlueMagpie V1 · 自然停止 | 5,871.7 → 4,949.7 | 1.19× | 2,064.1 → 1,235.5 | — |
+| BlueMagpie V1 · 上限 18 區塊 | 5,839.7 → 4,947.8 | 1.18× | 1,609.7 → 1,255.8 | 1.28× |
+| BlueMagpie V2 · 自然時長 | 9,546.9 → 1,648.0 | 5.79× | 410.1 → 296.8 | — |
+| BlueMagpie V2 · 固定 2.68 秒 | 9,530.1 → 1,646.4 | 5.79× | 279.4 → 186.8 | 1.50× |
 
-- BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 在 CPU 上較慢（**0.54×**），切到 GPU 後 Rust 較快（**1.20×**）。
+- BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 一次辨識整張告示時，CPU 和 GPU 分別為 **1.10×**、**1.20×**。[其他影像尺寸與直排測試](docs/records/2026-12-17-resident-optimizations.md)另列。
 - Flash 每句建立新 session，重用提示投影和聲學工作區，在 GPU 選字。這台 Mac 會自動啟用 TensorOps。另測 144 對，MPS 與 Rust 的中位數為 33.1 和 25.0 ms。[查看首段延遲、一般 Metal 與啟動時間](docs/records/2026-12-17-flash-optimizations.md)。
 - BlueMagpie 另測相同生成量的耗時。V1 上限 18 個區塊可能截短語音，V2 固定 2.68 秒。等長不代表音質相同。
-- [分段測試](docs/records/2026-12-17-resident-gaps.md)顯示，OCR 的 CPU 差距集中在視覺編碼，兩款語音合成的 GPU 差距集中在 Flow。V2 固定 2.68 秒另測 `--device tensor --flow-tile 16x32 --overlap-voice`，MPS 276.8 ms、Rust 183.6 ms（**1.51×**，24 對）。表格保留一般 Metal 的測值。
+- [語音合成的 GPU 測試](docs/records/2026-12-17-resident-optimizations.md)使用 `--device auto`。這台 Mac 的 V1 和 V2 都選到 TensorOps 與 16×32 分塊，V2 另將音色取樣與文字編碼並行。舊版一般 Metal 的等量倍率為 [V1 0.44×、V2 0.77×](docs/records/2026-12-17-performance.md)。
 
-GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。[查看各模型參數、耗時範圍與重跑命令](docs/records/2026-12-17-performance.md)。
+GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。各模型的參數、耗時範圍與重跑命令可查閱[六款模型的原始對照](docs/records/2026-12-17-performance.md)、[Flash](docs/records/2026-12-17-flash-optimizations.md) 和[兩款語音合成與 OCR](docs/records/2026-12-17-resident-optimizations.md)。
 
 ## 建置與第一次執行
 
@@ -162,7 +162,7 @@ target/release/openformosa-rs run --model "$model" --device cpu \
 | [BlueMagpie V1](docs/bluemagpie.md) | `tts` | 48 kHz 合成，預設使用空語者標記 |
 | [BlueMagpie V2](docs/bluemagpie-v2.md) | `tts-v2` | 16 kHz 單程序、批次、先驗音色與 AudioSeal 浮水印 |
 
-一般 GPU 可用 `--device metal`。Metal 4 TensorOps 需要相容 GPU 及 macOS 26，啟用方式依指令而異。Flash 的 Core ML／ANE 測試仍有輸出偏差。完整版長音訊的暫定字幕可能落後播放。詳見[實測條件與限制](docs/records/milestones.md)。
+Flash 與兩款語音合成的 `--device auto` 會先試用相容的 Metal 4 TensorOps。一般 Metal 可用 `--device metal`，Flash 另加 `--ordinary-metal`。TensorOps 需要相容 GPU 及 macOS 26。Flash 的 Core ML／ANE 測試仍有輸出偏差。完整版長音訊的暫定字幕可能落後播放。詳見[實測條件與限制](docs/records/milestones.md)。
 
 ## 開發與授權
 
