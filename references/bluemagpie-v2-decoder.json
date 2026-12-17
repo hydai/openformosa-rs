@@ -1,0 +1,9 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "source": "6f4507724353c8ca0a1553e70edc8bb4fdeebe8da0011bbd7b9d11df8909efba",
+  "decoder": {
+    "bytes": 415605280,
+    "sha256": "4962f69ee35b01775f0532430512d4c1cff663abf84f03674d78fa8520efdb68",
+    "tensors": 154
+  }
+}

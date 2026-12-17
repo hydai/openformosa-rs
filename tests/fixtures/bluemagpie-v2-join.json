@@ -1,0 +1,10 @@
+[
+  {"name":"gap", "text":"{@0.25s}早安，臺灣。{@3.20s}今天天氣很好。", "continuity":true},
+  {"name":"late", "text":"早安，臺灣。{@0.20s}今天天氣很好。", "continuity":true},
+  {"name":"pad", "text":"早安，臺灣。", "duration":2.413},
+  {"name":"overflow", "text":"早安，臺灣。", "duration":0.20},
+  {"name":"explicit", "text":"早安，臺灣。{0.5s}"},
+  {"name":"long", "text":"今天的 meeting 改到下午三點，我們要準時出發。早安，臺灣。", "continuity":true, "max_chars":27},
+  {"name":"short", "text":"早安。臺灣。", "continuity":true, "max_chars":3},
+  {"name":"separate", "text":"早安，臺灣。今天天氣很好。", "max_chars":7}
+]

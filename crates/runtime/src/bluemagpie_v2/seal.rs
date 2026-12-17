@@ -1,0 +1,451 @@
+//! BlueMagpie V2 AudioSeal. Batch one, channel-major SEANet, fixed 16-bit message.
+use super::{MAX_FRAMES, Table, read_weights};
+use crate::bluemagpie_v2::voice_ops::exp;
+use crate::ops::cpu::{gemm, gemm_into};
+use anyhow::{Result, ensure};
+use rayon::prelude::*;
+use serde_json::Value;
+use std::path::Path;
+
+#[path = "seal_math.rs"]
+mod math;
+use math::{elu, tanh};
+
+const H: usize = 512;
+const G: usize = 4 * H;
+const STRIDES: [usize; 4] = [2, 4, 5, 8];
+/// This limit applies to the entire edited utterance.
+pub const MAX_SEAL_SAMPLES: usize = MAX_FRAMES * 320;
+
+pub struct AudioSeal {
+    weights: Table<Vec<f32>>,
+    pool: rayon::ThreadPool,
+}
+
+fn activate(x: &mut [f32]) {
+    x.par_chunks_mut(16384).for_each(|part| {
+        for v in part {
+            *v = elu(*v);
+        }
+    });
+}
+
+fn add(x: &mut [f32], y: &[f32]) {
+    assert_eq!(x.len(), y.len());
+    for (a, b) in x.iter_mut().zip(y) {
+        *a += b;
+    }
+}
+
+fn sigmoid(x: f32) -> f32 {
+    1. / (1. + exp(-x))
+}
+
+impl AudioSeal {
+    /// Load immutable, hash-pinned weights. The payload is part of this export.
+    pub fn cpu(dir: &Path) -> Result<Self> {
+        let pin: Value =
+            serde_json::from_str(include_str!("../../../../references/bluemagpie-v2.json"))?;
+        let export: Value = serde_json::from_str(include_str!(
+            "../../../../references/bluemagpie-v2-seal.json"
+        ))?;
+        ensure!(
+            export["revision"] == pin["revision"]
+                && export["source"] == pin["files"]["watermark/generator.pth"]["sha256"]
+                && export["sample_rate"] == 16000
+                && export["frame_size"] == 320
+                && export["bits"]
+                    == serde_json::json!(
+                        (0..16).rev().map(|i| (0xb202 >> i) & 1).collect::<Vec<_>>()
+                    ),
+            "incompatible AudioSeal export"
+        );
+        let mut weights = Table::new();
+        read_weights(dir, "seal.safetensors", &export["seal"], |name, data| {
+            weights.insert(name.to_owned(), data);
+            Ok(())
+        })?;
+        ensure!(weights.len() == 73, "incomplete AudioSeal weights");
+        Ok(Self {
+            weights,
+            pool: rayon::ThreadPoolBuilder::new().num_threads(4).build()?,
+        })
+    }
+
+    /// Finalize mono 16 kHz audio after all edits, before PCM quantization.
+    pub fn apply(&self, samples: &[f32]) -> Result<Vec<f32>> {
+        let marked = self.run(samples, |_, _| {})?;
+        ensure!(marked != samples, "unchanged AudioSeal output");
+        Ok(marked)
+    }
+
+    fn run(&self, samples: &[f32], trace: impl FnMut(&str, &[f32]) + Send) -> Result<Vec<f32>> {
+        self.pool.install(|| self.generate(samples, trace))
+    }
+
+    fn generate(&self, samples: &[f32], mut trace: impl FnMut(&str, &[f32])) -> Result<Vec<f32>> {
+        ensure!(
+            (1..=MAX_SEAL_SAMPLES).contains(&samples.len())
+                && samples.iter().all(|x| x.is_finite()),
+            "invalid AudioSeal input"
+        );
+        let mut x = self.conv(samples, "enc.0", 1, 7, 1);
+        trace("enc.0", &x);
+        let mut c = 32;
+        for (i, s) in STRIDES.iter().copied().enumerate() {
+            let j = 3 * i + 1;
+            self.residual(&mut x, &format!("enc.{j}"), c);
+            trace(&format!("enc.{j}"), &x);
+            activate(&mut x);
+            trace(&format!("enc.{}", j + 1), &x);
+            let key = format!("enc.{}", j + 2);
+            x = self.conv(&x, &key, c, 2 * s, s);
+            trace(&key, &x);
+            c *= 2;
+        }
+        self.lstm(&mut x, "enc");
+        trace("enc.13", &x);
+        activate(&mut x);
+        trace("enc.14", &x);
+        x = self.conv(&x, "enc.15", H, 7, 1);
+        trace("enc.15", &x);
+        let frames = x.len() / 128;
+        for (ch, b) in x.chunks_exact_mut(frames).zip(&self.weights["message"]) {
+            for v in ch {
+                *v += b;
+            }
+        }
+        trace("msg.0", &x);
+        x = self.conv(&x, "dec.0", 128, 7, 1);
+        trace("dec.0", &x);
+        self.lstm(&mut x, "dec");
+        trace("dec.1", &x);
+        for (i, s) in STRIDES.iter().rev().copied().enumerate() {
+            let j = 3 * i + 2;
+            activate(&mut x);
+            trace(&format!("dec.{j}"), &x);
+            let key = format!("dec.{}", j + 1);
+            x = self.upsample(&x, &key, c, s);
+            trace(&key, &x);
+            c /= 2;
+            let key = format!("dec.{}", j + 2);
+            self.residual(&mut x, &key, c);
+            trace(&key, &x);
+        }
+        activate(&mut x);
+        trace("dec.14", &x);
+        x = self.conv(&x, "dec.15", 32, 7, 1);
+        trace("dec.15", &x);
+        x.truncate(samples.len());
+        ensure!(
+            x.len() == samples.len()
+                && x.iter().all(|v| v.is_finite())
+                && x.iter().any(|&v| v != 0.),
+            "invalid AudioSeal signal"
+        );
+        trace("signal", &x);
+        for (v, s) in x.iter_mut().zip(samples) {
+            *v = (*s + *v).clamp(-1., 1.);
+        }
+        Ok(x)
+    }
+
+    fn residual(&self, x: &mut [f32], key: &str, c: usize) {
+        let mut tmp = x.to_vec();
+        activate(&mut tmp);
+        let mut y = self.conv(&tmp, &format!("{key}.block.1"), c, 3, 1);
+        activate(&mut y);
+        add(x, &self.conv(&y, &format!("{key}.block.3"), c / 2, 1, 1));
+    }
+
+    // The released convolution starts the BLAS accumulation with the bias.
+    // Left padding takes the odd extra tap. The last frame gets zero fill.
+    fn conv(&self, x: &[f32], key: &str, c: usize, k: usize, s: usize) -> Vec<f32> {
+        let w = &self.weights[&format!("{key}.weight")];
+        let b = &self.weights[&format!("{key}.bias")];
+        let n = x.len() / c;
+        let t = n.div_ceil(s);
+        let m = b.len();
+        let mut y = vec![0.; m * t];
+        for (row, bias) in y.chunks_exact_mut(t).zip(b) {
+            row.fill(*bias);
+        }
+        let cols;
+        let mat = if k == 1 {
+            x
+        } else {
+            let left = (k - s).div_ceil(2);
+            cols = {
+                let mut v = vec![0.; c * k * t];
+                v.par_chunks_exact_mut(t).enumerate().for_each(|(i, row)| {
+                    let ch = &x[(i / k) * n..(i / k + 1) * n];
+                    let tap = i % k;
+                    let start = left.saturating_sub(tap).div_ceil(s).min(t);
+                    let end = (n + left).saturating_sub(tap).div_ceil(s).min(t);
+                    if start >= end {
+                        return;
+                    }
+                    let offset = start * s + tap - left;
+                    if s == 1 {
+                        row[start..end].copy_from_slice(&ch[offset..offset + end - start]);
+                    } else {
+                        for (d, a) in row[start..end]
+                            .iter_mut()
+                            .zip(ch[offset..].iter().step_by(s))
+                        {
+                            *d = *a;
+                        }
+                    }
+                });
+                v
+            };
+            &cols
+        };
+        gemm_into::<true, false>(&mut y, w, mat, [m, t, c * k], [c * k, t, t], false, 1.);
+        y
+    }
+
+    fn upsample(&self, x: &[f32], key: &str, c: usize, s: usize) -> Vec<f32> {
+        let w = &self.weights[&format!("{key}.weight")];
+        let b = &self.weights[&format!("{key}.bias")];
+        let n = x.len() / c;
+        let m = b.len();
+        let mut columns = vec![0.; m * 2 * s * n];
+        // Preserve storage order for the single-frame GEMV reduction.
+        gemm_into::<false, true>(
+            &mut columns,
+            w,
+            x,
+            [m * 2 * s, n, c],
+            [m * 2 * s, n, n],
+            false,
+            1.,
+        );
+        let mut y = vec![0.; m * n * s];
+        let left = s.div_ceil(2);
+        y.par_chunks_exact_mut(n * s)
+            .zip(columns.par_chunks_exact(n * 2 * s))
+            .zip(b)
+            .for_each(|((row, cols), bias)| {
+                for (j, dst) in row.iter_mut().enumerate() {
+                    let index = j + left;
+                    let frame = index / s;
+                    let offset = index % s * n;
+                    let a = if frame < n { cols[offset + frame] } else { 0. };
+                    let b = if frame > 0 {
+                        cols[offset + s * n + frame - 1]
+                    } else {
+                        0.
+                    };
+                    *dst = (a + b) + bias;
+                }
+            });
+        y
+    }
+
+    fn lstm(&self, x: &mut [f32], key: &str) {
+        let n = x.len() / H;
+        let mut input = vec![0.; x.len()];
+        for (i, v) in input.iter_mut().enumerate() {
+            *v = x[i % H * n + i / H];
+        }
+        let mut gates = vec![0.; G * n];
+        for layer in 0..2 {
+            let weight = |name: &str| &self.weights[&format!("{key}.{name}_l{layer}")];
+            let (wi, bi) = (weight("weight_ih"), weight("bias_ih"));
+            let (wh, bh) = (weight("weight_hh"), weight("bias_hh"));
+            // The permuted first input is non-contiguous except for a single frame.
+            if layer == 0 && n > 1 {
+                gemm(&mut gates, &input, wi, [n, G, H], [H, H, G], true, 1.);
+                for row in gates.as_chunks_mut::<G>().0 {
+                    add(row, bi);
+                }
+            } else {
+                for row in gates.as_chunks_mut::<G>().0 {
+                    row.copy_from_slice(bi);
+                }
+                gemm_into::<true, false>(&mut gates, &input, wi, [n, G, H], [H, H, G], true, 1.);
+            }
+            let mut hidden = [0.; H];
+            let mut cell = [0.; H];
+            let mut step = [0.; G];
+            for (row, dst) in gates
+                .as_chunks::<G>()
+                .0
+                .iter()
+                .zip(input.as_chunks_mut::<H>().0)
+            {
+                gemm(&mut step, &hidden, wh, [1, G, H], [H, H, G], true, 1.);
+                add(&mut step, bh);
+                add(&mut step, row);
+                for j in 0..H {
+                    cell[j] =
+                        sigmoid(step[j + H]) * cell[j] + sigmoid(step[j]) * tanh(step[j + H * 2]);
+                    hidden[j] = tanh(cell[j]) * sigmoid(step[j + H * 3]);
+                }
+                dst.copy_from_slice(&hidden);
+            }
+        }
+        for (i, v) in input.iter().enumerate() {
+            x[i % H * n + i / H] += v;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn odd_padding_and_overlap() {
+        let model = AudioSeal {
+            pool: rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+            weights: Table::from([
+                ("c.weight".into(), vec![1.; 10]),
+                ("c.bias".into(), vec![0.5]),
+                ("u.weight".into(), (1..=10).map(|v| v as f32).collect()),
+                ("u.bias".into(), vec![1.]),
+            ]),
+        };
+        // Stride five -> left pad/trim 3 and right pad/trim 2, then round up.
+        assert_eq!(model.conv(&[1.; 8], "c", 1, 10, 5), [7.5, 6.5]);
+        assert_eq!(
+            model.upsample(&[1., 2.], "u", 1, 5),
+            [5., 6., 9., 12., 15., 18., 21., 13., 15., 17.]
+        );
+    }
+
+    #[test]
+    fn reject_invalid_audio_before_accessing_weights() {
+        let m = AudioSeal {
+            pool: rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+            weights: Table::new(),
+        };
+        for x in [
+            &[][..],
+            &[f32::NAN],
+            &[f32::INFINITY],
+            &[f32::NEG_INFINITY],
+            &vec![0.; MAX_SEAL_SAMPLES + 1],
+        ] {
+            assert!(m.apply(x).is_err());
+        }
+    }
+
+    #[test]
+    fn activation_boundaries() {
+        for x in [-100., -17., -8.5, -1., -0.5, -0., 0., 0.125, 1., 9., 88.] {
+            assert!((tanh(x) - x.tanh()).abs() < 2e-7);
+            assert!((sigmoid(x) - 1. / (1. + (-x).exp())).abs() < 2e-7);
+            let expected = if x >= 0. { x } else { x.exp_m1() };
+            assert!((elu(x) - expected).abs() < 2e-7);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires AudioSeal export and local V2 reference"]
+    fn seal_layers() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::var_os("MAGPIE_SEAL_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join(".local/magpie-seal/reference"));
+        let model = AudioSeal::cpu(&root.join(".local/magpie-v2-seal"))?;
+        let doc: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/bluemagpie/seal/reference.json"
+        ))?;
+        let hash =
+            |v: &[f32]| crate::sha256(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>());
+        let cases = doc["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 17);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let bytes = fs::read(dir.join(format!("{name}.input")))?;
+            assert_eq!(crate::sha256(&bytes), case["input"]);
+            let x = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|v| f32::from_le_bytes(*v))
+                .collect::<Vec<_>>();
+            assert_eq!(x.len(), case["samples"].as_u64().unwrap() as usize);
+            let mut seen = std::collections::BTreeSet::new();
+            let y = model.run(&x, |key, data| {
+                assert!(seen.insert(key.to_string()));
+                let gold = if key == "signal" {
+                    &case["signal"]
+                } else {
+                    &case["layers"][key]
+                };
+                assert_eq!(hash(data), *gold, "{name} {key}");
+            })?;
+            assert_eq!(seen.len(), 34);
+            assert_eq!(hash(&y), case["output"]);
+            // The single saturated sample is unchanged after clamping.
+            // Never return it to a caller as successfully marked speech.
+            if x == y {
+                assert_eq!(name, "edge-1");
+                assert!(model.apply(&x).is_err());
+            }
+            eprintln!("{name} OK");
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires AudioSeal export and local V2 reference"]
+    fn seal_profile() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::var_os("MAGPIE_SEAL_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join(".local/magpie-seal/reference"));
+        let mut model = AudioSeal::cpu(&root.join(".local/magpie-v2-seal"))?;
+        let read = |name: &str| -> Result<Vec<f32>> {
+            Ok(fs::read(dir.join(name))?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|v| f32::from_le_bytes(*v))
+                .collect())
+        };
+        let x = read("mixed.input")?;
+        let expected = read("mixed.output")?;
+        for threads in [1, 4] {
+            model.pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()?;
+            let mut totals = std::collections::BTreeMap::<String, f64>::new();
+            let mut sum = 0.;
+            let trials = 10;
+            for pass in 0..=trials {
+                let start = std::time::Instant::now();
+                let mut now = start;
+                let y = model.run(&x, |key, _| {
+                    if pass > 0 {
+                        *totals.entry(key.to_string()).or_default() +=
+                            now.elapsed().as_secs_f64() * 1000.;
+                    }
+                    now = std::time::Instant::now();
+                })?;
+                if pass > 0 {
+                    sum += start.elapsed().as_secs_f64() * 1000.;
+                }
+                assert_eq!(y, expected);
+            }
+            for (k, v) in totals {
+                eprintln!("threads={threads} {k} mean_ms={:.3}", v / f64::from(trials));
+            }
+            eprintln!(
+                "threads={threads} total mean_ms={:.3}",
+                sum / f64::from(trials)
+            );
+        }
+        Ok(())
+    }
+}

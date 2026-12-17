@@ -43,6 +43,7 @@ pub(crate) trait Engine {
 pub(crate) enum Op {
     Flash(crate::flash::ops::FlashOp),
     Magpie(crate::bluemagpie::ops::Primitive),
+    Speech(crate::bluemagpie_v2::ops::SpeechOp),
     #[cfg(feature = "ocr")]
     Vision(crate::sikadeer::ops::VisionOp),
     Embed {

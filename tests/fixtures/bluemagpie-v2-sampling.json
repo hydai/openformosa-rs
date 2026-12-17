@@ -1,0 +1,17 @@
+{
+  "speech": [
+    {"name":"low", "text":"早安，臺灣。", "seed":-1, "cfg":0.75, "steps":4},
+    {"name":"unity", "text":"今天的 meeting 改到下午三點。", "seed":4294967313, "cfg":1.0, "steps":8},
+    {"name":"wrap", "text":"早安。臺灣。今天天氣好。", "max_chars":6, "continuity":true, "seed":4294967295, "cfg":2.37, "steps":6}
+  ],
+  "probes": [
+    {"name":"single", "ticks":[2], "skip":0, "seed":0, "cfg":2.5},
+    {"name":"eleven", "ticks":[30,-11,39,-20], "skip":0, "seed":1, "cfg":2.37},
+    {"name":"twelve", "ticks":[30,-12,38,-20], "skip":0, "seed":1, "cfg":2.37},
+    {"name":"overlap", "ticks":[4,-12,2,-12,2,-2], "skip":2, "seed":-1, "cfg":1.23456789},
+    {"name":"quiet", "ticks":[-20], "skip":0, "seed":2147483648, "cfg":2.5},
+    {"name":"edge", "ticks":[-3,19,-2], "skip":150, "seed":9223372036854775807, "cfg":2.5},
+    {"name":"full", "ticks":[-6,1710,-32], "skip":150, "seed":18446744073709551615, "cfg":3.5},
+    {"name":"off", "ticks":[32,-14,14], "skip":0, "seed":-9223372036854775808, "cfg":2.5, "tail":false}
+  ]
+}

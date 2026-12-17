@@ -1,0 +1,17 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "source": "753a8cdc8e793b69dac69d4d8de5d2130139d3e06b69fc13f350bec1406b4a7b",
+  "config": {
+    "width": 1024,
+    "depth": 8
+  },
+  "step": 20000,
+  "steps": 32,
+  "description": null,
+  "temperature": 0.6,
+  "voice": {
+    "bytes": 138069448,
+    "sha256": "0db121d6f5c01bcd8f41520b7f07dc19115126431e00aa859faffd313548b460",
+    "tensors": 55
+  }
+}

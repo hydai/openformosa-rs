@@ -1,0 +1,32 @@
+{
+  "speech": [
+    {"name":"shared", "text":"早安，臺灣。今天天氣很好。", "max_chars":7, "duration":4.31, "continuity":true},
+    {"name":"window", "text":"{@0.125-3.925s}早安，臺灣。今天天氣很好。{@4.5-6.6s}我們出發吧。", "max_chars":7, "continuity":true},
+    {"name":"stretch", "text":"{@0.25-3.25s}早安，臺灣。", "fit":"fill"},
+    {"name":"cap", "text":"早安，臺灣。", "duration":3.0, "fit":"max"},
+    {"name":"leading", "text":"{@0.1s}{0.4s}[早安]{重}，臺灣。{@2.8s}我們出發吧。", "duration":5.0, "continuity":true},
+    {"name":"protected", "text":"[早安，臺灣]{1.4s}。今天天氣很好。", "max_chars":4, "duration":4.75, "continuity":true}
+  ],
+  "probes": [
+    {"name":"free", "text":"早安", "ticks":[84,126]},
+    {"name":"exact", "text":"{@0-1s}早", "ticks":[80]},
+    {"name":"below", "text":"{@0-1s}早", "ticks":[78]},
+    {"name":"above", "text":"{@0-1s}早", "ticks":[82]},
+    {"name":"force", "text":"早安", "duration":4, "ticks":[50,50]},
+    {"name":"limit", "text":"早安", "duration":4, "fit":"max", "ticks":[50,50]},
+    {"name":"squeeze", "text":"早安", "duration":1.11, "fit":"max", "ticks":[80,80]},
+    {"name":"stretch", "text":"{@1-5s}早安", "fit":"fill", "ticks":[50,50]},
+    {"name":"ties", "text":"早安臺灣", "duration":1, "ticks":[10,30,30,30]},
+    {"name":"odd", "text":"早安臺灣", "duration":1.03, "ticks":[26,26,26,26]},
+    {"name":"half-down", "text":"早", "duration":1.005, "ticks":[88]},
+    {"name":"half-up", "text":"早", "duration":1.375, "ticks":[90]},
+    {"name":"binary", "text":"{@0.1-1.235s}早安", "fit":"fill", "ticks":[66,44]},
+    {"name":"implicit", "text":"早{@1.3s}安{@3s}好", "ticks":[100,150,60]},
+    {"name":"override", "text":"{@0-1s}早{@3s}安", "duration":4.2, "ticks":[90,98]},
+    {"name":"adjacent", "text":"{@0.1s}{@0.2s}早安{@2.5s}", "ticks":[84,88]},
+    {"name":"late", "text":"{@0-2.5s}早{@1.5s}安", "ticks":[204,118]},
+    {"name":"punct", "text":"。{@0.25s}早安，{@2.5s}臺灣", "ticks":[100,102,112,90]},
+    {"name":"tiny", "text":"早安", "duration":0.01, "ticks":[96,84]},
+    {"name":"full", "text":"早", "duration":20.48, "ticks":[2048]}
+  ]
+}

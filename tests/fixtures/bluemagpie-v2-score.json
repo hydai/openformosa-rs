@@ -1,0 +1,4 @@
+[
+  {"name":"span", "text":"[早安]{x1.2}，[臺灣]{0.8s 重重}。"},
+  {"name":"continuity", "text":"早安，臺灣。今天天氣很好。", "max_chars":7, "continuity":true}
+]

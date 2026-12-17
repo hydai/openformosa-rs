@@ -1,0 +1,15 @@
+{
+  "seed": 17,
+  "steps": 8,
+  "cfg": 2.5,
+  "cases": [
+    {"name": "plain", "text": "早安，臺灣。"},
+    {"name": "fixed", "text": "早安，臺灣。", "duration": 2.40},
+    {"name": "pause", "text": "早安{0.5s}臺灣。"},
+    {"name": "stress", "text": "早安，[臺灣]{重}。"},
+    {"name": "reading", "text": "我去[銀行]{yin2 hang2}。"},
+    {"name": "mixed", "text": "今天的 meeting 改到下午三點。"},
+    {"name": "nan", "text": "[台語]逐家好，今仔日天氣真好。"},
+    {"name": "en", "text": "Please open the window."}
+  ]
+}

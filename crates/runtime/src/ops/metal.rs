@@ -1,6 +1,7 @@
 //! Metal resources are private to this module. Commands complete synchronously
 //! before a session can read, reset or release its shared storage.
 use super::*;
+use crate::bluemagpie_v2::acoustic::flow::FlowOptions;
 use anyhow::{Context, anyhow, ensure};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::NSString;
@@ -38,9 +39,18 @@ enum Encoding {
 
 enum Tts {
     MixedText,
+    Voice,
     V1,
+    V2(FlowOptions),
 }
 impl Metal {
+    pub(crate) fn voice() -> Result<Self> {
+        Self::compile(false, false, false, Some(Tts::Voice))
+    }
+    pub(crate) fn speech(tensor_ops: bool, flow: FlowOptions) -> Result<Self> {
+        flow.validate_projection(tensor_ops)?;
+        Self::compile(tensor_ops, false, false, Some(Tts::V2(flow)))
+    }
     pub(crate) fn mixed_text(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, false, Some(Tts::MixedText))
     }
@@ -134,6 +144,25 @@ impl Metal {
                 ];
             }
         }
+        if let Some(Tts::Voice) = magpie {
+            source.push_str(include_str!("../bluemagpie_v2/voice.metal"));
+            kernels = vec!["v2_voice_linear", "v2_voice_norm"];
+        }
+        if let Some(Tts::V2(_)) = magpie {
+            source.push_str(include_str!("../bluemagpie_v2/acoustic.metal"));
+            kernels = vec![
+                "gemm",
+                "gemv",
+                "v2_norm",
+                "v2_timing_attention",
+                "v2_conv",
+                "v2_bias",
+                "v2_inject",
+                "v2_skip",
+                "v2_pack",
+                "v2_merge",
+            ];
+        }
         if let Some(Tts::V1) = magpie {
             ensure!(
                 device.recommendedMaxWorkingSetSize() >= 8_000_000_000,
@@ -150,6 +179,16 @@ impl Metal {
             options.setLanguageVersion(MTLLanguageVersion::Version4_0);
             source.push_str(include_str!("tensor.metal"));
             kernels.push("tensor_gemm");
+            if let Some(Tts::V2(flow)) = magpie
+                && flow.small_tiles
+            {
+                source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
+                kernels.push("v2_flow_gemm");
+                if flow.fuse_silu {
+                    source.push_str(include_str!("../bluemagpie_v2/fusion.metal"));
+                    kernels.push("v2_flow_silu");
+                }
+            }
         }
         let source = NSString::from_str(&source);
         let lib = device
@@ -332,6 +371,7 @@ impl Encoder<Buffer> for Commands<'_> {
         let (name, params, threads) = match op {
             Op::Flash(op) => op.dispatch(),
             Op::Magpie(op) => op.dispatch(),
+            Op::Speech(op) => op.dispatch(),
             #[cfg(feature = "ocr")]
             Op::Vision(op) => op.dispatch(),
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
@@ -724,4 +764,168 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Metal 4 TensorOps"]
+fn v2_flow_tile_parity() -> Result<()> {
+    use crate::bluemagpie_v2::ops::SpeechOp;
+    let m = Metal::speech(
+        true,
+        FlowOptions {
+            small_tiles: true,
+            ..Default::default()
+        },
+    )?;
+    let mut seed = 17_u32;
+    let mut generate = |len| {
+        m.upload(
+            (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed as i32) as f32 / 2147483648.
+                })
+                .collect(),
+        )
+    };
+    let x = generate(512 * 4096)?;
+    let w = generate(1024 * 4096)?;
+    for (inner, cols) in [(1024, 4096), (4096, 1024)] {
+        let baseline = m.zeros(512 * cols)?;
+        let cmd = m.begin()?;
+        cmd.op(
+            Op::Linear {
+                rows: 512,
+                inner,
+                cols,
+                offset: 0,
+            },
+            &[&baseline, &x, &w],
+        );
+        let t = cmd.finish()?;
+        ensure!(
+            t.tensor_dispatches == 1 && t.flow_small_dispatches == 0,
+            "expected baseline"
+        );
+        let expected = baseline.read(0..512 * cols);
+        for rows in (16..=512).step_by(16) {
+            let candidate = m.zeros(rows * cols)?;
+            let cmd = m.begin()?;
+            cmd.op(
+                Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
+                &[&candidate, &x, &w],
+            );
+            let s = cmd.finish()?;
+            ensure!(
+                s.tensor_dispatches == 1 && s.flow_small_dispatches == 1,
+                "missing compact dispatch"
+            );
+            let actual = candidate.read(0..rows * cols);
+            ensure!(
+                actual
+                    .iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a.to_bits() == b.to_bits() && a.is_finite()),
+                "FP32 mismatch M={rows} N={cols} K={inner}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Metal 4 TensorOps"]
+fn v2_flow_fusion_parity() -> Result<()> {
+    use crate::bluemagpie_v2::ops::{Activation, SpeechOp};
+    const D: usize = 1024;
+    const WIDTH: usize = 4 * D;
+    let m = Metal::speech(
+        true,
+        FlowOptions {
+            small_tiles: true,
+            fuse_silu: true,
+            ..Default::default()
+        },
+    )?;
+    let mut seed = 17_u32;
+    let mut generate = |len| {
+        (0..len)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                (seed as i32) as f32 / 2147483648.
+            })
+            .collect::<Vec<_>>()
+    };
+    let x = m.upload(generate(512 * D))?;
+    let w = m.upload(generate(D * WIDTH))?;
+    let mut biases = generate(WIDTH);
+    biases[..4].copy_from_slice(&[-100., 100., 0., -0.]);
+    let bias = m.upload(biases)?;
+    let reference = m.zeros(512 * WIDTH)?;
+    let cmd = m.begin()?;
+    cmd.op(
+        Op::Speech(SpeechOp::FlowGemm {
+            rows: 512,
+            inner: D,
+            cols: WIDTH,
+        }),
+        &[&reference, &x, &w],
+    );
+    cmd.op(
+        Op::Speech(SpeechOp::Bias {
+            rows: 512,
+            width: WIDTH,
+            act: Activation::Silu,
+        }),
+        &[&reference, &bias],
+    );
+    let t = cmd.finish()?;
+    assert_eq!(
+        (
+            t.tensor_dispatches,
+            t.flow_small_dispatches,
+            t.flow_fused_dispatches
+        ),
+        (1, 1, 0)
+    );
+    let expected = reference.read(0..512 * WIDTH);
+    // Each output grid has one guard row. Check all padded elements as
+    // well as all possible valid prefixes of the 16-row tile.
+    for rows in (16..=512).step_by(16) {
+        let len = rows * WIDTH;
+        let candidate = m.upload(vec![f32::NAN; len + WIDTH])?;
+        let cmd = m.begin()?;
+        cmd.op(
+            Op::Speech(SpeechOp::FlowSilu { rows }),
+            &[&candidate, &x, &w, &bias],
+        );
+        let t = cmd.finish()?;
+        assert_eq!(
+            (
+                t.tensor_dispatches,
+                t.flow_small_dispatches,
+                t.flow_fused_dispatches
+            ),
+            (1, 1, 1)
+        );
+        let actual = candidate.read(0..len + WIDTH);
+        assert!(
+            actual[len..].iter().all(|x| x.is_nan()),
+            "guard overwritten at M={rows}"
+        );
+        if let Some(i) = (0..len)
+            .find(|&i| !actual[i].is_finite() || actual[i].to_bits() != expected[i].to_bits())
+        {
+            anyhow::bail!(
+                "fused FP32 mismatch M={rows} row={} col={} bits={:08x}/{:08x}",
+                i / WIDTH,
+                i % WIDTH,
+                actual[i].to_bits(),
+                expected[i].to_bits()
+            );
+        }
+    }
+    Ok(())
 }

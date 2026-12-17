@@ -2,6 +2,13 @@
 //! The opt-in mixed encoder rounds activations to BF16. The original path uses FP32.
 
 pub use crate::graph::TextUpload;
+pub mod acoustic;
+pub mod assembly;
+mod istft;
+pub mod layout;
+pub(crate) mod ops;
+pub mod plan;
+pub(crate) mod voice_ops;
 use crate::{
     Artifact, HIDDEN, TOKENS, Timing,
     graph::{Checkpoint, Graph, Input, Network},

@@ -1,0 +1,34 @@
+{
+  "soundfile": "0.14.0",
+  "libsndfile": "1.2.2",
+  "cases": {
+    "single": {
+      "samples": 1,
+      "bytes": 46,
+      "f32": "c68830a25204a09f8e77aada6bc5807f607cccaaa0ebb2a7122d317584478a8b",
+      "sha256": "82fd262100e9c2d34ba3bc7d2678fb540497607ae800dcf7f7513a7b761aab9c",
+      "floor_differences": 0
+    },
+    "ties": {
+      "samples": 17,
+      "bytes": 78,
+      "f32": "ead2c1a96b1e4913c222f48cf5cdfcffed829d3dc3a690491281f68bd52afc65",
+      "sha256": "90bc9f9c142bd81631d7eefcb97b6cec83df8e5c6a9b6ba41c13f6628e3a80e9",
+      "floor_differences": 3
+    },
+    "edges": {
+      "samples": 196608,
+      "bytes": 393260,
+      "f32": "fcdb71e792e21a31d8753e4b7c76881c7d7f8190e35a9a8707d15ab6be3bbce7",
+      "sha256": "5fa020f2edce622365a26acdfd1f3b04afc6a6f2ecab8ee74e52ae919c4fdc25",
+      "floor_differences": 256
+    },
+    "capacity": {
+      "samples": 327680,
+      "bytes": 655404,
+      "f32": "af5a129f5e4d1f136a01fa9ce7a4f2fed4f269a9e8128496ae5b793947f5dbe3",
+      "sha256": "e422bf06a708d53443bce4e908a8e49468131a271395e6b73f699ea49eb711dc",
+      "floor_differences": 256
+    }
+  }
+}

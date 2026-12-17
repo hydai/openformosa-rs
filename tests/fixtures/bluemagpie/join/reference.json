@@ -1,0 +1,896 @@
+{
+  "cases": [
+    {
+      "name": "plain",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "latent": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "decoded_frames": 93,
+            "decoded": "28c7b2e3b351e2a38a3464a1cd3345606c3d46184e77afc7837626707ecdc9cf",
+            "edited": "6982cd0b4b99f02f2c414a0069697e47dc7e7289af58140d86155cd6ec3accba",
+            "ticks": 186,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 29760,
+        "pad": 0,
+        "overflow": 0,
+        "input": "6982cd0b4b99f02f2c414a0069697e47dc7e7289af58140d86155cd6ec3accba"
+      },
+      "audio_sha256": "96d639b31a55793d6155fb2533e41d3ce49b9a51d3f832c8c205b1e239da27e5",
+      "wav_sha256": "247d9a0da549441b4d9b1e1219bfd014e5f0dde1e527bec9b2ce8d7d05f75fb1"
+    },
+    {
+      "name": "fixed",
+      "seed": 17,
+      "starts": [
+        0.0
+      ],
+      "duration": 2.4,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": 240,
+            "explicit": false,
+            "end": 3,
+            "flow": "5d404be7c1b182d84b1be5c8e0eff5af6b3447f4d793373864da91f80133c881",
+            "latent": "5d404be7c1b182d84b1be5c8e0eff5af6b3447f4d793373864da91f80133c881",
+            "decoded_frames": 120,
+            "decoded": "b06e206baaab75cb84de980ae06707ec157bf8da1c06489f2022d8b5d7e29cb4",
+            "edited": "b06e206baaab75cb84de980ae06707ec157bf8da1c06489f2022d8b5d7e29cb4",
+            "ticks": 240,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 38400,
+        "pad": 0,
+        "overflow": 0,
+        "input": "b06e206baaab75cb84de980ae06707ec157bf8da1c06489f2022d8b5d7e29cb4"
+      },
+      "audio_sha256": "e4d6b7a2d97146aa19092f3b51a62e42516aa265226ea7736fb89c014ef4b82c",
+      "wav_sha256": "c3d77a83a1df9f1b8484f738e580d9d1f359c472186f40a75eae409395ee12f6"
+    },
+    {
+      "name": "pause",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "b03543a65e14d07be95d1336b72955f324314e9b8e378b5fc978dbae5282f46e",
+            "latent": "b03543a65e14d07be95d1336b72955f324314e9b8e378b5fc978dbae5282f46e",
+            "decoded_frames": 100,
+            "decoded": "4318b1c7554ceb91416df16f94df33d88725da8fa96c854e411c5596a9492189",
+            "edited": "faf78320fc3909ed603afc26c9107df31df9f5f46ca590ff16899f808a9c3c70",
+            "ticks": 200,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 32000,
+        "pad": 0,
+        "overflow": 0,
+        "input": "faf78320fc3909ed603afc26c9107df31df9f5f46ca590ff16899f808a9c3c70"
+      },
+      "audio_sha256": "d6c5df49a0267d5558337361de39ea4dd119c1bc1d1d108dafaed6e42e063c95",
+      "wav_sha256": "1a5ec24efdc0571d22088355c290c34151971ab0d66e908b92f0a8779aa678e0"
+    },
+    {
+      "name": "stress",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "6a90bf7c2c7150e554b4ce1266d246db38835908912d6e0fd8d8c1f6a66f59ab",
+            "latent": "6a90bf7c2c7150e554b4ce1266d246db38835908912d6e0fd8d8c1f6a66f59ab",
+            "decoded_frames": 99,
+            "decoded": "e994447527a7bfcd2fb56d3e49380d2d22be1f1448a4b66dc9dca4f20f4d5964",
+            "edited": "0ba601aeef28a960db5cbe32a948eb2951868d53065c3e022379651deb13521f",
+            "ticks": 198,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 31680,
+        "pad": 0,
+        "overflow": 0,
+        "input": "0ba601aeef28a960db5cbe32a948eb2951868d53065c3e022379651deb13521f"
+      },
+      "audio_sha256": "66cd28eebf40def4a13bd2d8578a737bd45a2aa612d36f2d2bb1e0411426b7f0",
+      "wav_sha256": "46bb2c4f9ce22d7fc6b3050465964cfb4f3d8c01d6353f7c112a0e6dd39fb3c0"
+    },
+    {
+      "name": "reading",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "34cb34037e6b2995f2f2e1b478f936363aecfe127e91d9b6ec7fb3cf82f4d288",
+            "latent": "34cb34037e6b2995f2f2e1b478f936363aecfe127e91d9b6ec7fb3cf82f4d288",
+            "decoded_frames": 77,
+            "decoded": "39dddc0f5be795bb84196eecf4ee50cf5cdf2a49ed528ddde61cd0ffee66f914",
+            "edited": "85f2766a24e1f6031f9e21b67f5802b19a437457b09a6df5239e82edf87845c9",
+            "ticks": 154,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 24640,
+        "pad": 0,
+        "overflow": 0,
+        "input": "85f2766a24e1f6031f9e21b67f5802b19a437457b09a6df5239e82edf87845c9"
+      },
+      "audio_sha256": "30c92eb2a29d12ea5909b5b89cdca2d06a8c99847d0f3560f0354835956087fc",
+      "wav_sha256": "9437323b5d0c16546d3ce720ee9e8a97c0514786313fed9e345f8f388b94bf48"
+    },
+    {
+      "name": "mixed",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "7a5fa53d50e4bdbeb7dad7a48d64106d6d5263c6e9acfe6bd8413f85ff57dbfd",
+            "latent": "7a5fa53d50e4bdbeb7dad7a48d64106d6d5263c6e9acfe6bd8413f85ff57dbfd",
+            "decoded_frames": 132,
+            "decoded": "96e3495ef7a5d04fb338a06a847f41346a1426e4b16f30a103a77dd62ddec989",
+            "edited": "df3251ef62fc45d144b2c02d4c2f7a288928767bc59d6d187f6ba1052643fd77",
+            "ticks": 264,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 42240,
+        "pad": 0,
+        "overflow": 0,
+        "input": "df3251ef62fc45d144b2c02d4c2f7a288928767bc59d6d187f6ba1052643fd77"
+      },
+      "audio_sha256": "df26d5305a3c4ba786375ca5b04d9c02c72f1f8de57bb38f448f5dd1b584976d",
+      "wav_sha256": "00db309e4856d390a6c5554e91040d4a0f6e2f698cbe4690fc262056253b2d56"
+    },
+    {
+      "name": "nan",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": null,
+            "total": null,
+            "explicit": false,
+            "end": 22,
+            "flow": "13d054a1f869fc3b3c4ea1ec4ac4ec86cd9b3c90bfd004013328d585bb454d8a",
+            "latent": "13d054a1f869fc3b3c4ea1ec4ac4ec86cd9b3c90bfd004013328d585bb454d8a",
+            "decoded_frames": 135,
+            "decoded": "e81125a865c54de6bf6b6b1d6ffae82b5f11193508200106da092cd82991b0cf",
+            "edited": "e81125a865c54de6bf6b6b1d6ffae82b5f11193508200106da092cd82991b0cf",
+            "ticks": 270,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 43200,
+        "pad": 0,
+        "overflow": 0,
+        "input": "e81125a865c54de6bf6b6b1d6ffae82b5f11193508200106da092cd82991b0cf"
+      },
+      "audio_sha256": "dcf3dd413514f0776914020f182ac029495a5bfe206846526e66c4f479628dff",
+      "wav_sha256": "a7cb6a44c3748a83edf02627529a1e2ccdadf031d5db4e338d7ed8cb0ba7f103"
+    },
+    {
+      "name": "en",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "c512601ca718cbc1c84cd404bdcb2b93faeee6b244eedd1d9fa5ed6793fee9fb",
+            "latent": "c512601ca718cbc1c84cd404bdcb2b93faeee6b244eedd1d9fa5ed6793fee9fb",
+            "decoded_frames": 91,
+            "decoded": "e4a6e53f656905a4aa9d3d969c9d829122699759b9cddb4bda182069d813dbbd",
+            "edited": "84d7dc6388f2d18c853ec70229a591e42058abcbc1e69e090850b1c3cca78702",
+            "ticks": 182,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 29120,
+        "pad": 0,
+        "overflow": 0,
+        "input": "84d7dc6388f2d18c853ec70229a591e42058abcbc1e69e090850b1c3cca78702"
+      },
+      "audio_sha256": "eb9e536870d8eb32315cf0821fb3302b37027e04d398965c38455d8b719b5e1e",
+      "wav_sha256": "5a9dafdeff5f6d2d4b1df4e2846641524d4f1e29a0ea9814cac688922ddcfe31"
+    },
+    {
+      "name": "span",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "77d6c65e324e3840890b33ea1d1903098a9cc71b9c9f9226fcde36217c64b6f9",
+            "latent": "77d6c65e324e3840890b33ea1d1903098a9cc71b9c9f9226fcde36217c64b6f9",
+            "decoded_frames": 113,
+            "decoded": "036c23456bd60daaf94ba43a81835a8dad152f6cc7e2395dbdb1fb9b8707c9c3",
+            "edited": "fc5ad51a10d2f69b30684207e8c0dc5b67aba428d071d379e77596a985f95c15",
+            "ticks": 226,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 36160,
+        "pad": 0,
+        "overflow": 0,
+        "input": "fc5ad51a10d2f69b30684207e8c0dc5b67aba428d071d379e77596a985f95c15"
+      },
+      "audio_sha256": "a87e63ee37f4435c6f9ad55115b56715e48e510971b378ba3105e5d766b97dbb",
+      "wav_sha256": "17c87bfb164159db64062339e0d5de091508ac18b36cfb33ba49a20308a7a670"
+    },
+    {
+      "name": "continuity",
+      "seed": 17,
+      "starts": [
+        null,
+        null
+      ],
+      "duration": null,
+      "continuity": true,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "latent": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "decoded_frames": 93,
+            "decoded": "28c7b2e3b351e2a38a3464a1cd3345606c3d46184e77afc7837626707ecdc9cf",
+            "edited": "6982cd0b4b99f02f2c414a0069697e47dc7e7289af58140d86155cd6ec3accba",
+            "ticks": 186,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 92
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "6fd7922691462f2c065b3cfba82775c5b4d151ea88b2b9a946d98dfed3f84475",
+            "latent": "f72aac7f76fce5738b3cea4bb22f0fb63e861c86411f40bf717caa520fcf03cb",
+            "decoded_frames": 171,
+            "decoded": "1284a1c18dfdb6cc670786588514730abe44734d04fd19cfe4c5d61102fe9cf7",
+            "edited": "d2955299262fa57273cd5ddfeab61cae1375da275660ddd22abcdee01861d2c6",
+            "ticks": 182,
+            "skip": 92,
+            "fade": 1600,
+            "context": 80,
+            "start": 29760,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 58880,
+        "pad": 0,
+        "overflow": 0,
+        "input": "61e14f3f5ad1494beff0bccae5f4f73f2ac9f0361ca46e91c13606670d683725"
+      },
+      "audio_sha256": "217bdfd30e0b378c67ca5068b746ab8e5a67a1f3743a1db843908569fc9aabd3",
+      "wav_sha256": "786449677f8f1e8f6e975da51a75fb0ccf4514f2da28feaac67899b91b076b9a"
+    },
+    {
+      "name": "plain-0",
+      "seed": 0,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "736fb49fe9b5bf57bffac568caef3e302a70b09b7f631fd0609edcb9546431dc",
+            "latent": "736fb49fe9b5bf57bffac568caef3e302a70b09b7f631fd0609edcb9546431dc",
+            "decoded_frames": 79,
+            "decoded": "e79c5e1ca0bf257842add4511bcb5aa7c60c8de76ae901ee3429eb2552cc6420",
+            "edited": "26533a7043dafa33822736101571289a20fa2fa230f5278d15085ae51b687714",
+            "ticks": 158,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 25280,
+        "pad": 0,
+        "overflow": 0,
+        "input": "26533a7043dafa33822736101571289a20fa2fa230f5278d15085ae51b687714"
+      },
+      "audio_sha256": "5367bac36f1f005560a6d89cfb5376b6722f64076bbb0168366dcc7167d5be3c",
+      "wav_sha256": "28c299c5023fef8de1a87af09778d734d257d639d4a84989e53295ce3636f4ce"
+    },
+    {
+      "name": "mixed-42",
+      "seed": 42,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "d4e164109844c895f571be31c650b19f16ae71859b239b072aff2fdcb0abad2f",
+            "latent": "d4e164109844c895f571be31c650b19f16ae71859b239b072aff2fdcb0abad2f",
+            "decoded_frames": 131,
+            "decoded": "dc9f813b4672214692c882d8be00ebacda148cf2cd8b7b6c74746ff1e63721fb",
+            "edited": "612fb45786b741afe34c334147ef58a89de562e785635645d9fe0fa55576613f",
+            "ticks": 262,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 41920,
+        "pad": 0,
+        "overflow": 0,
+        "input": "612fb45786b741afe34c334147ef58a89de562e785635645d9fe0fa55576613f"
+      },
+      "audio_sha256": "6381747be8ac73da1f33dc639d289c9d76cbf481293838752febc675a1633f88",
+      "wav_sha256": "675dbab87ed18f86e2385d1c411caf7e75057b5d5788720ad1fe1bd29edef5a4"
+    },
+    {
+      "name": "gap",
+      "seed": 17,
+      "starts": [
+        0.25,
+        3.2
+      ],
+      "duration": null,
+      "continuity": true,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "0fe561eb2a78b7076b85db2b88379f7ecae201dfc695317b3d061e3df6a480d5",
+            "latent": "0fe561eb2a78b7076b85db2b88379f7ecae201dfc695317b3d061e3df6a480d5",
+            "decoded_frames": 79,
+            "decoded": "ec618e3c54109e75eed68428118fbd088cdd3bce3b1bfbd80a154149d2bfc80b",
+            "edited": "1eff4d6a2d72f7cabc162a97c6e1fa15c07fecd566a3968861ceede955b4e5cc",
+            "ticks": 158,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 4000,
+            "gap": 4000,
+            "late": 0,
+            "next_prefix": 0
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "27d0d129b5fd786de45c0d38487695640caad4c62fd54c1f2d9e6474e5f010fe",
+            "latent": "27d0d129b5fd786de45c0d38487695640caad4c62fd54c1f2d9e6474e5f010fe",
+            "decoded_frames": 78,
+            "decoded": "221d1c235a2fe257a54681f670983e94c88d1ce756e9cbde347a919d848717e8",
+            "edited": "a609af95c6c28690099e12f3078f16b7ee3f28cf77b864bc672df50a529319df",
+            "ticks": 156,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 51200,
+            "gap": 21920,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 76160,
+        "pad": 0,
+        "overflow": 0,
+        "input": "09de8990a91814a833eca42e8bb1d178fbbc60dcafc01e817bf9ca3f4c10f263"
+      },
+      "audio_sha256": "fc298d4059ceaf49e5e3447034104c81087f3470ec5957ff8757494ef9eeb406",
+      "wav_sha256": "c2cf0f168e11d40e64b49f74b03fd82701f6775633ef06d606d60e13cfe24f3b"
+    },
+    {
+      "name": "late",
+      "seed": 17,
+      "starts": [
+        0.0,
+        0.2
+      ],
+      "duration": null,
+      "continuity": true,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": 20,
+            "explicit": false,
+            "end": 3,
+            "flow": "d253b9badceb19f2ecf56b0571e1a6adb9dade1dd8654e51ef75074f7366eb0b",
+            "latent": "d253b9badceb19f2ecf56b0571e1a6adb9dade1dd8654e51ef75074f7366eb0b",
+            "decoded_frames": 23,
+            "decoded": "5b8f95ea6eaa7d6c03a791b09b62f5fdd781704c4e45954a8109219952bf79e9",
+            "edited": "5b8f95ea6eaa7d6c03a791b09b62f5fdd781704c4e45954a8109219952bf79e9",
+            "ticks": 46,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 22
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "4d13c04cdafb7b254ef18fd5372f91335390ad5eb4ba962054129bd023588e0a",
+            "latent": "60bbda946df4afd7ed1e3e3944f5a55a80f01de18457547c4d57ed48b550d41b",
+            "decoded_frames": 100,
+            "decoded": "aeae2c76f7d2af0f4dd006d2cfb0c3a3aff79192ec699cb642a44f22c783f0a5",
+            "edited": "96c4cc3a668e9a72f734f7313644f94dad69b1a8b963f53b06bfdbe99ed9d29b",
+            "ticks": 156,
+            "skip": 22,
+            "fade": 1600,
+            "context": 22,
+            "start": 7360,
+            "gap": 0,
+            "late": 4160,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 32320,
+        "pad": 0,
+        "overflow": 0,
+        "input": "0dae242bad54f81086e2e7945e28dd7f03ed1bc642ba67df56f1da218a4092a5"
+      },
+      "audio_sha256": "5ecbbbb68907dcfdfa4e94cf2909b8f4d0ee475362d77120c6861bf9fe5d0b2b",
+      "wav_sha256": "bfb1bf069349db80e4034b75e25c6b8663a24cdd7029876e8b915291cb5aef3e"
+    },
+    {
+      "name": "pad",
+      "seed": 17,
+      "starts": [
+        0.0
+      ],
+      "duration": 2.413,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": 240,
+            "explicit": false,
+            "end": 3,
+            "flow": "5d404be7c1b182d84b1be5c8e0eff5af6b3447f4d793373864da91f80133c881",
+            "latent": "5d404be7c1b182d84b1be5c8e0eff5af6b3447f4d793373864da91f80133c881",
+            "decoded_frames": 120,
+            "decoded": "b06e206baaab75cb84de980ae06707ec157bf8da1c06489f2022d8b5d7e29cb4",
+            "edited": "b06e206baaab75cb84de980ae06707ec157bf8da1c06489f2022d8b5d7e29cb4",
+            "ticks": 240,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 38608,
+        "pad": 208,
+        "overflow": 0,
+        "input": "6a1b8fa7ce7ca93316eba7acf4254db4a6da677e7fdcfd54237d62a3210d1c2e"
+      },
+      "audio_sha256": "2c0cf3c6ab65d700e4b2042b33dc11215744fec9d7ee00eb87e090d4f0dd07a0",
+      "wav_sha256": "9d3e537c0dfa3543ce64e04472f0e24ec28ee38afcb8fd38f3009e92e82c7e9c"
+    },
+    {
+      "name": "overflow",
+      "seed": 17,
+      "starts": [
+        0.0
+      ],
+      "duration": 0.2,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": 20,
+            "explicit": false,
+            "end": 3,
+            "flow": "d253b9badceb19f2ecf56b0571e1a6adb9dade1dd8654e51ef75074f7366eb0b",
+            "latent": "d253b9badceb19f2ecf56b0571e1a6adb9dade1dd8654e51ef75074f7366eb0b",
+            "decoded_frames": 23,
+            "decoded": "5b8f95ea6eaa7d6c03a791b09b62f5fdd781704c4e45954a8109219952bf79e9",
+            "edited": "5b8f95ea6eaa7d6c03a791b09b62f5fdd781704c4e45954a8109219952bf79e9",
+            "ticks": 46,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 7360,
+        "pad": 0,
+        "overflow": 4160,
+        "input": "5b8f95ea6eaa7d6c03a791b09b62f5fdd781704c4e45954a8109219952bf79e9"
+      },
+      "audio_sha256": "886da98373d0e910db6b6d9264493a15bb88ae6be30e3fd74ff3d0b08b2cd4e4",
+      "wav_sha256": "929f651d53f912c22f42c7868e2390bed55ca492ff5c3fc3acd74023336f0843"
+    },
+    {
+      "name": "explicit",
+      "seed": 17,
+      "starts": [
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": true,
+            "end": 51,
+            "flow": "07217b60e887dc273eec8f671a98de5c4bb0641222c4bd500281a9527ad038a0",
+            "latent": "07217b60e887dc273eec8f671a98de5c4bb0641222c4bd500281a9527ad038a0",
+            "decoded_frames": 103,
+            "decoded": "83c9601358963ad6723f9134d8d4c05d63bf5f7e0c63af85971c6d42ac48a25d",
+            "edited": "83c9601358963ad6723f9134d8d4c05d63bf5f7e0c63af85971c6d42ac48a25d",
+            "ticks": 206,
+            "skip": 0,
+            "fade": 0,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 32960,
+        "pad": 0,
+        "overflow": 0,
+        "input": "83c9601358963ad6723f9134d8d4c05d63bf5f7e0c63af85971c6d42ac48a25d"
+      },
+      "audio_sha256": "9b376f0886b5707aff53e9b619f7c0eadd5199b4bd5a632ff3b2f4ad00e6ea84",
+      "wav_sha256": "ab73f0f95017d6dc9df7f4b3fe6348c9b3fada967e45c68b6af81a117407f54d"
+    },
+    {
+      "name": "long",
+      "seed": 17,
+      "starts": [
+        null,
+        null
+      ],
+      "duration": null,
+      "continuity": true,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "2333aa70ec69592eadfa857a386510d859583602c3e0866ae6002b63a0050186",
+            "latent": "2333aa70ec69592eadfa857a386510d859583602c3e0866ae6002b63a0050186",
+            "decoded_frames": 201,
+            "decoded": "20adc3f62fac12d471c5746ed26784d8e30b0a2ea92b369b57a9c3d70ce833bf",
+            "edited": "13f42ddcf6f0dfa40a18cf1b9d592cd077c733945d27d2be2c25dca37893b597",
+            "ticks": 402,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 150
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "b4bf4491707893b1e58eb83f2557b23ccb1a5c9ba9222181290af1edac75e75d",
+            "latent": "1d599f002290dcaf150b87b898cc170c28c5d72d04c73f5fff7bd0c8575bd4ef",
+            "decoded_frames": 173,
+            "decoded": "cd32d6b8cc4fe71cd4cf9d77332542b9a452533f81c30386a06b4eb4edcc6c14",
+            "edited": "ab00126d5714cd6b1c377e5ca3326396940bf4886f63d0c284dec82846285e3c",
+            "ticks": 186,
+            "skip": 150,
+            "fade": 1600,
+            "context": 80,
+            "start": 64320,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 94080,
+        "pad": 0,
+        "overflow": 0,
+        "input": "a013a947df1413298a294dc47f8e3c51c11d6ed45ffeec38d36b208f86e309d6"
+      },
+      "audio_sha256": "d638ae17990c71ced542749904861a17df108ad4d6bf9f1f54860914aff8cea7",
+      "wav_sha256": "d661da0c02cecf208e8eb8f06ce78c19184e85e7c01863179648126598f27d6a"
+    },
+    {
+      "name": "short",
+      "seed": 17,
+      "starts": [
+        null,
+        null
+      ],
+      "duration": null,
+      "continuity": true,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "6adfecbceb19078ea56cd46678d57757abe219d5bd92d2395fb72f01c70e14c4",
+            "latent": "6adfecbceb19078ea56cd46678d57757abe219d5bd92d2395fb72f01c70e14c4",
+            "decoded_frames": 60,
+            "decoded": "6d03d10ff173ba22f393ae34d0b2c574665148607cc66e962f0dd4cdee08e118",
+            "edited": "f71927e9d8a7bc3085a3eeb373fbb69df1cf8947787da2d3025bf31f43c38171",
+            "ticks": 120,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 60
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "64d9fbf5008387dc84b5f63dcfbbc9982f3b4af9c905fd6d3b10a14609510ebe",
+            "latent": "24466c8a149dd0b3a6d7dbe32718bac5f4b073175e6ca66a1adf2a465e2fa72d",
+            "decoded_frames": 117,
+            "decoded": "1797aeca07f9481464d08bd57f9ac8a10b1489b7a9a472092b5c835d7cd94014",
+            "edited": "01ddf5c30ba9bcd1fc521677cbb31d2a0a476473faa81aa0b2adbe1dc81ed213",
+            "ticks": 114,
+            "skip": 60,
+            "fade": 1600,
+            "context": 60,
+            "start": 19200,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 37440,
+        "pad": 0,
+        "overflow": 0,
+        "input": "da63cf7daa7951d479a12b2e5ba888743b2ff0faa4a9dc11af540fe2c4b989ff"
+      },
+      "audio_sha256": "9a4d8b963a3ecb8b9a6ef5b69026c2cbe0410be2ed0a96e3dbbebfde75e9e23c",
+      "wav_sha256": "4bdf010b5d0be8136b4c6951b16051110993a1d3ecae94a4397256b1425c8a9c"
+    },
+    {
+      "name": "separate",
+      "seed": 17,
+      "starts": [
+        null,
+        null
+      ],
+      "duration": null,
+      "continuity": false,
+      "join": {
+        "chunks": [
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 31,
+            "flow": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "latent": "b58b11312a5a602d70b8997d7a037c0e40a1e003acfb9428acdc4c9fa0b0299a",
+            "decoded_frames": 93,
+            "decoded": "28c7b2e3b351e2a38a3464a1cd3345606c3d46184e77afc7837626707ecdc9cf",
+            "edited": "6982cd0b4b99f02f2c414a0069697e47dc7e7289af58140d86155cd6ec3accba",
+            "ticks": 186,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 0,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          },
+          {
+            "tail": 30,
+            "total": null,
+            "explicit": false,
+            "end": 30,
+            "flow": "78e475f259da27516136e7b883215acf0a23ea533d4d0d5397695c64371f832c",
+            "latent": "78e475f259da27516136e7b883215acf0a23ea533d4d0d5397695c64371f832c",
+            "decoded_frames": 91,
+            "decoded": "343e755ff4610f9a1e54d976702413eb0517f080ae277badcd47ba7815bee645",
+            "edited": "fb1ed40b50b0c30f651a7fb4211489d1ec6298495e48238a411d1aac7ba47be3",
+            "ticks": 182,
+            "skip": 0,
+            "fade": 1600,
+            "context": 0,
+            "start": 29760,
+            "gap": 0,
+            "late": 0,
+            "next_prefix": 0
+          }
+        ],
+        "samples": 58880,
+        "pad": 0,
+        "overflow": 0,
+        "input": "a52321a5846cfa9a89bc219c8b7bd5c297a1a1dba799545fea3c84b322c07030"
+      },
+      "audio_sha256": "c1958a51b971b17744b9dc29c0acc404bd40f1295ba225a0483586e77da8c7d2",
+      "wav_sha256": "f43e756b9da9426a08707c31cbb32f125fc5ed6002bd00765bd74d9aa56a1358"
+    }
+  ],
+  "versions": {
+    "torch": "2.11.0",
+    "torchaudio": "2.11.0",
+    "pynini": "2.1.7",
+    "spacy-pkuseg": "1.0.2",
+    "transformers": "5.24.1",
+    "numpy": "2.4.3",
+    "audioseal": "0.2.1",
+    "scipy": "1.18.1"
+  },
+  "baseline": "b35c130bb6f78d68b5bbf03ec3913a8022ed03a83c0b263d182ecc1f0c4da63e",
+  "fixture": "72eaebee63cced8407dc9a9353d29a1d9d341a0a872c99a292f20f0363346503"
+}

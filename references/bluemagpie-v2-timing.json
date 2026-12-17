@@ -1,0 +1,15 @@
+{
+  "revision": "7b54570fb8b4b06a77b065fb71a3a970d1f6a8a0",
+  "source": "f2dd5bd847d9775705da3d32c93005b6440467397a68347cb7c236d7151a85ca",
+  "config": {
+    "d": 384,
+    "layers": 6,
+    "heads": 6
+  },
+  "step": 12000,
+  "timing": {
+    "bytes": 46362308,
+    "sha256": "19eb2c98e56b08d0ff986697c7c0b56052353a6c18c305a28bb0d6e9344678c1",
+    "tensors": 91
+  }
+}
