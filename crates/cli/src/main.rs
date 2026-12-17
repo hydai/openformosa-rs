@@ -85,10 +85,16 @@ impl Inference {
         );
         *code = 4;
         let model = match self.device {
-            Device::Cpu | Device::Auto => Model::cpu(artifact)?,
+            Device::Cpu => Model::cpu(artifact)?,
+            Device::Metal | Device::Auto => {
+                Model::metal(artifact, matches!(self.device, Device::Auto))?
+            }
             _ => anyhow::bail!("unsupported device {:?}, use cpu", self.device),
         };
-        eprintln!("device=cpu estimated_bytes={bytes}");
+        if let Some(reason) = &model.fallback {
+            eprintln!("auto fallback to CPU: {reason}");
+        }
+        eprintln!("device={} estimated_bytes={bytes}", model.backend);
         *code = 5;
         Ok(model)
     }
@@ -163,7 +169,7 @@ fn execute(code: &mut u8) -> Result<()> {
             let load_ms = start.elapsed().as_secs_f64() * 1000.;
             let model = args.prepare(artifact, 1151, code)?;
             let ready_ms = start.elapsed().as_secs_f64() * 1000.;
-            let info = json!({"requested":format!("{:?}",args.device),"device":"cpu","chunk":args.chunk,"load_ms":load_ms,"ready_ms":ready_ms});
+            let info = json!({"requested":format!("{:?}",args.device),"device":model.backend,"fallback":model.fallback,"chunk":args.chunk,"load_ms":load_ms,"ready_ms":ready_ms,"compile_ms":model.compile_ms,"convert_ms":ready_ms-load_ms-model.compile_ms});
             bench::run(
                 &model,
                 args.chunk,

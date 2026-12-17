@@ -14,6 +14,9 @@ pub struct Runtime;
 pub struct Model {
     pub artifact: Artifact,
     network: Box<dyn Network>,
+    pub backend: String,
+    pub compile_ms: f64,
+    pub fallback: Option<String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -62,7 +65,42 @@ impl Runtime {
 impl Model {
     pub fn cpu(artifact: Artifact) -> Result<Self> {
         let network = Box::new(Graph::new(ops::cpu::Cpu, &artifact)?);
-        Ok(Self { artifact, network })
+        Ok(Self {
+            artifact,
+            network,
+            backend: "cpu".into(),
+            compile_ms: 0.,
+            fallback: None,
+        })
+    }
+    pub fn metal(artifact: Artifact, allow_cpu: bool) -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        let error = {
+            let start = std::time::Instant::now();
+            match ops::metal::Metal::new() {
+                Ok(engine) => {
+                    let compile_ms = start.elapsed().as_secs_f64() * 1000.;
+                    let backend = format!("metal:{}", engine.name());
+                    let network = Box::new(Graph::new(engine, &artifact)?);
+                    return Ok(Self {
+                        artifact,
+                        network,
+                        backend,
+                        compile_ms,
+                        fallback: None,
+                    });
+                }
+                Err(e) => e,
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let error = anyhow::anyhow!("Metal requires macOS");
+        if !allow_cpu {
+            return Err(error);
+        }
+        let mut model = Self::cpu(artifact)?;
+        model.fallback = Some(error.to_string());
+        Ok(model)
     }
     pub fn session(&self, capacity: usize, chunk: usize) -> Result<Session<'_>> {
         session_bytes(capacity, chunk)?;
@@ -109,10 +147,13 @@ impl Session<'_> {
         let mut logits = Vec::new();
         let mut batches = ids.chunks(self.chunk).peekable();
         while let Some(batch) = batches.next() {
-            match self
-                .work
-                .step(batch, self.position, batches.peek().is_none())
-            {
+            let output = batches.peek().is_none();
+            #[cfg(target_os = "macos")]
+            let result =
+                objc2::rc::autoreleasepool(|_| self.work.step(batch, self.position, output));
+            #[cfg(not(target_os = "macos"))]
+            let result = self.work.step(batch, self.position, output);
+            match result {
                 Ok((values, t)) => {
                     logits = values;
                     self.position += batch.len();

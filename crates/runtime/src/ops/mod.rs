@@ -77,3 +77,5 @@ pub(crate) trait Encoder<B> {
     fn op(&self, op: Op, buffers: &[&B]);
     fn finish(self) -> Result<Timing>;
 }
+#[cfg(target_os = "macos")]
+pub(crate) mod metal;
