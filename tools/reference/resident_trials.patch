@@ -1,0 +1,114 @@
+--- a/crates/cli/examples/readme_bench.rs
++++ b/crates/cli/examples/readme_bench.rs
+@@ -223,5 +223,7 @@
+             let asset = bluemagpie::Snapshot::open(Path::new(".local/magpie-fp32"))?;
+             let model = if metal {
+-                bluemagpie::Model::metal(asset, false, tensor)?
++                let trial =
++                    args[1] == "v1-capped" && std::env::var_os("OF_TRIAL_V1_TILE").is_some();
++                bluemagpie::Model::metal(asset, false, tensor || trial)?
+             } else {
+                 bluemagpie::Model::cpu(asset)?
+@@ -230,4 +232,10 @@
+                 let mut speech = model.speak(SENTENCE, None, options)?;
+                 ensure!(speech.chunks.len() == 1);
++                let pcm = speech
++                    .audio
++                    .iter()
++                    .flat_map(|v| v.to_le_bytes())
++                    .collect::<Vec<_>>();
++                eprintln!("V1 FP32 {}", openformosa_rs_runtime::sha256(&pcm));
+                 let result = (speech.audio.len(), speech.chunks[0].patches);
+                 Ok((result, if stages { speech.chunks.pop() } else { None }))
+--- a/crates/runtime/src/bluemagpie/mini.rs
++++ b/crates/runtime/src/bluemagpie/mini.rs
+@@ -66,5 +66,12 @@
+             22
+         };
+-        let padded = n.next_multiple_of(self.engine.prefill_tile());
++        let padded = if matches!(kind, Kind::Dit)
++            && self.engine.prefill_tile() == 64
++            && std::env::var_os("OF_TRIAL_V1_TILE").is_some()
++        {
++            32
++        } else {
++            n.next_multiple_of(self.engine.prefill_tile())
++        };
+         let zeros = |n| self.engine.zeros(n);
+         let mut layers = Vec::new();
+--- a/crates/runtime/src/ops/metal.rs
++++ b/crates/runtime/src/ops/metal.rs
+@@ -188,4 +188,8 @@
+             source.push_str(include_str!("tensor.metal"));
+             kernels.push("tensor_gemm");
++            if matches!(magpie, Some(Tts::V1)) && std::env::var_os("OF_TRIAL_V1_TILE").is_some() {
++                source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
++                kernels.push("v2_flow_gemm");
++            }
+             if let Some(Tts::V2(flow, output)) = magpie
+                 && flow.small_tiles
+@@ -393,4 +397,15 @@
+             Op::Vision(op) => op.dispatch(),
+             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
++            Op::Linear {
++                rows: 32,
++                inner,
++                cols,
++                offset: 0,
++            } if cols % 32 == 0
++                && self.backend.pipelines.contains_key("magpie_rms")
++                && self.backend.pipelines.contains_key("v2_flow_gemm") =>
++            {
++                ("v2_flow_gemm", [32, inner, cols, 0], 0)
++            }
+             Op::Linear {
+                 rows,
+--- a/crates/runtime/src/sikadeer/ops.rs
++++ b/crates/runtime/src/sikadeer/ops.rs
+@@ -1,4 +1,5 @@
+ //! FP32 NHWC vision primitives. Matrix projections share the Barbet GEMM backends.
+ use crate::ops::cpu::gemm;
++use rayon::prelude::*;
+ use std::cell::RefCell;
+
+@@ -43,4 +44,5 @@
+ // Limit score scratch to 128 queries. All queries attend to valid keys only.
+ fn attention(out: &mut [f32], qkv: &[f32], n: usize, gw: usize, vh: usize, vw: usize) {
++    let parallel = std::env::var_os("OF_TRIAL_OCR_ATTN").is_some();
+     let mut scores = vec![0.; 128 * n];
+     for head in 0..12 {
+@@ -58,5 +60,5 @@
+                 0.125,
+             );
+-            for row in s.chunks_exact_mut(n) {
++            let run = |row: &mut [f32]| {
+                 for (i, a) in row.iter_mut().enumerate() {
+                     if i / gw >= vh || i % gw >= vw {
+@@ -73,4 +75,9 @@
+                     *a /= den;
+                 }
++            };
++            if parallel {
++                s.par_chunks_exact_mut(n).for_each(run);
++            } else {
++                s.chunks_exact_mut(n).for_each(run);
+             }
+             gemm(
+@@ -135,5 +142,6 @@
+             }
+             Self::Bias(n, d, act) => {
+-                for row in out[..n * d].chunks_exact_mut(d) {
++                let x = &*x;
++                let run = |row: &mut [f32]| {
+                     for (v, t) in row.iter_mut().zip(x.iter()) {
+                         *v += t;
+@@ -142,4 +150,9 @@
+                         }
+                     }
++                };
++                if act && std::env::var_os("OF_TRIAL_OCR_GELU").is_some() {
++                    out[..n * d].par_chunks_exact_mut(d).for_each(run);
++                } else {
++                    out[..n * d].chunks_exact_mut(d).for_each(run);
+                 }
+             }

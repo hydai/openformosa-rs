@@ -61,6 +61,16 @@ pub struct Model {
     pub fallback: Option<String>,
 }
 
+/// Additional wall-clock measurements for the single-image benchmark.
+/// The model's regular output and its serialized metrics stay unchanged.
+#[derive(Default, Serialize)]
+pub struct ReadProfile {
+    pub vision_ms: f64,
+    pub prefill_ms: f64,
+    pub decode_ms: f64,
+    pub prefix_tokens: usize,
+}
+
 #[derive(Serialize)]
 pub struct Metrics {
     pub vision: Timing,
@@ -137,16 +147,42 @@ impl Model {
     }
     /// A single visual prompt. Line and Vertical also run the CTC head.
     pub fn read(&self, image: &Image, task: Task, limit: usize) -> Result<Output> {
+        self.read_inner(image, task, limit, None)
+    }
+
+    /// Time the visual encoder and projector, prompt prefill and token loop separately.
+    pub fn read_profiled(
+        &self,
+        image: &Image,
+        task: Task,
+        limit: usize,
+    ) -> Result<(Output, ReadProfile)> {
+        let mut profile = ReadProfile::default();
+        let output = self.read_inner(image, task, limit, Some(&mut profile))?;
+        Ok((output, profile))
+    }
+
+    fn read_inner(
+        &self,
+        image: &Image,
+        task: Task,
+        limit: usize,
+        mut profile: Option<&mut ReadProfile>,
+    ) -> Result<Output> {
         ensure!(
             (1..=2048).contains(&limit),
             "OCR token limit must be in 1..=2048"
         );
         let start = Instant::now();
         let img = image.prepare()?;
+        let vision = profile.as_ref().map(|_| Instant::now());
         #[cfg(target_os = "macos")]
         let f = objc2::rc::autoreleasepool(|_| self.net.encode(&img))?;
         #[cfg(not(target_os = "macos"))]
         let f = self.net.encode(&img)?;
+        if let (Some(p), Some(t)) = (profile.as_deref_mut(), vision) {
+            p.vision_ms = t.elapsed().as_secs_f64() * 1000.;
+        }
         let begin = Instant::now();
         let ct = if matches!(task, Task::Line | Task::Vertical) {
             Some(ctc::read(
@@ -175,7 +211,13 @@ impl Model {
         let mut work = self
             .decoder
             .session(input.len() / HIDDEN + budget - 1, 256)?;
+        let prefill = profile.as_ref().map(|_| Instant::now());
         let mut logits = work.push_embeddings(&input)?;
+        if let (Some(p), Some(t)) = (profile.as_deref_mut(), prefill) {
+            p.prefix_tokens = input.len() / HIDDEN;
+            p.prefill_ms = t.elapsed().as_secs_f64() * 1000.;
+        }
+        let decode = profile.as_ref().map(|_| Instant::now());
         #[cfg(test)]
         let first = logits.clone();
         let mut ids = vec![];
@@ -204,6 +246,9 @@ impl Model {
             logits = work.push(&[id])?;
         }
         work.finish()?;
+        if let (Some(p), Some(t)) = (profile, decode) {
+            p.decode_ms = t.elapsed().as_secs_f64() * 1000.;
+        }
         let decoder_text = a.decode(&ids, true)?;
         let check = text::review(&decoder_text, ct.as_ref(), stop);
         let metrics = Metrics {

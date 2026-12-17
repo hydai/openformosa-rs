@@ -1,8 +1,8 @@
-//! Resident benchmark worker. The optional Flash profile accepts fresh or reset per line.
+//! Resident benchmark worker. Use the optional stage profiles separately from README timings.
 use anyhow::{Result, bail, ensure};
 use openformosa_rs_runtime::{
     Artifact, MetalOptions, Model, blackbear, bluemagpie,
-    bluemagpie_v2::synthesis::{Device, Options, Synthesizer},
+    bluemagpie_v2::synthesis::{Device, FlowOptions, Options, Synthesizer, VoiceDevice},
     flash, sikadeer,
 };
 use serde_json::json;
@@ -23,14 +23,24 @@ fn pcm() -> Result<Vec<i16>> {
 }
 
 fn serve<T: serde::Serialize>(mut run: impl FnMut() -> Result<T>) -> Result<()> {
+    serve_report(|| Ok((run()?, None::<()>)))
+}
+
+fn serve_report<T: serde::Serialize, U: serde::Serialize>(
+    mut run: impl FnMut() -> Result<(T, Option<U>)>,
+) -> Result<()> {
     println!("ready");
     io::stdout().flush()?;
     for request in io::stdin().lock().lines() {
         ensure!(request?.is_empty());
         let start = Instant::now();
-        let output = run()?;
+        let (output, report) = run()?;
         let ms = start.elapsed().as_secs_f64() * 1000.;
-        println!("{}", json!({"ms":ms, "result":output}));
+        let mut row = json!({"ms":ms, "result":output});
+        if let Some(report) = report {
+            row["profile"] = serde_json::to_value(report)?;
+        }
+        println!("{row}");
         io::stdout().flush()?;
     }
     Ok(())
@@ -84,7 +94,21 @@ fn profile_flash(options: flash::MetalOptions) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    ensure!(args.len() == 3, "use readme_bench MODEL cpu|metal");
+    let mode = args.get(3).map(String::as_str);
+    let stages = matches!(mode, Some("stages" | "stages-tensor"));
+    let tiled = mode == Some("tensor-16x32-overlap");
+    let tensor = tiled || mode == Some("stages-tensor");
+    ensure!(
+        args.len() == 3
+            || (args.len() == 4
+                && match args[1].as_str() {
+                    "sikadeer" => stages && !tensor && args[2] == "cpu",
+                    "v1-capped" => stages && args[2] == "metal",
+                    "v2-fixed" => (stages || tiled) && args[2] == "metal",
+                    _ => false,
+                }),
+        "use readme_bench MODEL cpu|metal [stages|stages-tensor|tensor-16x32-overlap]"
+    );
     let metal = match args[2].as_str() {
         "metal" => true,
         "cpu" => false,
@@ -181,9 +205,14 @@ fn main() -> Result<()> {
             } else {
                 sikadeer::Model::cpu(asset)?
             };
-            serve(|| {
-                let out = model.read(&image, sikadeer::Task::Text, 96)?;
-                Ok((out.text, out.metrics.generated, out.stop))
+            serve_report(|| {
+                let (out, profile) = if stages {
+                    let (out, profile) = model.read_profiled(&image, sikadeer::Task::Text, 96)?;
+                    (out, Some(profile))
+                } else {
+                    (model.read(&image, sikadeer::Task::Text, 96)?, None)
+                };
+                Ok(((out.text, out.metrics.generated, out.stop), profile))
             })
         }
         "v1" | "v1-capped" => {
@@ -193,30 +222,66 @@ fn main() -> Result<()> {
             };
             let asset = bluemagpie::Snapshot::open(Path::new(".local/magpie-fp32"))?;
             let model = if metal {
-                bluemagpie::Model::metal(asset, false, false)?
+                bluemagpie::Model::metal(asset, false, tensor)?
             } else {
                 bluemagpie::Model::cpu(asset)?
             };
-            serve(|| {
-                let speech = model.speak(SENTENCE, None, options)?;
+            serve_report(|| {
+                let mut speech = model.speak(SENTENCE, None, options)?;
                 ensure!(speech.chunks.len() == 1);
-                Ok((speech.audio.len(), speech.chunks[0].patches))
+                let result = (speech.audio.len(), speech.chunks[0].patches);
+                Ok((result, if stages { speech.chunks.pop() } else { None }))
             })
         }
         "v2" | "v2-fixed" => {
-            let device = if metal { Device::Metal } else { Device::Cpu };
-            let mut model = Synthesizer::load(Path::new(".local"), device)?;
+            let device = if tensor {
+                Device::Tensor
+            } else if metal {
+                Device::Metal
+            } else {
+                Device::Cpu
+            };
+            let mut model = if tiled {
+                let flow = FlowOptions {
+                    small_tiles: true,
+                    ..FlowOptions::default()
+                };
+                let mut m = Synthesizer::load_with_flow(
+                    Path::new(".local"),
+                    device,
+                    VoiceDevice::Cpu,
+                    flow,
+                )?;
+                m.set_voice_overlap(true)?;
+                m
+            } else {
+                Synthesizer::load(Path::new(".local"), device)?
+            };
             if args[1] == "v2-fixed" {
                 let options = Options {
                     duration: Some(2.68),
                     fit: openformosa_rs_runtime::bluemagpie_v2::layout::Fit::Fill,
                     ..Options::default()
                 };
-                return serve(|| {
+                model.set_plan_profiling(stages);
+                return serve_report(|| {
                     let (speech, stats) = model.synthesize(SENTENCE, &options)?;
                     ensure!(speech.pad == 0 && speech.overflow == 0);
                     ensure!(stats.flow_frames == [134] && speech.samples.len() == 42880);
-                    Ok((speech.samples.len(), stats.flow_frames))
+                    if tiled {
+                        ensure!(
+                            stats.flow_small_dispatches > 0 && stats.voice_overlap,
+                            "requested V2 path was not dispatched"
+                        );
+                    }
+                    if stages {
+                        Ok((
+                            (speech.samples.len(), stats.flow_frames.clone()),
+                            Some(stats),
+                        ))
+                    } else {
+                        Ok(((speech.samples.len(), stats.flow_frames), None))
+                    }
                 });
             }
             serve(|| {

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from reference import compare_demos as demo
 from reference import flash_profile as flash
+from reference import stage_profile as stages
 
 
 def pair(i, a, b):
@@ -122,3 +123,82 @@ class FlashProfileTests(unittest.TestCase):
         summary = flash.summary(rows)
         self.assertEqual(summary["timings"]["fresh"]["p95_ms"], 22)
         self.assertEqual(summary["paired"]["reset-fresh"], {"ms": -2, "faster": 2})
+
+
+class StageProfileTests(unittest.TestCase):
+    def test_v1_charges_all_patches_and_excludes_gaps(self):
+        p = stages.Observer(lambda: None)
+        p.points = dict(flow=list(range(0, 54, 3)), denoised=list(range(2, 56, 3)),
+                        vae=[56], decoded=[66])
+        times = p.report("v1-capped", 0, 70)
+        self.assertEqual(times, dict(flow_ms=36 / 1e6, vae_ms=10 / 1e6))
+        p.points["flow"].pop()
+        with self.assertRaises(ValueError):
+            p.report("v1-capped", 0, 70)
+
+    def test_v2_counts_voice_once_and_uses_final_plan(self):
+        p = stages.Observer(lambda: None)
+        p.points = dict(voice=[1], sampled=[3], prepared=[4, 6], decode=[10], seal=[13])
+        profile = p.report("v2-fixed", 0, 15)
+        sample = dict(ms=15 / 1e6, profile=profile)
+        totals = stages.split("v2-fixed", sample)
+        self.assertEqual(totals["plan"], 6 / 1e6)
+        self.assertEqual(totals["flow"], 4 / 1e6)
+        self.assertAlmostEqual(totals["remaining"], 0)
+        self.assertNotIn("voice", totals)
+        p.reset()
+        with self.assertRaises(ValueError):
+            p.report("v2-fixed", 0, 15)
+
+    def test_ocr_requires_equal_prompt_and_decode_work(self):
+        expected = ["abc", 18, "eos"]
+        profile = dict(vision_ms=6, prefill_ms=2, decode_ms=1, prefix_tokens=509)
+        row = dict(result=expected, ms=10, profile=profile)
+        pair = dict(torch=row, rust=row)
+        self.assertEqual(stages.check("sikadeer", pair, expected)["rust"]["remaining"], 1)
+        shifted = row | dict(profile=profile | dict(prefix_tokens=508))
+        with self.assertRaises(ValueError):
+            stages.check("sikadeer", dict(torch=shifted, rust=shifted), expected)
+        for update in [dict(result=["abc", 18, "cap"]), dict(profile=profile | dict(prefix_tokens=508))]:
+            with self.assertRaises(ValueError):
+                stages.check("sikadeer", pair | dict(rust=row | update), expected)
+
+    def test_invalid_durations_and_acoustic_lengths(self):
+        for t in [-1, float("nan"), float("inf"), 20]:
+            with self.assertRaises(ValueError):
+                stages.split("v1-capped", dict(ms=10, profile=dict(flow_ms=1, vae_ms=t)))
+        for name, bad in [("v1-capped", [138240, 17]), ("v2-fixed", [42880, [133]])]:
+            record = dict(result=bad)
+            with self.assertRaises(ValueError):
+                stages.check(name, dict(torch=record, rust=record), bad)
+
+    def test_profile_checks_the_actual_tensor_route(self):
+        work = [138240, 18]
+        row = dict(result=work, ms=5,
+                   profile=dict(flow_ms=3, vae_ms=1, flow=dict(tensor_dispatches=0)))
+        pair = dict(torch=row, rust=row)
+        stages.check("v1-capped", pair, work)
+        with self.assertRaises(ValueError):
+            stages.check("v1-capped", pair, work, tensor=True)
+        row["profile"]["flow"]["tensor_dispatches"] = 13608
+        stages.check("v1-capped", pair, work, tensor=True)
+
+    def test_tiled_variant_is_explicit_and_separate(self):
+        with self.assertRaises(ValueError):
+            demo.bench("v1-capped", "gpu", 2, 2, tiled=True)
+        with self.assertRaises(ValueError):
+            demo.bench("v2-fixed", "cpu", 2, 2, tiled=True)
+        commands = []
+
+        @contextmanager
+        def fake(cmd):
+            commands.append(cmd)
+            yield lambda: dict(ms=1, result=[42880, [134]])
+
+        output = io.StringIO()
+        with patch.object(demo, "resident", fake), redirect_stdout(output):
+            demo.bench("v2-fixed", "gpu", 2, 2, tiled=True)
+        tag = "tensor-16x32-overlap"
+        self.assertEqual(commands, [demo.upstream("v2-fixed", "mps"),
+                                    [demo.RUST, "v2-fixed", "metal", tag]])
+        self.assertTrue(all(json.loads(s)["variant"] == tag for s in output.getvalue().splitlines()))

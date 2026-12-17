@@ -92,7 +92,7 @@ def asr(device, flash, stamps=None):
     return run
 
 
-def sikadeer(device):
+def sikadeer(device, observer=None):
     from bluemagpie_v1 import digest, verify_file
 
     source, folder = LOCAL / "sikadeer-ocr", LOCAL / "sikadeer-e6c04dc"
@@ -117,6 +117,8 @@ def sikadeer(device):
     model = SikaDeerOCR(llm, load_tokenizer(folder / "barbet"), ctc_vocab=len(charset) + 1)
     load_model(model, str(folder / "model.safetensors"), strict=True)
     model.float().to(device).eval()
+    if observer:
+        observer.ocr(model)
     rgb = cv2.cvtColor(cv2.imread(str(ROOT / "docs/demos/hualien.png")), cv2.COLOR_BGR2RGB)
 
     def run():
@@ -132,7 +134,7 @@ def sikadeer(device):
     return run
 
 
-def v1(device, capped=False):
+def v1(device, capped=False, observer=None):
     from bluemagpie_v1 import MODEL, PIN, digest, verify
 
     verify(MODEL, speaker=False)
@@ -165,6 +167,8 @@ def v1(device, capped=False):
     require(absent == expected and not extra, "unexpected V1 weights")
     model.to(device).eval()
     require(model._runtime_dtype() == torch.float32 and config.dtype == "float32", "V1 dtype")
+    if observer:
+        observer.v1(model)
 
     def run():
         audio, info = model.generate(
@@ -177,13 +181,15 @@ def v1(device, capped=False):
     return run
 
 
-def v2(device, fixed=False):
+def v2(device, fixed=False, observer=None):
     import magpie_engine
 
     magpie_engine.prepare()
     import engine
 
     model = engine.Engine(device=device, flow_dtype=torch.float32)
+    if observer:
+        observer.v2(model, engine._watermark)
 
     def run():
         audio, info = model.synth(
@@ -209,7 +215,12 @@ if __name__ == "__main__":
     os.environ.update(HF_HUB_OFFLINE="1", PYTORCH_ENABLE_MPS_FALLBACK="0")
     import torch
 
-    name, device = sys.argv[1:]
+    name, device, *mode = sys.argv[1:]
+    observer = None
+    if mode:
+        from stage_profile import Observer, DEVICES
+        require(mode == ["stages"] and DEVICES.get(name) == device, "invalid stage profile")
+        observer = Observer(torch.mps.synchronize if device == "mps" else lambda: None)
     require(device in ("cpu", "mps"), "unknown backend")
     if device == "mps":
         require(torch.backends.mps.is_available(), "MPS unavailable")
@@ -221,25 +232,30 @@ if __name__ == "__main__":
         "flash": lambda d: asr(d, True),
         "flash-profile": lambda d: asr(d, True, stamps),
         "blackbear": lambda d: asr(d, False),
-        "sikadeer": sikadeer,
+        "sikadeer": lambda d: sikadeer(d, observer),
         "v1": v1,
         "v2": v2,
-        "v1-capped": lambda d: v1(d, capped=True),
-        "v2-fixed": lambda d: v2(d, fixed=True),
+        "v1-capped": lambda d: v1(d, capped=True, observer=observer),
+        "v2-fixed": lambda d: v2(d, fixed=True, observer=observer),
     }
     with torch.no_grad():
         run = loaders[name](device)
         require(torch.get_num_threads() == 4, "check CPU thread count")
         print("ready", flush=True)
         for line in sys.stdin:
+            if observer:
+                observer.reset()
             if device == "mps":
                 torch.mps.synchronize()
             start = time.perf_counter_ns()
             result = run()
             if device == "mps":
                 torch.mps.synchronize()
-            ms = (time.perf_counter_ns() - start) / 1e6
+            end = time.perf_counter_ns()
+            ms = (end - start) / 1e6
             row = {"ms": ms, "result": result}
+            if observer:
+                row["profile"] = observer.report(name, start, end)
             if name == "flash-profile":
                 row["at_ms"] = [(t - start) / 1e6 for t in stamps]
             print(json.dumps(row, ensure_ascii=False), flush=True)

@@ -96,21 +96,25 @@ def summarize(rows):
     )
 
 
-def bench(model, backend, warmup, rounds):
+def bench(model, backend, warmup, rounds, tiled=False):
+    if tiled and (model, backend) != ("v2-fixed", "gpu"):
+        raise ValueError("16x32 with overlap requires v2-fixed on GPU")
+    variant = ["tensor-16x32-overlap"] if tiled else []
+    fields = {"variant": variant[0]} if tiled else {}
     gpu = backend == "gpu"
     with ExitStack() as stack:
         py = stack.enter_context(resident(upstream(model, "mps" if gpu else "cpu")))
-        rs = stack.enter_context(resident([RUST, model, "metal" if gpu else "cpu"]))
+        rs = stack.enter_context(resident([RUST, model, "metal" if gpu else "cpu", *variant]))
         rows = []
         for i in range(-warmup, rounds):
-            result = {"model": model, "backend": backend, "round": i}
+            result = {"model": model, "backend": backend, "round": i, **fields}
             order = [("torch", py), ("rust", rs)]
             for name, run in (order if i % 2 == 0 else reversed(order)):
                 result[name] = run()
             print(json.dumps(result, ensure_ascii=False), flush=True)
             if i >= 0:
                 rows.append(result)
-        summary = dict(model=model, backend=backend, summary=summarize(rows))
+        summary = dict(model=model, backend=backend, summary=summarize(rows), **fields)
         print(json.dumps(summary), flush=True)
 
 
@@ -120,9 +124,13 @@ if __name__ == "__main__":
     parser.add_argument("--backends", nargs="+", choices=("cpu", "gpu"), default=["cpu", "gpu"])
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=8)
+    parser.add_argument("--tensor-16x32-overlap", action="store_true",
+                        help="test V2 TensorOps, 16x32 flow tiles and concurrent CPU voice sampling")
     args = parser.parse_args()
+    if args.tensor_16x32_overlap and (args.models != ["v2-fixed"] or args.backends != ["gpu"]):
+        parser.error("--tensor-16x32-overlap requires --models v2-fixed --backends gpu")
     if args.warmup < 1 or args.rounds < 2 or args.rounds % 2:
         parser.error("warm up at least once and use a positive even number of rounds")
     for model in args.models:
         for backend in args.backends:
-            bench(model, backend, args.warmup, args.rounds)
+            bench(model, backend, args.warmup, args.rounds, args.tensor_16x32_overlap)
