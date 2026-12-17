@@ -1,6 +1,6 @@
 # openformosa-rs 交接
 
-2026-12-17。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-18。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 查找開發與實驗歷史
 
@@ -49,17 +49,21 @@ python3 -B tools/check_release.py
 
 發行單位是整個原始碼工作區。編譯期會引用根目錄的 `references/` 與 `tests/fixtures/`。目前沒有單獨上傳 crates.io 的套件，也沒有隨附模型或執行檔。
 
+## 維護雙語首頁
+
+[繁體中文](../README.md)是 GitHub 預設首頁，[英文版](../README.en.md)提供同一套指令和示範。修改模型、下載檔案、輸出或倍率時同步更新兩版。保留原始中文的示範輸出。用 `python3 -B -m unittest tools.test_readme` 核對兩版、Barbet 固定版本和[效能報告](benchmarks.md)。窄螢幕驗收方式見 [D110](records/2026-12-18-readme.md)。
+
 ## 更新首頁的效能表
 
-依[六個模型與上游對照](records/2026-12-17-performance.md)準備獨立的上游副本和兩個 Python 環境。測速用的 PyTorch 只在參考程序中執行。每次都重新量兩邊，並記下實際裝置、輸出差異及波動。不要把新程序的啟動時間或不同長度的輸出混入同一組倍率。
+依[效能報告](benchmarks.md#重跑方式)選擇命令，再按[六個模型與上游對照](records/2026-12-17-performance.md)準備獨立的上游副本和兩個 Python 環境。測速用的 PyTorch 只在參考程序中執行。每次都重新量兩邊，並記下實際裝置、輸出差異及波動。不要把新程序的啟動時間或不同長度的輸出混入同一組倍率。
 
 ## 後續工作
 
-Flash 下次先在沒有 Metal 4 的 Mac 上跑 [D103](records/2026-12-17-flash-optimizations.md) 的 `--ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
+Flash 下次先在沒有 Metal 4 的 Mac 上用 [D103](records/2026-12-17-flash-optimizations.md) 的 `flash_profile.py --ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 
 [D105–D107](records/2026-12-17-resident-optimizations.md) 已將 V2 和 V1 的自動後端選擇、AudioVAE 與 SikaDeer CPU 優化整合至正式程式。測首頁的 V1、V2 GPU 要在 `compare_demos.py` 指定 `--tts-auto`，只測語音模型。省略會走一般 Metal，方便對照。D104 補丁只適用於整合前的 `c227de6`。
 
-[D108 自然時長對照](records/2026-12-17-speech-lengths.md)已用雙向重播確認首頁兩款 TTS 的差異來源。Rust 在 CPU 和 Metal 預設都沿用 CPU 的亂數序列，V1 影響聲學回饋與停止機率，V2 影響音色及時長計畫。`tts_draws.patch` 只用於 `9c48546` 的獨立副本。新增案例先核對噪音，再檢查量化及時長取整。首頁保持原始耗時與等量測試分列。
+[D108 自然時長對照](records/2026-12-17-speech-lengths.md)已用雙向重播確認首頁兩款 TTS 的差異來源。Rust 在 CPU 和 Metal 預設都沿用 CPU 的亂數序列，V1 影響聲學回饋與停止機率，V2 影響音色及時長計畫。`tts_draws.patch` 只用於 `9c48546` 的獨立副本。新增案例先核對噪音，再檢查量化及時長取整。[效能報告](benchmarks.md)分開列出原始耗時和等量測試。
 
 [D109 MPS 相容取樣](records/2026-12-17-mps-rng.md)已加入 `tts` 和 `tts-v2`。`--rng mps` 對應 V1 的 PyTorch 2.15.0 和 V2 的 2.11.0。批次逐行用 `options.rng`，未指定時一律使用 `cpu`。手動初始化 Rust 兩款 `Options` 的呼叫端需補 `rng: TtsRng::Cpu` 或沿用 `..Default::default()`。CPU 相容的兩份示範 WAV 保持不變。
 

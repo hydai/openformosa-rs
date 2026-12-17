@@ -1,0 +1,123 @@
+# 六款模型的推論效能
+
+[繁體中文首頁](../README.md#效能) · [English README](../README.en.md#performance) · [重跑方式](#重跑方式)
+
+以下整理同一台 Apple M5 Max（128 GiB、macOS 26.7.3）上各輪已驗證的結果。兩邊載入相同版本的權重，使用[花蓮示範](../README.md#花蓮示範)的文字、圖片或音檔。每次處理一筆請求，各暖機 2 次，再交替先後順序測 8 輪。
+
+表中是單次請求的中位耗時，單位為毫秒，越低越好。**倍率 = PyTorch 中位耗時 ÷ Rust 中位耗時**，用未四捨五入的數值計算。計時包含前處理、推論、解碼及 V2 的浮水印，排除程序啟動、權重驗證與載入、檔案讀寫及 WAV 編碼。
+
+## CPU
+
+| 模型 | PyTorch (ms) | Rust (ms) | 倍率 |
+|---|---:|---:|---:|
+| Barbet 1B | 625.7 | 319.6 | 1.96× |
+| BlackBear-Flash | 218.5 | 118.6 | 1.84× |
+| BlackBear-ASR | 4,127.8 | 1,730.3 | 2.39× |
+| SikaDeer OCR | 3,049.6 | 2,766.7 | 1.10× |
+| BlueMagpie V1 | 5,871.7 | 4,949.7 | 1.19× |
+| BlueMagpie V2 | 9,546.9 | 1,648.0 | 5.79× |
+
+## GPU
+
+| 模型 | PyTorch MPS (ms) | Rust Metal (ms) | 倍率 |
+|---|---:|---:|---:|
+| Barbet 1B | 136.8 | 109.6 | 1.25× |
+| BlackBear-Flash | 33.7 | 25.3 | 1.33× |
+| BlackBear-ASR | 1,655.4 | 708.8 | 2.34× |
+| SikaDeer OCR | 709.8 | 592.3 | 1.20× |
+| BlueMagpie V1 | 2,015.3 | 1,605.6 | 1.26× |
+| BlueMagpie V2 | 271.0 | 184.7 | 1.47× |
+
+GPU 組包含各自留在 CPU 的工作。PyTorch 在計時前後同步 MPS。Rust 的 Flash 和兩款 BlueMagpie 在這台 Mac 上自動選用 Metal 4 TensorOps。兩款合成模型啟用 16×32 分塊，V2 另將 CPU 音色取樣與文字編碼並行。
+
+## 比較條件
+
+| 模型 | 每次請求的輸入與設定 |
+|---|---|
+| Barbet 1B | 「搭上開往花蓮的火車，窗外的」，原文續寫，greedy 生成 8 個 token |
+| BlackBear-Flash | [V2 語音](demos/bluemagpie-v2.wav)，2.68 秒、16 kHz、國語，串流 CTC |
+| BlackBear-ASR | 同一段語音，增量編碼，無熱詞，暫定與最終輸出上限分別為 160、448 |
+| SikaDeer OCR | [1160 × 392 告示](demos/hualien.png)，`--task text`，生成上限 96 個 token |
+| BlueMagpie V1 | 「早安，今天我們一起去花蓮看海。」，空語者，種子 314159，10 步，CFG 2，最多 160 塊 |
+| BlueMagpie V2 | 同一句，音色先驗，種子 17，8 步，CFG 2.5，單段，保留 AudioSeal |
+
+語音辨識直接送入相同的 PCM 區塊，不等待實際播放。整段耗時無法推算首字或字幕延遲。生成任務要核對文字、token 或聲學工作量。這些短範例無法代表長錄音、長文、其他圖片尺寸或其他機型的結果。
+
+### 語音試聽檔與測速的差別
+
+模型的運算裝置由 `--device` 選擇，取樣使用的亂數由 `--rng` 選擇。兩個選項彼此獨立。Rust 預設使用 `--rng cpu`，保留既有種子的聲音。首頁試聽檔和上表 CPU 組使用這個預設值。
+
+上表 GPU 組在 Rust 使用 `--device auto --rng mps`。V1 對應 PyTorch 2.15.0，兩邊都自然生成 24 塊（3.84 秒）。V2 對應 PyTorch 2.11.0，兩邊都生成 129 幀（2.58 秒）。[亂數比對與逐輪紀錄](records/2026-12-17-mps-rng.md)也記下例外。V2 換用種子 42 時，時長取整仍差 20 ms。等長不保證波形或音質相同。
+
+<details>
+<summary>預設亂數的 GPU 耗時與固定長度對照</summary>
+
+上游在 GPU 上使用 MPS 亂數。Rust 保留預設亂數時，相同種子會得到不同的值。以下兩組自然生成的長度不同，故只列耗時。詳見[交換噪音的實驗](records/2026-12-17-speech-lengths.md)。
+
+| 模型 | 時長（上游 → Rust） | PyTorch MPS (ms) | Rust Metal (ms) |
+|---|---|---:|---:|
+| V1 | 3.84 → 2.88 秒 | 2,064.1 | 1,235.5 |
+| V2 | 2.58 → 2.68 秒 | 410.1 | 296.8 |
+
+另一組保留 Rust 預設亂數，透過上限或指定時長控制工作量。V1 可能因上限而截短。以下是各自獨立測得的配對，請勿把不同實驗的單邊時間相除。
+
+| 設定 | 裝置 | PyTorch (ms) | Rust (ms) | 倍率 |
+|---|---|---:|---:|---:|
+| V1 上限 18 塊 | CPU | 5,839.7 | 4,947.8 | 1.18× |
+| V1 上限 18 塊 | GPU | 1,609.7 | 1,255.8 | 1.28× |
+| V2 固定 2.68 秒 | CPU | 9,530.1 | 1,646.4 | 5.79× |
+| V2 固定 2.68 秒 | GPU | 279.4 | 186.8 | 1.50× |
+
+</details>
+
+## 硬體與執行選項
+
+- Rust 的 Metal 後端需要 macOS 15 以上和相容的統一記憶體 GPU。Metal 4 TensorOps 另需 macOS 26 和相容的 GPU。`--rng mps` 需要 Metal，即使指定模型在 CPU 執行也一樣。
+- 比對一般 Metal 時，Flash CLI 使用 `asr --device metal --no-tensor-ops`，兩款語音合成使用 `--device metal`。Flash 的 Core ML／ANE 實驗仍有輸出偏差，未納入表格。詳見[各階段限制](records/milestones.md)。
+- 單次 CLI 執行會重新載入權重。要比較表中的常駐延遲，請用下方工具讓兩個模型都在記憶體中待命。
+
+## 重跑方式
+
+從工作區根目錄依[固定模型清單](sources.md)和[上游環境說明](records/2026-12-17-performance.md#準備上游環境)準備要比較的模型。測速程式包含 OCR，請先安裝 [OpenCV 5 和 pkg-config](sikadeer.md)。若只測部分模型，可縮短 `--models` 清單。GPU 自動選擇測試要求實際派送至上述 TensorOps 路徑。
+
+```sh
+cargo build --release --locked --features ocr --example readme_bench
+export OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 RAYON_NUM_THREADS=4
+python3 -B tools/reference/compare_demos.py \
+  --models barbet flash blackbear sikadeer --backends cpu gpu \
+  --warmup 2 --rounds 8
+python3 -B tools/reference/compare_demos.py \
+  --models v1 v2 --backends cpu --warmup 2 --rounds 8
+```
+
+GPU 自然合成要先單獨驗證上游取樣與原生測資，再執行計時。
+
+```sh
+python3 -B tools/reference/tts_rng.py --speech
+cargo test --release --locked -p openformosa-rs-runtime --lib mps_rng -- --ignored
+python3 -B tools/reference/compare_demos.py \
+  --models v1 v2 --backends gpu --tts-auto --tts-mps-rng \
+  --warmup 2 --rounds 8
+```
+
+<details>
+<summary>重跑預設亂數與固定長度對照</summary>
+
+```sh
+python3 -B tools/reference/compare_demos.py \
+  --models v1 v2 v1-capped v2-fixed --backends gpu --tts-auto \
+  --warmup 2 --rounds 8
+python3 -B tools/reference/compare_demos.py \
+  --models v1-capped v2-fixed --backends cpu --warmup 2 --rounds 8
+```
+
+</details>
+
+[測速工具](../tools/reference/compare_demos.py)每行輸出一筆 JSON。`round` 小於 0 代表暖機。每組最後一行的 `summary` 包含中位數、範圍、工作量核對與倍率。當 `matched` 為 `false` 時，`ratio` 為 `null`。
+
+## 原始紀錄
+
+- [六款模型初測](records/2026-12-17-performance.md)提供 Barbet、完整版 BlackBear、OCR GPU 及 V2 CPU 的數據，也保留早期一般 Metal 的合成對照。
+- [Flash 優化](records/2026-12-17-flash-optimizations.md)提供 Flash 兩列及首段延遲。另測 144 對，MPS 與 Rust 的中位耗時為 33.1 與 25.0 ms。
+- [常駐優化](records/2026-12-17-resident-optimizations.md)提供 OCR CPU、V1 CPU 及兩款合成模型的預設亂數 GPU 對照。
+- [MPS 取樣實測](records/2026-12-17-mps-rng.md)提供兩款合成模型在 GPU 使用相同隨機輸入的自然長度與耗時。

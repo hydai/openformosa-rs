@@ -4,6 +4,7 @@ Cargo.lock
 Cargo.toml
 LICENSE
 NOTICE
+README.en.md
 README.md
 THIRD_PARTY_NOTICES.md
 crates/cli/Cargo.toml
@@ -164,6 +165,7 @@ crates/runtime/vendor/pocketfft/README.md
 crates/runtime/vendor/pocketfft/pocketfft_hdronly.h
 crates/runtime/vendor/voice/LICENSE
 crates/runtime/vendor/voice/NOTICE.md
+docs/benchmarks.md
 docs/blackbear.md
 docs/bluemagpie-v2.md
 docs/bluemagpie.md
@@ -195,6 +197,7 @@ docs/records/2026-12-17-performance.md
 docs/records/2026-12-17-resident-gaps.md
 docs/records/2026-12-17-resident-optimizations.md
 docs/records/2026-12-17-speech-lengths.md
+docs/records/2026-12-18-readme.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -331,5 +334,6 @@ tools/reference/tts_rng.py
 tools/release-files.txt
 tools/test_check_plan.py
 tools/test_compare_demos.py
+tools/test_readme.py
 tools/test_release.py
 tools/test_tts_lengths.py
