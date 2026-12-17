@@ -127,6 +127,7 @@ target/release/openformosa-rs blackbear --model .local/blackbear-full-fb9e3fb \
 | BlueMagpie V2 · 固定 2.68 秒 | 9,530.1 → 1,646.4 | 5.79× | 269.6 → 351.7 | 0.77× |
 
 - BlackBear-ASR 辨識 2.68 秒語音，CPU 和 GPU 設定下的倍率分別為 **2.39×**、**2.34×**。SikaDeer OCR 在 CPU 上較慢（**0.54×**），切到 GPU 後 Rust 較快（**1.20×**）。
+- Flash 每句都建立新的串流工作區。這次的差距集中在第一段字幕。[查看首段延遲、工作區重用與 TensorOps 實測](docs/records/2026-12-17-flash-gpu.md)。
 - BlueMagpie 另測相同生成量的耗時。V1 上限 18 個區塊可能截短語音，V2 固定 2.68 秒。等長不代表音質相同。
 
 GPU 欄包含各自留在 CPU 的步驟。這些結果只涵蓋本頁短範例，未計入啟動與權重載入。[查看各模型參數、耗時範圍與重跑命令](docs/records/2026-12-17-performance.md)。
