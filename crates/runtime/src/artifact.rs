@@ -300,6 +300,31 @@ impl Artifact {
         Self::open_pinned(dir, serde_json::from_str(MANIFEST)?, false)
     }
 
+    pub(crate) fn v2_encoder(dir: &Path) -> Result<Self> {
+        let pin: Value =
+            serde_json::from_str(include_str!("../../../references/bluemagpie-v2.json"))?;
+        let mut m: Manifest = serde_json::from_str(MANIFEST)?;
+        m.repo = pin["encoder"].as_str().context("encoder repo")?.into();
+        m.revision = pin["encoder_revision"]
+            .as_str()
+            .context("encoder revision")?
+            .into();
+        let marker = fs::read_to_string(dir.join("resolved_commit.txt"))
+            .context("run bluemagpie_v2.py --prepare")?;
+        ensure!(marker.trim() == m.revision, "wrong V2 encoder revision");
+        // Reuse the SFT topology only. Bind each runtime file, including the
+        // V2 release manifest, to the revision requested by the renderer.
+        for (name, entry) in &mut m.files {
+            *entry = serde_json::from_value(pin["encoder_files"][name].clone())?;
+        }
+        let release = "release_manifest.json";
+        m.files.insert(
+            release.into(),
+            serde_json::from_value(pin["encoder_files"][release].clone())?,
+        );
+        Self::open_pinned(dir, m, false)
+    }
+
     // The task decoder shares the validated topology, never the SFT weight pin.
     pub(crate) fn task_decoder(dir: &Path, pin: &Value, checksum: &str) -> Result<Self> {
         let mut manifest: Manifest = serde_json::from_str(MANIFEST)?;

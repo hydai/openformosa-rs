@@ -518,6 +518,49 @@ mod tests {
     use crate::ops::cpu::Cpu;
 
     #[test]
+    #[ignore = "requires pinned V2 encoder and Metal 4"]
+    fn direct_matrices() -> Result<()> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/barbet-sft-25f6d3f");
+        let artifact = crate::Artifact::v2_encoder(&folder)?;
+        assert!(Metal::new(false)?.upload_bf16_matrix(&[0; 4]).is_err());
+        for tensor_ops in [false, true] {
+            let engine = Metal::mixed_text(tensor_ops)?;
+            for n in [0, 1, 2, 3, 6] {
+                assert!(engine.upload_bf16_matrix(&[0; 8][..n]).is_err());
+            }
+            let mut count = 0;
+            let mut bytes = 0;
+            for (name, view) in artifact.tensor_views() {
+                if !crate::graph::is_text_matrix(name) {
+                    continue;
+                }
+                let src = view.bf16_matrix()?;
+                let direct = engine.upload_bf16_matrix(src)?;
+                let packed = engine.upload_matrix(view.expand())?;
+                for buffer in [direct, packed] {
+                    assert_eq!(buffer.0.length(), src.len());
+                    // SAFETY: the owned shared buffer has no pending commands
+                    // and is kept alive for the entire byte comparison.
+                    let dst = unsafe {
+                        std::slice::from_raw_parts(
+                            buffer.0.contents().cast::<u8>().as_ptr(),
+                            src.len(),
+                        )
+                    };
+                    assert!(dst == src, "matrix mismatch: {name}");
+                }
+                bytes += src.len();
+                count += 1;
+            }
+            assert_eq!((count, bytes), (218, 2_237_128_704));
+            eprintln!(
+                "tensor_ops={tensor_ops} {count} matrices {bytes} bytes, source and both uploads match"
+            );
+        }
+        Ok(())
+    }
+    #[test]
     #[ignore = "requires Metal and unified memory"]
     fn operator_parity() -> Result<()> {
         parity(false)

@@ -1,0 +1,2490 @@
+{
+  "revision": "25f6d3f1b6e0ce24e14c6f57ea12fc5d461df521",
+  "anchor": "f1a8b4e0491981108e2b6e498c2d0245335330804c4f6a9d2e417f7f3f0589a0",
+  "versions": {
+    "torch": "2.11.0",
+    "torchaudio": "2.11.0",
+    "pynini": "2.1.7",
+    "spacy-pkuseg": "1.0.2",
+    "transformers": "5.24.1",
+    "numpy": "2.4.3",
+    "audioseal": "0.2.1",
+    "scipy": "1.18.1"
+  },
+  "cases": [
+    {
+      "name": "plain-0",
+      "ids": [
+        114689,
+        114658,
+        27010,
+        295,
+        15459,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "dfe75c42c983354b4e2663d8324679c11c1fe677fb50c27d4b413fe4b63894da"
+        },
+        "norm0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "6f45529dd3dd30a3a73fe6da730d03b79a1adf63e9932ba402590b725d14e27e"
+        },
+        "q": {
+          "shape": [
+            8,
+            2048
+          ],
+          "sha256": "f434c1d4ab8386ec0573ce8aaf630ade1819a36bd6f40aef738083768fbb6065"
+        },
+        "k": {
+          "shape": [
+            8,
+            256
+          ],
+          "sha256": "cd67b3d8c5fe820e3798f6beabecd4fac138bf23a837501c4cf1389295848699"
+        },
+        "v": {
+          "shape": [
+            8,
+            256
+          ],
+          "sha256": "eb4ca1d614f9a4381a4f8ad2fb415c31f26721ceca59246ae0be1e23775a222e"
+        },
+        "attention": {
+          "shape": [
+            8,
+            2048
+          ],
+          "sha256": "19db19aac1e1c812bc3b9cb215e4a33b3b877f98ae0fb167cca67f5b60db6e1f"
+        },
+        "mix0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "5fd715b3ffac32ffaf026ecc12339e8ae01fede3598c6c9a7ffbf5f2dc774286"
+        },
+        "residual0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "3c8c60d72ee783ac7fe27e193e3187026a65cc7ac346ca8084afe0358c46a6c9"
+        },
+        "post0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "77726498e24cdd91350c42cd968dcd74ace2961b77438afb4e1bb285de1d84ff"
+        },
+        "swiglu0": {
+          "shape": [
+            8,
+            5120
+          ],
+          "sha256": "9b94c57283a9d5500e96ff0e12391b830c246c7774f239d3e1abc98d8e6b45d8"
+        },
+        "mlp0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "5a0ba49e2d3f710aac3d7d7b034b82d8fd591be07352387c7e6d652fd3c80b19"
+        },
+        "block0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "2da600f371ee88782e4f20dcdc81b5fd08c6ad15340c4852510aeea82af2a925"
+        },
+        "block1": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "4c2e7eccd8861bbf68560a6e79cb1e5109b0a7ce52851e96bd917355a254b5e5"
+        },
+        "block2": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "c2f9f534eed1ac5d889236775fc55427f05b793ab28c552e5920312ab53f2db8"
+        },
+        "norm3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "a5dea976604621acd31767a4b556c240ca014b328d5e2fe8e25bb0f1d84a175d"
+        },
+        "scan": {
+          "shape": [
+            8,
+            3072
+          ],
+          "sha256": "8488dfb1a0b6f434898aa5820ec939ae633fa46a9bc6cc6708798c90ac130bf4"
+        },
+        "mix3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "d61c9763553a753dc818d0432d0b6e0ef56d5c76ea2b5c8e512169754794abd4"
+        },
+        "residual3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "9cc25042ba2319492015a66ebaa283d0fbb094bda0a7ad1f60ada801fa50ba2d"
+        },
+        "post3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "0996a032958ad2ec7a8e47bbb8e834f25828e9b9d2fe2c41b116c5f48375ca63"
+        },
+        "swiglu3": {
+          "shape": [
+            8,
+            5120
+          ],
+          "sha256": "02fe9220b67e149d4fdb9d2e3eff6ed80d0ad3de8009f90ce59931e3e22ebc98"
+        },
+        "mlp3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "f81adb5d749bd6e1a8be5f71cdba6eb72c4721ec9687ecaf3150385c2e8d8a10"
+        },
+        "block3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "67f454d7f0095d14f4e9ab83cba42e78247be66502cea72546638b40adb05501"
+        },
+        "block4": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "e158dfe259397e32f290f2e3c15f7ba602313b13143223c17470e0891d8d097b"
+        },
+        "block5": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "0ac8ec5ab159a863f8cb96d0dfcfd2b3eb3852980c36826dc273252dd56735f1"
+        },
+        "block6": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "ce6d8d746309dfe5155dffed65a46285289c885ab7ea3b7cfc852f86440a2cec"
+        },
+        "block7": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "14977376ff7ab8b4e9095114bd0d39a3f35d1f26db8f18658be3c893c057a264"
+        },
+        "block8": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "075e1ab1fdd229ad596b5141d1b026524f77f224b387fa5be6c4e8c6ed2f74bd"
+        },
+        "block9": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "242f2661dd2a5e41895c294576653c879dc39980b6ef15ea9a88f9358c518afa"
+        },
+        "block10": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "95bc5a11ef70fd6cda3c2913850f16e3af60c2349778e3bac50e09e0d4744c6a"
+        },
+        "block11": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "d1d28d4e006a668dd932d223393298f4ddcaedfbdc4138667e038fbc4ff79723"
+        },
+        "block12": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "8a31d6d25b75c5d1fa36a91a54b6bf1ce35b0dfc4c2f6db64998e890904b096c"
+        },
+        "block13": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "7408c750f87f9a43d280e0a1dd1fe45ed5195d49d4c7037ad3f9ca4536f1a747"
+        },
+        "block14": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "a034881f01327f6c20e27187267a972a741ad249e9f766f65bd7ec57a8856827"
+        },
+        "block15": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "419432c4bb012b9715e0b5b5722a89d7a17813eb1cfb33985099e0be8189d556"
+        },
+        "block16": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "a3ac2453dbf64c3010d91b26d8216755fab67da4852cda7e5169f8d82af70a05"
+        },
+        "block17": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "cfdf40c9cd6f02e5a058fd7883f899b0ee34d3ffb5b091485153ca117f65caca"
+        },
+        "block18": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "272a82c3fc574dff7fb0752d7a79787271b30fd6bf4895c465fec00db653c832"
+        },
+        "block19": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "2841339c3da2d985561cc2499ebfd6a65f4847a9744e583fcb56bf9072f39500"
+        },
+        "block20": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "d7fc449f05996d74cc2194956e6c6be89ae47b81009bde01894d8a4054215e9c"
+        },
+        "block21": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "bca10067478c68652392b34395fa4257b9852bffa9c3b6543285fe5a31c3a739"
+        },
+        "block22": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "a7da70885c87e75b0ca28bcb7ef27032a944c03152fa06b6696baf82ad3da7a3"
+        },
+        "block23": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "47b98b99d9fec98291e90838a2e12b3dbb7f07d3cfc5734a6abdf72aa68a7743"
+        },
+        "block24": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "c9588e7a0c899a279f4019903b50cff0fe1361585a9379d1395adf8a66a2171f"
+        },
+        "block25": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "076904016a51612024a676e578edbed96b8a6118f2b4b52626c6a27fce256cae"
+        },
+        "block26": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "a7012e90b3372c9c25595d23e0f4b4afc11f9a69308bf28a16d5520c43e0bcb3"
+        },
+        "block27": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "af66061b4269b94b84d632cb4bc9c72959e36399a5e11c7ca7cfcc226d5c41c8"
+        },
+        "block28": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "494c6f96df00c9cba47e3fd677f9fc75ba231733d5cbdef03475730090f3375c"
+        },
+        "output": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "86513ffb529f5d94a7aabf8892d0d5099c8ecfb26030b518fb2934f537b62407"
+        }
+      }
+    },
+    {
+      "name": "pause-0",
+      "ids": [
+        114689,
+        114658,
+        27010,
+        15459,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "da74c96719520b0dd5bdd25e9d69550be70b9dbcd3305b21c5b503a860f61c81"
+        },
+        "norm0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "897510bba197409706f5b3f24b7b065dc90f879acd935e0243f3e9c08828d537"
+        },
+        "q": {
+          "shape": [
+            7,
+            2048
+          ],
+          "sha256": "aee2db789d23689bcb0ec544093b7c4f523569ed7b84057b71f22c91ff755c05"
+        },
+        "k": {
+          "shape": [
+            7,
+            256
+          ],
+          "sha256": "9ac8e6e61a178a63bea12e98a3438b1e8ab29aea9c4efe22139769216bf27584"
+        },
+        "v": {
+          "shape": [
+            7,
+            256
+          ],
+          "sha256": "10b6f9ca3bf73c4cd7de00703f3d53b7b8c8c2941a81895eece950d321804951"
+        },
+        "attention": {
+          "shape": [
+            7,
+            2048
+          ],
+          "sha256": "d6fa5d5e1dc5cbdbb3ccdabee42bcd35771dd432d8888a5e695e6273ff7bcb94"
+        },
+        "mix0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "9b7c83ef9080f7d461d4119f46d6206a5c9f91b9f7eecf89ef1f1b0e7d41442e"
+        },
+        "residual0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "b65be37f795c5c9a7e3b55e8768d0ae7fbcf950e911881a4807b078d6d446104"
+        },
+        "post0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "b25ef65ef728771074488add8394253aaa22ce16b16ff57fa9ca1e2cba3bd45e"
+        },
+        "swiglu0": {
+          "shape": [
+            7,
+            5120
+          ],
+          "sha256": "8a2d968486977d321148acc14c355a22d21f9b63ebfa11626b7b15bcaf1086f9"
+        },
+        "mlp0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "281e33b44b8e6a6f37a01d72b7523a2cddf29216461d06e509fec73b0f61b05f"
+        },
+        "block0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "3b4ce7fb89f6107a974b073c6ee94da7accd1187bb02a23feca11d05db73d4b0"
+        },
+        "block1": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "da7727ce3237d1cb308619693fdd452bdaa0c3e05c992201e48245a6fed280f6"
+        },
+        "block2": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "f69016c51e60b29ef3016a4e904f6bafa2211bf718be6be47a7e7d9792828815"
+        },
+        "norm3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "323ea975b5c25f8e9da8e6131b192947fe3fe925a96c2d5275d0429f02522ece"
+        },
+        "scan": {
+          "shape": [
+            7,
+            3072
+          ],
+          "sha256": "6ad7799041001536815e15015ca9f76d51b245a04b2cb6078355a10c5b4b9bd1"
+        },
+        "mix3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "afe0ca44c2cb351fa9dd60c2774ace84afee6a2d1e3890bab923c752b7288319"
+        },
+        "residual3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "538de95ae89f1f21a845279e19b839d9bc96e9ab44e31ec2c2aea928fd68bbb5"
+        },
+        "post3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "857b5b3272c47b070ec117a13a605d602ad380b4787a374cd6a644cd91b1a2f4"
+        },
+        "swiglu3": {
+          "shape": [
+            7,
+            5120
+          ],
+          "sha256": "800f90e22a84ef47b620baa6c68cfd7aa569d523a63b34a91e29af548bd625d0"
+        },
+        "mlp3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "76158732245789b349a6d34382bf74d148f3cd9c199f0dd732f3949a0da8d993"
+        },
+        "block3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "104b18b09e3f9bb10deff0a3df7ffbf5e14fe0f1c6552bb2a46de92e75221675"
+        },
+        "block4": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d2a70a4ed4d419ed7300803d0293ecdbd14f852f61a785190d6a344748c14d1c"
+        },
+        "block5": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "fe3df68541a83642f6f02e5d38ce4187afd6c378d63820d2e1532defb755fce7"
+        },
+        "block6": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "ec2fa55a942731dac4cde60523fd67ce0f021122ca5f5930a8e9c2e7dd061df6"
+        },
+        "block7": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "147827ad8c9ba2da3aa31a024cb077b163fc2bfed3db3b1a2aa7d694a494fc0a"
+        },
+        "block8": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "903cfb0c83b2026ae6f5f31ebab99c9ab946796bfae1ac8bb337a2d49dd53674"
+        },
+        "block9": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "0d7795dcf77bf8acfa6b7e7d32fbfdf2c67bd3cdb000d7ed2bde28c859e4cfda"
+        },
+        "block10": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "6fdd1feb9a9bd742b2b98d798777d6869115e0a5a90058072d455dc4371feb1c"
+        },
+        "block11": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "2efda303998a26439791eb335ee6f1c09aa7bb9e425d3d972fe040a41d34e3ab"
+        },
+        "block12": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "8a7a1d6d8122da009009b6e5939a302bcde111d11a189dd34ee52e6ab0675b5b"
+        },
+        "block13": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "be12ab7aa4abec4af602f7677c7499f96c3f0a55e49a7855824ef8c06b188bf6"
+        },
+        "block14": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "1739a784838b5cabdcb8b43fea8721152b1f1f88b71c78182d67ce707b99eca8"
+        },
+        "block15": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "18ca5dca01d791adf1222d8989bbb05924626fa378229f60cc1956956ad6c59b"
+        },
+        "block16": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "02758233261e1752cdc6e9f0c6cddc64db0dcbb7717eb6a7a0c666b2933c7ab9"
+        },
+        "block17": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "f189abf5319493e248b453af36d6a055803aabb031e8b2263d3ebf9d90e8a2d7"
+        },
+        "block18": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "0d569d4dbe974915f6d3c4d2911273950475ca87a7bedcf9e8a147a01f6ae8f7"
+        },
+        "block19": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "4a5842bd5070c7fe1ae696aac219a3c8849e00c4101a47ebac17f48053dfa4bd"
+        },
+        "block20": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d42fd562f6f9b4697523d12bbd5fef78639b99136cd2a0e9652e01bf210c0fbf"
+        },
+        "block21": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "c6df45907a1d0c3707db9248e14d1e193581d1c54af09fd444a70f8614c7558f"
+        },
+        "block22": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "12eb9aa48b4633773bc12fc21d2e2ac3cc84645a4e16de3337ed060eb5e10da8"
+        },
+        "block23": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d0323d5771eb6f3e64eb9a8deb97ad0447b76d3ccae454d19db16fcc84dcad95"
+        },
+        "block24": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "887d23aeb982a8781bfea42026e3ea5bfb3b0692242d168e1d18fb2e78cb1e84"
+        },
+        "block25": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "821be8f6c8587771a84504616025472212848567bf3b537086be85c2ef3e10bd"
+        },
+        "block26": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "2e5e66b2e2c361cbcb6c89a24680102ab8122722cc77834db76e870178a463b4"
+        },
+        "block27": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "5ee322de7be3128dfc7606dba26429c8d618f2a9be9e5bb45a60cd23d128b1d8"
+        },
+        "block28": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "b7c334853be2606c2cdc33d3d729a13b8567f3ccb7a6b5b76358d6c051a5e416"
+        },
+        "output": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "56ffb30c534c8316ab1e2631ef6dcd4612887781c7a8dc8bb47e295d325af61e"
+        }
+      }
+    },
+    {
+      "name": "reading-0",
+      "ids": [
+        114689,
+        114658,
+        37188,
+        6509,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "bab58986b084bf253ddf54242ef65015852ba8b83f2110a935f9a95c0d8895f7"
+        },
+        "norm0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "8867b95b71dd59647e34cc436cb04d645748dfe6fa1a69084e6c3442b972835c"
+        },
+        "q": {
+          "shape": [
+            7,
+            2048
+          ],
+          "sha256": "7baeb451c0ce2b747c9ebcc1f3c5c77b5912eaf02ae7864f1ece3ef8419f1f2e"
+        },
+        "k": {
+          "shape": [
+            7,
+            256
+          ],
+          "sha256": "156f763fe4ce2c8071d7ffb69882fbbff01bbe5210cc9e0ae5a3a098456447d7"
+        },
+        "v": {
+          "shape": [
+            7,
+            256
+          ],
+          "sha256": "ef0d72628762453a515dc1d4bb56a7e143b0d000cb5a64f0d1e52477ac182207"
+        },
+        "attention": {
+          "shape": [
+            7,
+            2048
+          ],
+          "sha256": "ba2dd73a334f890cb5970ea924663e996cc570585b4c75c025a2cbe16b44f41f"
+        },
+        "mix0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "5de7fc4352aaf2ea5e1a7ab3f5ad8e19c5edcd420410d917db8ed5ff1fdb65db"
+        },
+        "residual0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d3894a23a55080d5891aeffc257524226dca0487c04698e78f63645578ab524b"
+        },
+        "post0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d6a000e1f0c99ba8482d6091cdfcf63cd26241bb6e2ff301fd6ea821f6b9b9e0"
+        },
+        "swiglu0": {
+          "shape": [
+            7,
+            5120
+          ],
+          "sha256": "b56f22a76a6238229187af02ae136a37a3e4cc37e0785ad3b2f7dc554345e479"
+        },
+        "mlp0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "988bf9dfbd123ae04228596ebb41e966c5479226cf99a3351c29bb272bb2a8c7"
+        },
+        "block0": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "98d14f43f69e1bd9f739b54aceaf5f9814d92e785c454fdeaa7e9c2f63c61203"
+        },
+        "block1": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "db2be1445bb66e3d270bace29715224a0c39509d197a1ec8f953b3e26e87ea07"
+        },
+        "block2": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "37bd92e70aa13e04749c97e46d24637deb33c99c35d3e8bf1083c39b73383a1f"
+        },
+        "norm3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "7485f536aa3987f764b1000e84abd61f23fd1ca7c1b8f57fffefc4178caad798"
+        },
+        "scan": {
+          "shape": [
+            7,
+            3072
+          ],
+          "sha256": "a9014de738b2ff4826b7bab4e0f23748ba4bce2bca4ef256b104ed5a5681bf28"
+        },
+        "mix3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "05d3739bb604657f2935a806a0def0a8c1bd8ded3d8e775c64dee2880f562a2f"
+        },
+        "residual3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "4233068aefa908241116f2939860e3dff4640068cb891ac8de91436ddbfe9af7"
+        },
+        "post3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "013d89024c2ceba7d1e49289117e7733315f9843d3e6d42d110c076a90536827"
+        },
+        "swiglu3": {
+          "shape": [
+            7,
+            5120
+          ],
+          "sha256": "343e870757ac2d56b94daf37ee50cd1ac960e7935ea2b5c924d527572c309249"
+        },
+        "mlp3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "87508fcc0228c56f61f45e336e48748eba091760c2d3fac1a69459944de1acfe"
+        },
+        "block3": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "f75f2f22ad5831df8cafef2ff01edea71831abae84ff69f0465548df0e5207d3"
+        },
+        "block4": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d3f01710cd8c922efacdad1acb62deb072279ea672cc14eb7ea2a5e9c75705ec"
+        },
+        "block5": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "3d17fb3f2e8202daae27606051ca0d051fa03938e484692eb928123c13c0e323"
+        },
+        "block6": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "53b20170667f9f83190c2a25e39112d90723947fcc7c6bf1754de003ba237f9a"
+        },
+        "block7": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "8a6b150a7083ad809e367a3817ec779efdb3c971e18063cfe5917698c734f014"
+        },
+        "block8": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "a23a6f7edca1bb2ce832f74e3ae0ff718ff86fff247609417e3d4c757e823584"
+        },
+        "block9": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "2f9a068a389fd9639138ec9b7e920928821d36828291e5f84b1e23b7fedae152"
+        },
+        "block10": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "ae0c97e4fbebf23ce6ddc7e86f9fd27ed94f730a9e7a67a4e94f87809cd67bdd"
+        },
+        "block11": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "e89298938cc6848c53715e63e2a8ae5d228d97dffdf998f508f96fa347b9da4b"
+        },
+        "block12": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "fee0e01267816c5d0c4d891171dd62625c1f00a0c9e1fee04b5b80dc20854224"
+        },
+        "block13": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "21c7428a70db2227e99b476a6f4c351580e7d041659f2fabecdaf5f07a74c529"
+        },
+        "block14": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "6b70ea478b1ebe53238f3d91f34c48e9ecfb31849fc5722ddcf5a7de556405b1"
+        },
+        "block15": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "3c639eee1a927179a93f6fe3d50c47890dab97e362ac791d974768bd13b8f9cb"
+        },
+        "block16": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "9730a950e8672d556cac426544d4c70232813f97188d681b17b1f0c55ba32b34"
+        },
+        "block17": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "d1f912b84440b76064e72042368b1ff7c114161d5c56192347228866ea608cd8"
+        },
+        "block18": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "0b3f1af36dc4c3b1f938ee753f4664e5fd0346b05d4580201cbd41ddbf6bea66"
+        },
+        "block19": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "eb575a89e0ed9b22952a01b01a81af903419e4f3a1ae66c5e765dd1390094da4"
+        },
+        "block20": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "471317610d7f404e882b05ad31b9b17d3b041b618619ed786209f216d4597a4e"
+        },
+        "block21": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "a661a790879333cc2a80e61f6877139dbe1c1826a54faba4c802c0c9157d41bd"
+        },
+        "block22": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "afee242b5a6b2c83ae4754abf765365b41c854e59a1a84558c3471e14cd90f5e"
+        },
+        "block23": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "de920711e39f8ffc9a389b62c03580ce6d97de001a97a3fe8c7a790efd613201"
+        },
+        "block24": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "50f058704c836d9f898ff6ea064d96b8e9cdc8868af81165d608b9b01c4d8674"
+        },
+        "block25": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "7fab974d32cce9a4e21073ef35ea489afd6952f7b3ee876fca1e4ec5ea7970b9"
+        },
+        "block26": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "282ad119f5a92033f980b3a7dc354ef0fb461b789587dc23015d1d318b416326"
+        },
+        "block27": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "ce767092e5c4449a4de561ed0b688351cddb9686fda9e21fc9a2a27c21e9b51e"
+        },
+        "block28": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "a4fd647eb910b27007b645b2ccebb7a1953ca780532b55bc0f47da83baa09038"
+        },
+        "output": {
+          "shape": [
+            7,
+            1536
+          ],
+          "sha256": "cf0cbb149d9556e83feff876c48c0a7bff0a1e8d0ff3abf11c3673232e5e1bac"
+        }
+      }
+    },
+    {
+      "name": "mixed-0",
+      "ids": [
+        114689,
+        114658,
+        68362,
+        32,
+        19812,
+        32,
+        3387,
+        659,
+        3223,
+        972,
+        1169,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "fb7def8d50689eb3a7851116b3c784792844f43602a4e8ee8b22427452b34813"
+        },
+        "norm0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "20e4376ea623b90f8b40fcdf8014a161553ad3e47061100c7bed03470c5789b9"
+        },
+        "q": {
+          "shape": [
+            14,
+            2048
+          ],
+          "sha256": "1b5e8bbce8d6e9a836dad56ad7fde199c71c1471136f16edb584571a7d6b1289"
+        },
+        "k": {
+          "shape": [
+            14,
+            256
+          ],
+          "sha256": "75a4226e2f2805ab9816439be05b7ebb6b1d4d3ef78b63c37c5cb6a4904d08bd"
+        },
+        "v": {
+          "shape": [
+            14,
+            256
+          ],
+          "sha256": "1b9c741bff83ae969ea94344b6b9943c381b1102c083491f7f24a91dc3c8a498"
+        },
+        "attention": {
+          "shape": [
+            14,
+            2048
+          ],
+          "sha256": "cc2b92d86ec4cbb92c54178411f15e615783be8a15a03f4632f3293a963b0ee8"
+        },
+        "mix0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "f40414eaa54821990c78802fef080e3a325d9ceb727f1ac3c0e819d33215f6ec"
+        },
+        "residual0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "66b71487dd2b84b2eeaed31b60719588f38f259ef328466d3de4fcd415b78214"
+        },
+        "post0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "a35a3132249db1882155ae4f5633208d4d3be37d995b2834d3f65675aaa34629"
+        },
+        "swiglu0": {
+          "shape": [
+            14,
+            5120
+          ],
+          "sha256": "f50935f8d57ca63a873fd653d1a53896516e731f0c679e25f1463d6108ac2706"
+        },
+        "mlp0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "4e4b58e0786829f9dcd8676ff06e7d9ec615d1906f998bb62492fcdc5c86ea10"
+        },
+        "block0": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "edfe7e7f439715e13840e50e046c9b01cfbb7a927e4bf36b701adaef65509f3a"
+        },
+        "block1": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "3c2a21982933ce1588eb2b2c10303cffa43db95c64be0db26b24d1255239585c"
+        },
+        "block2": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "1aac9b6420c23eb7777b8b226ca29a919f8f83e245ecfbdefa1002a6029567f2"
+        },
+        "norm3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "7d81354c1a30324b4f93329fff4ea140004dc6ea7c7c3a67cda535a3957dea98"
+        },
+        "scan": {
+          "shape": [
+            14,
+            3072
+          ],
+          "sha256": "19b6b0e9ba448e13f99771fb106704d5ecf75289ed41d56e2a1b1070b4e644d7"
+        },
+        "mix3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "0c2306c48071c6388d1aa09d397931764c429a3d181b99eb177365275528305a"
+        },
+        "residual3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "5398a197582bbe9356b10825de83c4e967a3ea7af46807d9fa463b2d1c1c53bc"
+        },
+        "post3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "8a98e03be22bb78c2e6e887f0554eddadd56533e5a34e2fdcac7432bef430a63"
+        },
+        "swiglu3": {
+          "shape": [
+            14,
+            5120
+          ],
+          "sha256": "5d4fae41e30c375d81ec8a847c2182defe2e9634818df135a1f9989249cc8a05"
+        },
+        "mlp3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "fb8a7b5803322560394d76b2d505a4cd1266dc64fe88b0e52c17db0c8f4cff6e"
+        },
+        "block3": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "18711c3b57489e489a3e98c9fe869ab077480b8b62d7d6979907745c0a1ac87b"
+        },
+        "block4": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "5ce96e340f549ca915a28c5d0c6532f5f3db3fca99f0d452590e70522e3c149b"
+        },
+        "block5": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "b72d739e7ba67b8163c6ffd7ea1977c0d151bd1bd51799de8f5b2293d20608ff"
+        },
+        "block6": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "a8a484a5d68aae900eb129bef4e921505edfff34e96cecdab0bb7fc21db7d377"
+        },
+        "block7": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "2bb2a8de93af7d0c23a1dbfb56277e066ab2da22ef371eacf50f0cdabc975b75"
+        },
+        "block8": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "684b376cafb23b36ef9b1dc0ff4f24432642f054770fc9e0014b127c91b829e6"
+        },
+        "block9": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "15d2d389c2138c27b9f5ecb7b0c38137b6cf58ae3555eae625fcf3608f56aeed"
+        },
+        "block10": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "2d176762803384af3e70cb75a6e0818e9b24305093391b862b07f96ff508c961"
+        },
+        "block11": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "12d5c4b74a8037744a1523708ca979ae9c5794cadd9a8b2a8b773f8c9c0e3787"
+        },
+        "block12": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "433fb14818f2ed9330693de4e48f28417fc6114b4af0ca202516ff49a017c7ea"
+        },
+        "block13": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "77cb1277f43f4e2541cd05cdd80f47d82b6b9eecd6ab7904a83334b0bc1a9b63"
+        },
+        "block14": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "4e9f786880c887308512e5ba0456d47f939e8fbe6586bd06e70bb9e605ada3a0"
+        },
+        "block15": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "a97c177f6b98cc04edbcf818d4765cbbdc0f78a38487e9eacc3f8e6a1857c325"
+        },
+        "block16": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "0e65272a7605ad46592d350bd5a4f5c1e7b728cd54783d5c278ff7c0b5d7e631"
+        },
+        "block17": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "9307e78096c6ba097ba018edbff91a84ceb7cb9529bc954be5ff47f849bfc308"
+        },
+        "block18": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "465fa4af919c045832b5c22bf22e811574712f99f6be85ac1b93987958fe6de2"
+        },
+        "block19": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "c5495dc3668aa007f598590f28c433508f86e8f5741acd2463ac9195e45d8944"
+        },
+        "block20": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "dd97a503d0898521284002bd80280bc1836f50c62cc4ece75c8aed98c9f1ee73"
+        },
+        "block21": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "8717b336a036de55ad4bd52323a8f2329035d6b4171bbfb095b5d6c4ed9d5d38"
+        },
+        "block22": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "4daf6881d23fcf68f359c0bd0d660c962d3be62cffb4766c453808dce50590ba"
+        },
+        "block23": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "465f2a06c92a2d0ee92dfdc53484bc66496913e08d8f3abcf7bf29ab17e16868"
+        },
+        "block24": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "55db69a824f5c9ec29f2ad0b28d2ceebe65500b89227defdb7af45200e6f9146"
+        },
+        "block25": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "87fb4cc50fdb94348d1273ecf979baf747c75d779ce7aa60b57eb9a6e459f63f"
+        },
+        "block26": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "3535455e6d34729ceee034af8809caf4e9847a69666085b883064a1ef4c4fa1b"
+        },
+        "block27": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "a9a3d599f3e8081a9949a5c7c29ca560b3879899fd0b27cf45f785616af48bb6"
+        },
+        "block28": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "70d83a8c46d4980e4828e5281629ce1c6b296b88711dfc174f573b8afbda566e"
+        },
+        "output": {
+          "shape": [
+            14,
+            1536
+          ],
+          "sha256": "52ed94674318c26144feed9a8013a0afa99643908f2354aa8ea5c33da35e29ff"
+        }
+      }
+    },
+    {
+      "name": "nan-0",
+      "ids": [
+        114689,
+        114658,
+        91,
+        74313,
+        93,
+        16649,
+        828,
+        739,
+        295,
+        882,
+        8307,
+        368,
+        27314,
+        22431,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "d8540f327df1026d274685e967b907b58159811a0cbbabbfc69af7d10784cd30"
+        },
+        "norm0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "453d6f55c4c65f2e93fe09e1a4c2bd6640e220bee984cf34596c1c6bc7666237"
+        },
+        "q": {
+          "shape": [
+            17,
+            2048
+          ],
+          "sha256": "304dfc83571c09a06fb6baff722ea2fcdb4e6cfc6b4ef2d1f76bfbe54ecaaff3"
+        },
+        "k": {
+          "shape": [
+            17,
+            256
+          ],
+          "sha256": "83d29925cacacfc0f040a3baf7f06cfcf1e2502801de457fe6b44ebf6c1d9215"
+        },
+        "v": {
+          "shape": [
+            17,
+            256
+          ],
+          "sha256": "68dfe3509ffe2b482fbb697cf3c87f5f56fbcf9d38d5fa739ce2e6d6cd7104a8"
+        },
+        "attention": {
+          "shape": [
+            17,
+            2048
+          ],
+          "sha256": "ec5c6f73466549af9fb34ccbea47e0a6ded31ff3789ab75ef3017328e3e2167e"
+        },
+        "mix0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "2452687e17f5ab2f0c16be0afbef064fef3560533efe33229fe5382262886760"
+        },
+        "residual0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "394b3a47e61d20597fe9c4bbdf6f26648564b41be73b4d780bc466d92f418705"
+        },
+        "post0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "b75dabbb087ae776e6e22af7eed982ea7ddd29c3886abadfd75ef67d61b102a6"
+        },
+        "swiglu0": {
+          "shape": [
+            17,
+            5120
+          ],
+          "sha256": "0c30633af222f07582297feaf7352ed1f5f252865c153445c3438571ad39ffc9"
+        },
+        "mlp0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "9317bdae2e8de2814471b05414bf1cf95f0ae11fe0f3d9659df501a542a0fd2e"
+        },
+        "block0": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "cf66b6d19ecf6bbc673fa1438bb583d165082b216d44a16e33c4ebd7be4c0998"
+        },
+        "block1": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "859f5cd3cf5fa623996defddf1a80df6888b7dac794bd7c7e21d7a68cfe72ddc"
+        },
+        "block2": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "2d6b0cd81c3e9e3d51cb67e76f3bcef68626906e3441c7292e971256db885ea1"
+        },
+        "norm3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "0e4d5a2248585c8c50a7cf9f7cec27a7d6dc2368f945948699ef4d56c32741d5"
+        },
+        "scan": {
+          "shape": [
+            17,
+            3072
+          ],
+          "sha256": "7b23491aab913bfd29e218fcf808b57d4ffb151e88eedd92f82cc5b611fce2d6"
+        },
+        "mix3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "1364a1342415b9c2837cec4f8c73738c5742359c4145d1e61ee4f202c814ec9a"
+        },
+        "residual3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "9cdbdf6cc89320530c2bcaa3900d7889693933b2ecbbeb9ef0594bef75ffe90a"
+        },
+        "post3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "1d11e69cd0edc16e24ea60ab28655d3b99e4fe5c3ed1cf9ade483091fda78238"
+        },
+        "swiglu3": {
+          "shape": [
+            17,
+            5120
+          ],
+          "sha256": "2426db99b6c74feac853d25747ef86f357548c6a469108ad18ddc9a6c22a54eb"
+        },
+        "mlp3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "c4d638b6722e202e2d157ca822d7a7734a3fe5a380fea2a9bd6b59af51d223ee"
+        },
+        "block3": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "c5551918b319fde5c784ea042070ff2bbe4af5ed049cc0dde95ef3f5e65c1a54"
+        },
+        "block4": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "4c1297d274b05dcaf3e14ceb94ac61aab91d52cdee6d27396ccb4e672d7546b2"
+        },
+        "block5": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "7e3da2f23e4dafdcd0be946b0ae7966cf0caa0edbc76b2c4c9985ea3ae11c4e2"
+        },
+        "block6": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "f3af5fbed2cd209051dba35d070e69f4a8a871b43ed00844a528e45d97b66e98"
+        },
+        "block7": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "701bbcbb2ea84495655ea4768a7e83e11e6f90d48e4c66c698bdf84105e43f7a"
+        },
+        "block8": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "af8433b1ff0c8d2e9b9acafa62bdb2170da2851b60f02a4949f149ef1c091de5"
+        },
+        "block9": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "d7458e3ec9fb3f2b53623ac780512f15ae0cccc590ba0aa03fa3c9627dcc3203"
+        },
+        "block10": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "7078483eb0bf49aabb28a748a1147f8622b76567e2ff4929a7026230c6f85376"
+        },
+        "block11": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "2cfed675e9dd7c7fb0a22937d078571db124d43f552a6ab2862d896d8d944644"
+        },
+        "block12": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "4290629466ea2044d957747d79d01e20e65457352cd3a16271416b1cefe2ca9c"
+        },
+        "block13": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "ab782e3144431ab9215740d32efbce38995681ef33b34c63668549ce531d4e47"
+        },
+        "block14": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "314a07a967f9a87648a382fc69ef5c950d84fc2817381c0eb63687036c685afb"
+        },
+        "block15": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "5d641a049545f3d6250da63ebaf49efbd8fefd54f891ccbb0102b405e2d8daf2"
+        },
+        "block16": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "eedb36823d294d53ea5ecda9d343ca8978f67d1d2664fbfe9cc2ad45f9fb2f81"
+        },
+        "block17": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "1c310a0be416ec6c7913ca123e76c8b5c08644c34028231e005b36fa8ac2fd7b"
+        },
+        "block18": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "95fb4c4ed073d8393f7b3f521d69a993a68d7b4db014d2e89bed4f3cec6b1620"
+        },
+        "block19": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "168d773b6f7cb663aacf8db95fee40ae533875d2b91fcd9a95083d7a2696f7a4"
+        },
+        "block20": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "12c157df863bd4e2b99513c15edd513750219586be9ee53d7fd1e90ddd19331b"
+        },
+        "block21": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "f1825b3237ac8ce2f9168c3e76884ad771ba2cf474992d151b8f6a82bab57978"
+        },
+        "block22": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "a8a52991f4476a5f69f64ed054dda6a9516f7a2d7f91bfa5b23f4d9ce00225c1"
+        },
+        "block23": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "4685ca0a17148a7c329191a9031418f07feed41f7cfffb844708999816ca8b6c"
+        },
+        "block24": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "366e933af1741731f1f4a2688757bd06fcabe89e10a54363d9dcec2d749a8e02"
+        },
+        "block25": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "7ab518bf4d18232a1d03f12e9440560dabf413b2adbbaba63a02c11b85a9ed75"
+        },
+        "block26": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "5f70e0c381bdefe447192b06dd509959a1b02cc1ec6d6c08d4176917ba110869"
+        },
+        "block27": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "50a67c05cb2829fba2ce3af7658e95b88c579ba6a12df222e334c7175f2cbe92"
+        },
+        "block28": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "310a18a4a4569ddb7ca1e157f766ef5d16b455a81385f641ee28d93a27a921b6"
+        },
+        "output": {
+          "shape": [
+            17,
+            1536
+          ],
+          "sha256": "48c1adefc82a1dd62f821ffe1d7be935bcd5feb278f07c0ade5dfcdb9fb00807"
+        }
+      }
+    },
+    {
+      "name": "en-0",
+      "ids": [
+        114689,
+        114658,
+        3192,
+        32,
+        4232,
+        32,
+        283,
+        32,
+        13358,
+        46,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "92f0e0c6bddb28b7ba9b7c8e27bf958125b3a7d54d79dce531d8ae38081d7213"
+        },
+        "norm0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "8d49e37e8b6dd0e18ff4e741525e21b3f2374ea4e7b5467e2f9188e18d5d779b"
+        },
+        "q": {
+          "shape": [
+            12,
+            2048
+          ],
+          "sha256": "fe6648b744c9697ba6d5ca28b3483ce54f71e787742f6d4117b5d47ad41fb495"
+        },
+        "k": {
+          "shape": [
+            12,
+            256
+          ],
+          "sha256": "b9f2d0c05424d5d758da6175f8a9f2ba42319e220072ce47879ba2d022f2127e"
+        },
+        "v": {
+          "shape": [
+            12,
+            256
+          ],
+          "sha256": "9e3ebd999eee2cfcfc016addbeb0204db0b9316fce3598c516a4eacfe7238c64"
+        },
+        "attention": {
+          "shape": [
+            12,
+            2048
+          ],
+          "sha256": "28d79d6249ee14d9d92c16a1ec3ec4d26d4ae5239e321de60129aefb54301576"
+        },
+        "mix0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "c68c055d591d2a17e9e80bd11ec820b2885e3a56d81b55a0aac30e4c5cd8cdd0"
+        },
+        "residual0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "74a9e1d1d7aa8525f3c57a6d2d3b8da74183bd11720abad220c1530ebe939b13"
+        },
+        "post0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "38a9e13530e3672f5660ea19bf58cb3f5d2eadb6d600663ba9ab119f1cf30ba3"
+        },
+        "swiglu0": {
+          "shape": [
+            12,
+            5120
+          ],
+          "sha256": "80a1c27eb55da0aacf7e85641c33ce738261dd42cd50b84856ec2c1f1f65e98b"
+        },
+        "mlp0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "d2aa6e427aa7270fe21b0cf562cf3b685e524f57978e3ea4531effa965003694"
+        },
+        "block0": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "50f1913154fb641e6780337567906cc89d81c3ea8c2aa188a2b6101f812d5c74"
+        },
+        "block1": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "fcf17296cc0d25ad3e8aad46f9eaba50da5d52c432d9220ccd8e0946642c42a2"
+        },
+        "block2": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "7ed4c5f472c1f11ff88e01af5470a5fef3c83b77ea7ad2b3e495c6905f24caaa"
+        },
+        "norm3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "1b533c7cd890b0f6f2047e711ae228e6cc41b888a32849338626f3f5b2419e49"
+        },
+        "scan": {
+          "shape": [
+            12,
+            3072
+          ],
+          "sha256": "7750e80cbb286b920212d2eed910ecf890f9a3b46f6466441b250584991fa64c"
+        },
+        "mix3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "2052f6d9e669469d12cd1c82422930dde60f3a06790c9f88043b2a129145be3c"
+        },
+        "residual3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "324c66b755c61a27f069ff22be84ff562e165cd34711725d6ddabda6558cfedb"
+        },
+        "post3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "a74046a8bd019be71b143e6efc506687f5cc87e77c6c0fc271e0b3de92eb120c"
+        },
+        "swiglu3": {
+          "shape": [
+            12,
+            5120
+          ],
+          "sha256": "0825819d021fd8466cb85af04085ebd6e677bd22393b5f8151c4df6d30eb948f"
+        },
+        "mlp3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "ad7365a0d460f6ac1a1287cc355a49a0eee260ec15763d8b3fe3db42a83c4a2b"
+        },
+        "block3": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "9fe15e90b6ae4c00f6bfc7c3a2d0be62351556f8e563349f1ee512bd4768fc21"
+        },
+        "block4": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "0d49c4efd4c9b29c304b44af4927f9bee5f04b8c79608e1fdd4040dfd013f47c"
+        },
+        "block5": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "ffb80dd35f38050b17f7acacba68547f0d6906b7073887e1d47478a57e766c72"
+        },
+        "block6": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "e0e25aa41de7fe6b777f33c4eece59ff01946eeb7f4a84cf85150374b4f25ed0"
+        },
+        "block7": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "912cd3ac02df0070c4e3cf1f8238d8b5c8de51e5f8cba1027b2e6c25fc194aff"
+        },
+        "block8": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "f7d75c2401df11a36c7efb0a018f4e25ba11bae6e48d1dd7f59d027b4a3d54a7"
+        },
+        "block9": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "7a04e3731555720b905e2d501f6aca4796e784b95de775007dd6eeae0106e799"
+        },
+        "block10": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "b6f6aa48d173abe0fd13aaea2b3e7f949c97b9f30240fd78b061aaa31383632f"
+        },
+        "block11": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "2cd52c84de9bbb2e3a56eca1490a869f58cb3a80b8820d1d2057364a66c66f80"
+        },
+        "block12": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "b28ea291cbb4aa2815c0fb5da46ee7a6f50ae9fad05e28c246b4304bcb58bb90"
+        },
+        "block13": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "8d021234c100562d6a3dc83ffb23a4e2f4b0bbb4cf5ee84031ae09a197ef82eb"
+        },
+        "block14": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "b1b4a9f189b758d2a3a48f6086da03833a7448cb489bd0380da1b59e31335a69"
+        },
+        "block15": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "d705b87d73fd1f5b13f48d1240c95dbc4a42cf2425acd961fa7c2b2d74eca6c2"
+        },
+        "block16": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "847cf1ad2301735ad8c5b195842334d73a0fb278a1504e005d038682c80ca616"
+        },
+        "block17": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "16f7af5834d66d6da1a172ce61c79f6dae758d968a0a4001def511096f5667f2"
+        },
+        "block18": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "b1f99342b8f43b2c19dea04c4ee2926f33e5c11a057c7830e707d5078b8424ca"
+        },
+        "block19": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "de28216bca4a49b1df58ffe990cae25d3db00bf052163872210ff4ae72cd42b8"
+        },
+        "block20": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "39bdcfcb7761f060d212bfd9029d3607739905b5b9d1d50d2ebdb48a36530cdd"
+        },
+        "block21": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "196eb885669ae43f795c14c879d9132d20a777891a5cf3c38882c278ad0d9429"
+        },
+        "block22": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "c970915ba50a67344a41aff18823ca138ec0f9a0abc33d082a3796c9f93ecc6d"
+        },
+        "block23": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "61913f7f05aa2b23572633ed9cb3ea92fc8caa1612afdf87683ef6e984c57087"
+        },
+        "block24": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "6159951b747c4aa0d2cfe377d7e025ecb1c0c9e215a1404a09c42253e6c27412"
+        },
+        "block25": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "b2bc04b1ad1dac2e9e37bbc38a6000ee7f9e619a359885d2dc823adda3e5032f"
+        },
+        "block26": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "4dc5b4c54a6c78090c696e66b8c7222408328819e55810c3c625219fa1e39ed2"
+        },
+        "block27": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "5101f173bf007091d848bfd7e6a488ebd27abe00c8de259d67d3d3f589312f75"
+        },
+        "block28": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "87a0322a911d284c0f18a7322656a6a3f1d331a1e714d59d7496f4da22a65143"
+        },
+        "output": {
+          "shape": [
+            12,
+            1536
+          ],
+          "sha256": "a18b907d387599c99aa2ca05f8a5cb5cf9d1d121432a482475e72ab8d951cad0"
+        }
+      }
+    },
+    {
+      "name": "continuity-1",
+      "ids": [
+        114689,
+        114658,
+        3510,
+        27314,
+        6968,
+        257,
+        10,
+        114659
+      ],
+      "layers": {
+        "embed": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "2b35f224c0f2e48c8922a2a32a0981d2bc94f31b74dc04bf89c2b25b492bea20"
+        },
+        "norm0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "abb6a2f58ae57dd80c1728611db52baf93da34488c01b8e981a75a969a7c24de"
+        },
+        "q": {
+          "shape": [
+            8,
+            2048
+          ],
+          "sha256": "d1b3fdd2e1c5118724241b175f50c9661c8cbb7ceacc8fadfe3c1769dbd7828d"
+        },
+        "k": {
+          "shape": [
+            8,
+            256
+          ],
+          "sha256": "ca4cf3885442291ae99df65425e83daa7a1864234f528604fdf2e684eedda6ae"
+        },
+        "v": {
+          "shape": [
+            8,
+            256
+          ],
+          "sha256": "4c1b54209c603c873fe978c0283dab4a8e39573e2560bc0cd6536b74a4d3c99e"
+        },
+        "attention": {
+          "shape": [
+            8,
+            2048
+          ],
+          "sha256": "3e6167958e3c1fd663b9b2be8b8f1ad8efa3aafa797daad960035ae49b4465d1"
+        },
+        "mix0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "2d12938e8ca8a5cb107417381272033570535c76c57fac8c0d5ee72fe6e24ff2"
+        },
+        "residual0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "4f1b6a0a2ef2af7bf5d496bcf2f40e017c15930f5698c47c0a049794eb870ae1"
+        },
+        "post0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "f62282a8167cd9719ade967b8ddddb1e8caf5652f8e51c07581b4e4ae0dba932"
+        },
+        "swiglu0": {
+          "shape": [
+            8,
+            5120
+          ],
+          "sha256": "6f6cd09219f513107f158f970692555484a9608bc7e05820c15083919b187119"
+        },
+        "mlp0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "02b6a838806d1692d990dab449b3637c5f9929b9b439458a2146fd28847b1f49"
+        },
+        "block0": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "947191211259f605aef02e19975185286076f0bc463aac469ce80d04cc6a0459"
+        },
+        "block1": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "389fe2e2683edd9e1dcf8fc6a7fcb30a1a5c1301b965ed62f56e4cbe28d32f25"
+        },
+        "block2": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "c313378bfe7045d96dd7b2fe769d6d2485b48bbe4e3889de8a3b24628a2a20b0"
+        },
+        "norm3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "6d383f3ec924374f08b880ca9e1a82b1deaebaefbaa59fc9cc0fa0683dfcd970"
+        },
+        "scan": {
+          "shape": [
+            8,
+            3072
+          ],
+          "sha256": "c851ae98d13a42bdd809ec2df369aa924491a6375956fde2f5f9872abc9f86c4"
+        },
+        "mix3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "3fa40e3cedd8c6f9452f1991b4b999a60fe632fc2bdb1a2e588390cedc8d4454"
+        },
+        "residual3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "9a1cfc99512eb622b9196ad49bb1278009daa7c7594175ae940efc80369f767a"
+        },
+        "post3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "e220fc227c093c89cacf05cdee64def97f8949b5ccac4982ac1b8c8897c9b75c"
+        },
+        "swiglu3": {
+          "shape": [
+            8,
+            5120
+          ],
+          "sha256": "6fb5804264847bb9c8ddf7dbac7faadd78c510f14a0d504f9ec1c14f208fb261"
+        },
+        "mlp3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "34b05f9a5524593f020e6b9a11f4dd213dcae0697ce17d8a3eb0bff9f27db979"
+        },
+        "block3": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "c1e2e5c16d4d6f29fb09f9da8f562d54bf76ee6676947417d3c967ae844a5422"
+        },
+        "block4": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "f60ae4c75664f668e504ee66d0636b21754f86b78a51fbee42479e3f18bc2321"
+        },
+        "block5": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "9312474c6cdddbb42da7d26fbab1f0c5cf897420ee7f636f348c9cb408dcaea1"
+        },
+        "block6": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "599b42758087fa314e441c44aad5df265e83c9ac45a262803d9d248998f03f1b"
+        },
+        "block7": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "49e6d5b477ae8870f1c5945905590f34f2705a347f3a21368ac906ee74dc6d4f"
+        },
+        "block8": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "93d3dcfd660024cd8500ae2b65ef75174237f166edb37972d29ce3cfa57567f9"
+        },
+        "block9": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "f7ad762cd3d089a866e12d8d1066898e30c7c33bd7a7fe73eeaa96aacf3595ed"
+        },
+        "block10": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "3f206a0b0b775ae6b926daca2f38380e4d49d23c13d0a944663f4204cfe19ef3"
+        },
+        "block11": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "b216b64d655ebd962c80a44af0f0a57dec9684bb3e30369b5380e30242a5f5f7"
+        },
+        "block12": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "da412f63f11e25b98263ab7f5b59169e64af3ab5c1a1d1e1884b3875b1d66177"
+        },
+        "block13": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "5dd8b33763d5ad73373a914d28ec1ec38741087a933bc09e681d2c6b0171708e"
+        },
+        "block14": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "c851023b2b6c3e382b72218827664524c4e54f061124cc0720c7e42b997eb207"
+        },
+        "block15": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "bef1cb82e7e364a84e2c4379bc069993b0f548e4bd2cc9d5d99e6e9365e24a80"
+        },
+        "block16": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "46c394a71ae575c8525caf06dd7d60c2cc64eb5bae1b08e20c83197482d84f61"
+        },
+        "block17": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "b1e779efa3c8b66b820bb49adbbbb60918b0cc84680496bc5c4bf0d8fca2364c"
+        },
+        "block18": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "b749fae7435abba27c7c59ce143764dcd4e651b18281d5ac0e5b8abea5a663a0"
+        },
+        "block19": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "f5f1972972f6ae91f5e337c22f739f92bd6e22c419b89a76cbe3e262c9f743b3"
+        },
+        "block20": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "41fc3352a3bb38d5d3dbe2e28d2bb6c6f9944cf132730fdfeeb8306922344cb9"
+        },
+        "block21": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "441c2d559ac95cb08eeffccc804d12723116ee47ccd6cb9ee8335a85e0a7a4ea"
+        },
+        "block22": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "419c360df32dc21e4a5f51c124bb234bb063ef59ddae6ba3f7a42656dcbb4188"
+        },
+        "block23": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "cbbd20c8a17df4cb0f8765102bab5080c2f0dea79c822858e9648926f075ffc0"
+        },
+        "block24": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "95e078e2fdcd6c0bc8ded903bebf05c9afebac7691e3ab00f2e6eea6f23cae5e"
+        },
+        "block25": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "ccc1d7c7b97693f9b296760f0158a473959ddef298edc7f8b9f7433c095fecf7"
+        },
+        "block26": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "aa527f6f4d826274bc97142f7c7840530d12d2028fe2007b2a281442258f4bcc"
+        },
+        "block27": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "0f9235d96548f6125ddee5027b97b1daa58b4ed10e687b52dcfb6bd1ed18618c"
+        },
+        "block28": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "07d0a43bc66c533a84580c659d677573b8156557501a43b5bc68d390bc02a808"
+        },
+        "output": {
+          "shape": [
+            8,
+            1536
+          ],
+          "sha256": "0dcfec3ad77facc78d639267d3929154073232fd249cd6634b7c45699007a8a6"
+        }
+      }
+    }
+  ]
+}
