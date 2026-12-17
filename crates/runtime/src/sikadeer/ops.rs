@@ -1,5 +1,5 @@
 //! FP32 NHWC vision primitives. Matrix projections share the Barbet GEMM backends.
-use crate::ops::cpu::gemm;
+use crate::ops::cpu::{for_rows, gemm};
 use std::cell::RefCell;
 
 #[derive(Clone, Copy, Debug)]
@@ -10,7 +10,7 @@ pub(crate) enum VisionOp {
     Bias(usize, usize, bool),
     Add(usize, usize),
     Rotate(usize),
-    Attention(usize, usize, usize, usize),
+    Attention(usize, usize, usize, usize, bool),
 }
 
 pub(super) fn gelu(x: f32) -> f32 {
@@ -40,8 +40,64 @@ pub(super) fn layer(
     }
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "Accelerate", kind = "framework")]
+unsafe extern "C" {
+    fn vvexpf(out: *mut f32, x: *const f32, n: *const i32);
+}
+
+fn exponentials(row: &mut [f32], max: f32, vector: bool) {
+    #[cfg(target_os = "macos")]
+    if vector && row.len() >= 64 {
+        // Distinct input and output buffers. Bound stack use independently
+        // of image resolution and keep the last partial block exact.
+        let mut shifted = [0_f32; 1024];
+        for block in row.chunks_mut(shifted.len()) {
+            for (x, &v) in shifted.iter_mut().zip(block.iter()) {
+                *x = v - max;
+            }
+            let n = block.len() as i32;
+            // SAFETY: n is at most 1024. The two non-overlapping slices
+            // are live for this synchronous call and have n initialized floats.
+            unsafe { vvexpf(block.as_mut_ptr(), shifted.as_ptr(), &n) };
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = vector;
+    for v in row {
+        *v = (*v - max).exp();
+    }
+}
+
+fn softmax(scores: &mut [f32], gw: usize, vh: usize, vw: usize, vector: bool) {
+    // Padding is rectangular. Exclude bottom rows altogether, and mask
+    // only the padded right edge of each remaining row.
+    let (row, bottom) = scores.split_at_mut(vh * gw);
+    bottom.fill(0.);
+    if vw < gw {
+        for strip in row.chunks_exact_mut(gw) {
+            strip[vw..].fill(f32::NEG_INFINITY);
+        }
+    }
+    let max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    exponentials(row, max, vector);
+    let den: f32 = row.iter().sum();
+    for v in row {
+        *v /= den;
+    }
+}
+
 // Limit score scratch to 128 queries. All queries attend to valid keys only.
-fn attention(out: &mut [f32], qkv: &[f32], n: usize, gw: usize, vh: usize, vw: usize) {
+fn attention(
+    out: &mut [f32],
+    qkv: &[f32],
+    n: usize,
+    gw: usize,
+    vh: usize,
+    vw: usize,
+    vector: bool,
+) {
     let mut scores = vec![0.; 128 * n];
     for head in 0..12 {
         let src = &qkv[head * 64..];
@@ -57,22 +113,7 @@ fn attention(out: &mut [f32], qkv: &[f32], n: usize, gw: usize, vh: usize, vw: u
                 true,
                 0.125,
             );
-            for row in s.chunks_exact_mut(n) {
-                for (i, a) in row.iter_mut().enumerate() {
-                    if i / gw >= vh || i % gw >= vw {
-                        *a = f32::NEG_INFINITY;
-                    }
-                }
-                let max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                let mut den = 0.;
-                for a in row.iter_mut() {
-                    *a = (*a - max).exp();
-                    den += *a;
-                }
-                for a in row {
-                    *a /= den;
-                }
-            }
+            for_rows(s, n, |_, row| softmax(row, gw, vh, vw, vector));
             gemm(
                 &mut out[start * 768 + head * 64..],
                 s,
@@ -111,8 +152,9 @@ impl VisionOp {
             Self::Depth(h, w, d) => {
                 let weight = b[2].borrow();
                 let bias = b[3].borrow();
-                for (i, dst) in out[..h * w * d].chunks_exact_mut(d).enumerate() {
-                    dst.copy_from_slice(&bias);
+                let (x, weight, bias) = (x.as_slice(), weight.as_slice(), bias.as_slice());
+                for_rows(&mut out[..h * w * d], d, |i, dst| {
+                    dst.copy_from_slice(bias);
                     for k in 0..49 {
                         let y = (i / w + k / 7).wrapping_sub(3);
                         let z = (i % w + k % 7).wrapping_sub(3);
@@ -124,24 +166,28 @@ impl VisionOp {
                             }
                         }
                     }
-                }
+                });
             }
             Self::Norm(n, d, act) => {
                 let w = b[2].borrow();
                 let bias = b[3].borrow();
-                for (dst, row) in out[..n * d].chunks_exact_mut(d).zip(x.chunks_exact(d)) {
-                    layer(dst, row, &w, &bias, 1e-6, act)
-                }
+                let (x, w, bias) = (x.as_slice(), w.as_slice(), bias.as_slice());
+                for_rows(&mut out[..n * d], d, |i, dst| {
+                    layer(dst, &x[i * d..(i + 1) * d], w, bias, 1e-6, act);
+                });
             }
             Self::Bias(n, d, act) => {
-                for row in out[..n * d].chunks_exact_mut(d) {
-                    for (v, t) in row.iter_mut().zip(x.iter()) {
+                let bias = x.as_slice();
+                for_rows(&mut out[..n * d], d, |_, row| {
+                    for (v, t) in row.iter_mut().zip(bias) {
                         *v += t;
-                        if act {
+                    }
+                    if act {
+                        for v in row {
                             *v = gelu(*v);
                         }
                     }
-                }
+                });
             }
             Self::Add(n, d) => {
                 let bias = b[2].borrow();
@@ -161,7 +207,7 @@ impl VisionOp {
                     }
                 }
             }
-            Self::Attention(n, gw, vh, vw) => attention(out, &x, n, gw, vh, vw),
+            Self::Attention(n, gw, vh, vw, vector) => attention(out, &x, n, gw, vh, vw, vector),
         }
     }
     #[cfg(target_os = "macos")]
@@ -177,7 +223,60 @@ impl VisionOp {
             Self::Bias(n, d, a) => ("ocr_bias", [n, d, a as usize, 0], n * d),
             Self::Add(n, d) => ("ocr_add", [n, d, 0, 0], n * d),
             Self::Rotate(n) => ("ocr_rotate", [n, 0, 0, 0], n * 24 * 32),
-            Self::Attention(n, gw, vh, vw) => ("ocr_attention", [n, gw, vh, vw], n * 12 * 32),
+            Self::Attention(n, gw, vh, vw, _) => ("ocr_attention", [n, gw, vh, vw], n * 12 * 32),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attention_masks_padding_and_handles_partial_vector_blocks() {
+        for (h, w, vh, vw) in [
+            (1, 1, 1, 1),
+            (8, 8, 8, 8),
+            (9, 11, 8, 9),
+            (26, 74, 25, 73),
+            (32, 32, 32, 31),
+            (33, 64, 33, 64),
+        ] {
+            let scores = (0..h * w)
+                .map(|i| {
+                    if i / w >= vh || i % w >= vw {
+                        10000.
+                    } else {
+                        (i % 43) as f32 * 0.5 - 20.
+                    }
+                })
+                .collect::<Vec<_>>();
+            let mut expected = scores.clone();
+            for (i, v) in expected.iter_mut().enumerate() {
+                if i / w >= vh || i % w >= vw {
+                    *v = f32::NEG_INFINITY;
+                }
+            }
+            let max = expected.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let mut den = 0.;
+            for v in &mut expected {
+                *v = (*v - max).exp();
+                den += *v;
+            }
+            for v in &mut expected {
+                *v /= den;
+            }
+            for vector in [false, true] {
+                let mut actual = scores.clone();
+                softmax(&mut actual, w, vh, vw, vector);
+                for (i, (&a, &b)) in actual.iter().zip(&expected).enumerate() {
+                    if !vector || i / w >= vh || i % w >= vw {
+                        assert_eq!(a.to_bits(), b.to_bits());
+                    } else {
+                        assert!((a - b).abs() < 1e-6);
+                    }
+                }
+            }
         }
     }
 }

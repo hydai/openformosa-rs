@@ -101,7 +101,14 @@ pub struct Output {
 
 impl Model {
     pub fn cpu(snapshot: Snapshot) -> Result<Self> {
-        let (net, ctc) = Vision::new(crate::ops::cpu::Cpu, snapshot.vision)?;
+        Self::cpu_with_vector_exp(snapshot, cfg!(target_os = "macos"))
+    }
+
+    /// Select the macOS vector exponential for vision attention. The scalar
+    /// implementation remains available for numerical comparisons.
+    pub fn cpu_with_vector_exp(snapshot: Snapshot, enabled: bool) -> Result<Self> {
+        let (mut net, ctc) = Vision::new(crate::ops::cpu::Cpu, snapshot.vision)?;
+        net.vector_exp = enabled && cfg!(target_os = "macos");
         Ok(Self {
             net: Box::new(net),
             decoder: crate::Model::cpu(snapshot.decoder)?,

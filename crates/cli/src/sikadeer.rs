@@ -41,6 +41,9 @@ pub struct Options {
     tensor_ops: bool,
     #[arg(long)]
     split_k: bool,
+    /// Use scalar exponentials in CPU vision attention for comparison.
+    #[arg(long)]
+    scalar_exp: bool,
 }
 
 pub fn run(args: Options, code: &mut u8) -> Result<()> {
@@ -53,6 +56,10 @@ pub fn run(args: Options, code: &mut u8) -> Result<()> {
         !(args.tensor_ops || args.split_k) || matches!(args.device, Device::Metal),
         "kernel flags require --device metal"
     );
+    ensure!(
+        !args.scalar_exp || matches!(args.device, Device::Cpu),
+        "--scalar-exp requires --device cpu"
+    );
     let image = Image::open(&args.input)?;
     *code = 4;
     ensure!(
@@ -64,7 +71,7 @@ pub fn run(args: Options, code: &mut u8) -> Result<()> {
     let snapshot = Snapshot::open(&args.model)?;
     *code = 4;
     let model = match args.device {
-        Device::Cpu => Model::cpu(snapshot)?,
+        Device::Cpu => Model::cpu_with_vector_exp(snapshot, !args.scalar_exp)?,
         Device::Metal | Device::Auto => Model::metal(
             snapshot,
             matches!(args.device, Device::Auto),

@@ -23,6 +23,7 @@ pub(super) struct Vision<E: Engine> {
     w: HashMap<String, E::Buffer>,
     gain: f32,
     sep: Vec<f32>,
+    pub(super) vector_exp: bool,
 }
 
 // The stored convs use OIHW. The shared matmul consumes the flattened
@@ -98,7 +99,16 @@ impl<E: Engine> Vision<E> {
                 w.insert(k.to_owned(), e.upload(pack(k, v))?);
             }
         }
-        Ok((Self { e, w, gain, sep }, ctc))
+        Ok((
+            Self {
+                e,
+                w,
+                gain,
+                sep,
+                vector_exp: cfg!(target_os = "macos"),
+            },
+            ctc,
+        ))
     }
     fn norm(
         &self,
@@ -218,7 +228,10 @@ impl<E: Engine> Vision<E> {
                 &[&wide, get("qkv.bias")],
             );
             cmd.op(Op::Vision(V::Rotate(n)), &[&wide, &rope]);
-            cmd.op(Op::Vision(V::Attention(n, gw, vh, vw)), &[&a, &wide]);
+            cmd.op(
+                Op::Vision(V::Attention(n, gw, vh, vw, self.vector_exp)),
+                &[&a, &wide],
+            );
             linear(&cmd, &b, &a, get("proj.weight"), padded, 768, 768);
             cmd.op(
                 Op::Vision(V::Add(n, 768)),
