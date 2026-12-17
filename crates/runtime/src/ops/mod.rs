@@ -99,8 +99,24 @@ pub struct Timing {
     pub flow_small_dispatches: usize,
     #[serde(skip)]
     pub flow_fused_dispatches: usize,
+    #[serde(skip)]
+    pub flow_output_dispatches: usize,
     pub split_attention_calls: usize,
 }
+
+/// Milliseconds from entry to commit(), all on the Mach uptime clock.
+/// GPU execution can start before commit() returns.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct CommandWindow {
+    pub submit_end_ms: f64,
+    pub gpu_start_ms: f64,
+    pub gpu_end_ms: f64,
+    pub returned_ms: f64,
+}
+
+/// No sink means profiling is disabled. An empty result means no Metal
+/// command ran (CPU, number-head reuse or a cached chunk).
+pub(crate) type WindowSink<'a> = Option<&'a mut Option<CommandWindow>>;
 
 #[derive(Default, Debug, serde::Serialize)]
 pub struct StageTime {
@@ -120,6 +136,12 @@ pub struct CommandProfile {
 pub(crate) trait Encoder<B> {
     fn op(&self, op: Op, buffers: &[&B]);
     fn finish(self) -> Result<Timing>;
+    fn finish_with_window(self, _sink: WindowSink<'_>) -> Result<Timing>
+    where
+        Self: Sized,
+    {
+        self.finish()
+    }
     fn finish_measured(self) -> Result<CommandProfile>
     where
         Self: Sized,

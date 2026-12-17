@@ -1,7 +1,7 @@
 //! Metal resources are private to this module. Commands complete synchronously
 //! before a session can read, reset or release its shared storage.
 use super::*;
-use crate::bluemagpie_v2::acoustic::flow::FlowOptions;
+use crate::bluemagpie_v2::acoustic::flow::{FlowOptions, FlowOutputTile};
 use anyhow::{Context, anyhow, ensure};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::NSString;
@@ -15,6 +15,7 @@ type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
     pub(crate) split_k: bool,
     packed: Option<Buffer>,
+    flow_output_tile: FlowOutputTile,
     device: Handle<dyn MTLDevice>,
     queue: Handle<dyn MTLCommandQueue>,
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
@@ -29,6 +30,7 @@ pub(crate) struct Commands<'a> {
     tensor_dispatches: std::cell::Cell<usize>,
     flow_small_dispatches: std::cell::Cell<usize>,
     flow_fused_dispatches: std::cell::Cell<usize>,
+    flow_output_dispatches: std::cell::Cell<usize>,
     split_attention_calls: std::cell::Cell<usize>,
 }
 
@@ -41,15 +43,19 @@ enum Tts {
     MixedText,
     Voice,
     V1,
-    V2(FlowOptions),
+    V2(FlowOptions, FlowOutputTile),
 }
 impl Metal {
     pub(crate) fn voice() -> Result<Self> {
         Self::compile(false, false, false, Some(Tts::Voice))
     }
-    pub(crate) fn speech(tensor_ops: bool, flow: FlowOptions) -> Result<Self> {
-        flow.validate_projection(tensor_ops)?;
-        Self::compile(tensor_ops, false, false, Some(Tts::V2(flow)))
+    pub(crate) fn speech(
+        tensor_ops: bool,
+        flow: FlowOptions,
+        output: FlowOutputTile,
+    ) -> Result<Self> {
+        output.validate(flow, tensor_ops)?;
+        Self::compile(tensor_ops, false, false, Some(Tts::V2(flow, output)))
     }
     pub(crate) fn mixed_text(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, false, Some(Tts::MixedText))
@@ -148,7 +154,8 @@ impl Metal {
             source.push_str(include_str!("../bluemagpie_v2/voice.metal"));
             kernels = vec!["v2_voice_linear", "v2_voice_norm"];
         }
-        if let Some(Tts::V2(_)) = magpie {
+        let mut flow_output_tile = FlowOutputTile::Inherit;
+        if let Some(Tts::V2(..)) = magpie {
             source.push_str(include_str!("../bluemagpie_v2/acoustic.metal"));
             kernels = vec![
                 "gemm",
@@ -179,9 +186,16 @@ impl Metal {
             options.setLanguageVersion(MTLLanguageVersion::Version4_0);
             source.push_str(include_str!("tensor.metal"));
             kernels.push("tensor_gemm");
-            if let Some(Tts::V2(flow)) = magpie
+            if let Some(Tts::V2(flow, output)) = magpie
                 && flow.small_tiles
             {
+                flow_output_tile = output;
+                if let Some((rows, cols)) = output.dimensions() {
+                    source.push_str(&format!(
+                        "\n#define V2_FLOW_OUT_ROWS {rows}\n#define V2_FLOW_OUT_COLS {cols}\n"
+                    ));
+                    kernels.push("v2_flow_out");
+                }
                 source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
                 kernels.push("v2_flow_gemm");
                 if flow.fuse_silu {
@@ -214,6 +228,7 @@ impl Metal {
             pipelines,
             split_k: false,
             packed: None,
+            flow_output_tile,
         };
         if mixed {
             // One short-lived matrix input at a time. Commands are serial.
@@ -348,6 +363,7 @@ impl Metal {
             tensor_dispatches: Default::default(),
             flow_small_dispatches: Default::default(),
             flow_fused_dispatches: Default::default(),
+            flow_output_dispatches: Default::default(),
             split_attention_calls: Default::default(),
             batch,
             encoding,
@@ -457,19 +473,74 @@ impl Encoder<Buffer> for Commands<'_> {
         }
     }
     fn finish(self) -> Result<Timing> {
-        Ok(self.complete(false)?.command)
+        Ok(self.complete(false, None)?.command)
+    }
+    fn finish_with_window(self, sink: WindowSink<'_>) -> Result<Timing> {
+        Ok(self.complete(false, sink)?.command)
     }
     fn finish_measured(self) -> Result<CommandProfile> {
-        self.complete(true)
+        self.complete(true, None)
     }
+}
+
+// GPUStartTime/GPUEndTime use Mach absolute time in seconds. Unlike
+// Instant, CLOCK_UPTIME_RAW has the same documented epoch and sleep policy.
+fn uptime() -> f64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: ts is writable and clock_gettime does not retain its address.
+    if unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut ts) } != 0 {
+        // Defer reporting the error until the command has completed.
+        return f64::NAN;
+    }
+    ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
+}
+
+fn command_window(
+    start: f64,
+    submitted: f64,
+    gpu_start: f64,
+    gpu_end: f64,
+    returned: f64,
+) -> Result<CommandWindow> {
+    ensure!(
+        start > 0.
+            && start <= submitted
+            && submitted <= returned
+            && returned.is_finite()
+            && start <= gpu_start
+            && gpu_start < gpu_end
+            && gpu_end <= returned,
+        "invalid Metal text command timestamps"
+    );
+    Ok(CommandWindow {
+        submit_end_ms: (submitted - start) * 1000.,
+        gpu_start_ms: (gpu_start - start) * 1000.,
+        gpu_end_ms: (gpu_end - start) * 1000.,
+        returned_ms: (returned - start) * 1000.,
+    })
 }
 
 impl Commands<'_> {
     fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
+        // Only short V2 FFNs reach this specialized kernel. Long blocks
+        // already use tensor_gemm, even for the same inner and outer sizes.
+        let (name, flow_rows, flow_cols) = if let ("v2_flow_gemm", [rows, 4096, 1024, _]) =
+            (name, params)
+            && let Some((height, width)) = self.backend.flow_output_tile.for_rows(rows)
+        {
+            self.flow_output_dispatches
+                .set(self.flow_output_dispatches.get() + 1);
+            ("v2_flow_out", height, width)
+        } else {
+            (name, 16, 32)
+        };
         let (grid, group) = if name == "tensor_gemm" {
             self.tensor_dispatches.set(self.tensor_dispatches.get() + 1);
             (size(params[2] / 64, params[0] / 64), size(128, 1))
-        } else if matches!(name, "v2_flow_gemm" | "v2_flow_silu") {
+        } else if matches!(name, "v2_flow_gemm" | "v2_flow_silu" | "v2_flow_out") {
             if name == "v2_flow_silu" {
                 self.flow_fused_dispatches
                     .set(self.flow_fused_dispatches.get() + 1);
@@ -477,7 +548,10 @@ impl Commands<'_> {
             self.flow_small_dispatches
                 .set(self.flow_small_dispatches.get() + 1);
             self.tensor_dispatches.set(self.tensor_dispatches.get() + 1);
-            (size(params[2] / 32, params[0] / 16), size(32, 1))
+            (
+                size(params[2] / flow_cols, params[0].div_ceil(flow_rows)),
+                size(32, 1),
+            )
         } else if name == "gemm" {
             (size(params[2] / 32, params[0] / 16), size(32, 1))
         } else {
@@ -504,7 +578,7 @@ impl Commands<'_> {
             Encoding::Sampled(trace) => trace.record(&self.batch, name, params, run),
         }
     }
-    fn complete(self, measured: bool) -> Result<CommandProfile> {
+    fn complete(self, measured: bool, window: WindowSink<'_>) -> Result<CommandProfile> {
         let counters = match self.encoding {
             Encoding::Normal(encoder) => {
                 encoder.endEncoding();
@@ -517,20 +591,31 @@ impl Commands<'_> {
         };
         let encode_ms = self.start.elapsed().as_secs_f64() * 1000.;
         let submit = Instant::now();
+        let stamp = || if window.is_some() { uptime() } else { 0. };
+        let start = stamp();
         self.batch.commit();
+        let submitted = stamp();
         let submit_ms = if measured {
             submit.elapsed().as_secs_f64() * 1000.
         } else {
             0.
         };
         self.batch.waitUntilCompleted();
+        let returned = stamp();
         let wait_ms = submit.elapsed().as_secs_f64() * 1000.;
         ensure!(
             self.batch.status() == MTLCommandBufferStatus::Completed,
             "Metal command failed: {:?}",
             self.batch.error()
         );
-        let gpu_ms = (self.batch.GPUEndTime() - self.batch.GPUStartTime()) * 1000.;
+        let gpu_start = self.batch.GPUStartTime();
+        let gpu_end = self.batch.GPUEndTime();
+        let gpu_ms = (gpu_end - gpu_start) * 1000.;
+        if let Some(out) = window {
+            *out = Some(command_window(
+                start, submitted, gpu_start, gpu_end, returned,
+            )?);
+        }
         let stages = if let Some((c, start)) = counters {
             c.resolve(start, counters::clock(&self.backend.device))?
         } else {
@@ -546,6 +631,7 @@ impl Commands<'_> {
                 tensor_dispatches: self.tensor_dispatches.get(),
                 flow_small_dispatches: self.flow_small_dispatches.get(),
                 flow_fused_dispatches: self.flow_fused_dispatches.get(),
+                flow_output_dispatches: self.flow_output_dispatches.get(),
                 split_attention_calls: self.split_attention_calls.get(),
             },
         })
@@ -556,6 +642,25 @@ impl Commands<'_> {
 mod tests {
     use super::*;
     use crate::ops::cpu::Cpu;
+
+    #[test]
+    fn command_window_uses_one_epoch_and_allows_overlap() -> Result<()> {
+        let w = command_window(30., 30.002, 30.001, 30.008, 30.012)?;
+        assert!((w.submit_end_ms - 2.).abs() < 1e-8);
+        assert!((w.gpu_start_ms - 1.).abs() < 1e-8);
+        assert!((w.gpu_end_ms - 8.).abs() < 1e-8);
+        assert!((w.returned_ms - 12.).abs() < 1e-8);
+        for (submit, start, end, returned) in [
+            (1., 0., 0., 3.),
+            (4., 1., 2., 3.),
+            (1., 2., 1., 3.),
+            (1., 2., 4., 3.),
+            (1., 2., 3., f64::NAN),
+        ] {
+            assert!(command_window(1., submit, start, end, returned).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires pinned V2 encoder and Metal 4"]
@@ -770,6 +875,19 @@ mod tests {
 #[test]
 #[ignore = "requires Metal 4 TensorOps"]
 fn v2_flow_tile_parity() -> Result<()> {
+    for tile in [
+        FlowOutputTile::Inherit,
+        FlowOutputTile::Tile16x16,
+        FlowOutputTile::Tile16x64,
+        FlowOutputTile::Tile32x32,
+    ] {
+        check_flow_tile(tile)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+fn check_flow_tile(tile: FlowOutputTile) -> Result<()> {
     use crate::bluemagpie_v2::ops::SpeechOp;
     let m = Metal::speech(
         true,
@@ -777,6 +895,7 @@ fn v2_flow_tile_parity() -> Result<()> {
             small_tiles: true,
             ..Default::default()
         },
+        tile,
     )?;
     let mut seed = 17_u32;
     let mut generate = |len| {
@@ -805,23 +924,46 @@ fn v2_flow_tile_parity() -> Result<()> {
         );
         let t = cmd.finish()?;
         ensure!(
-            t.tensor_dispatches == 1 && t.flow_small_dispatches == 0,
+            t.tensor_dispatches == 1
+                && t.flow_small_dispatches == 0
+                && t.flow_output_dispatches == 0,
             "expected baseline"
         );
         let expected = baseline.read(0..512 * cols);
-        for rows in (16..=512).step_by(16) {
-            let candidate = m.zeros(rows * cols)?;
+        let aligned = (16..=512).step_by(16);
+        // Include batches that would appear 32-aligned after 16-row padding.
+        let partial = (14..=510)
+            .step_by(16)
+            .filter(|_| tile == FlowOutputTile::Tile32x32);
+        for rows in aligned.chain(partial) {
+            let padded = usize::next_multiple_of(rows, 16);
+            let candidate = m.upload(vec![f32::NAN; (padded + 16) * cols])?;
             let cmd = m.begin()?;
             cmd.op(
                 Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
                 &[&candidate, &x, &w],
             );
             let s = cmd.finish()?;
+            let overridden = inner == 4096
+                && match tile {
+                    FlowOutputTile::Inherit => false,
+                    FlowOutputTile::Tile32x32 => rows % 32 == 0,
+                    _ => true,
+                };
             ensure!(
-                s.tensor_dispatches == 1 && s.flow_small_dispatches == 1,
-                "missing compact dispatch"
+                s.tensor_dispatches == 1
+                    && s.flow_small_dispatches == 1
+                    && s.flow_output_dispatches == usize::from(overridden),
+                "wrong compact dispatch {tile:?} M={rows} N={cols} K={inner}"
             );
-            let actual = candidate.read(0..rows * cols);
+            ensure!(
+                candidate
+                    .read(padded * cols..(padded + 16) * cols)
+                    .iter()
+                    .all(|v| v.is_nan()),
+                "wrote beyond 16-row padding {tile:?} M={rows} N={cols} K={inner}"
+            );
+            let actual = candidate.read(0..padded * cols);
             ensure!(
                 actual
                     .iter()
@@ -848,6 +990,7 @@ fn v2_flow_fusion_parity() -> Result<()> {
             fuse_silu: true,
             ..Default::default()
         },
+        FlowOutputTile::Inherit,
     )?;
     let mut seed = 17_u32;
     let mut generate = |len| {

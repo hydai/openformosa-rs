@@ -16,7 +16,7 @@ fn label(name: &'static str, p: [u32; 4]) -> &'static str {
     match (name, p[1], p[2]) {
         ("v2_flow_silu", 1024, 4096) => "ff_in_silu",
         ("tensor_gemm" | "v2_flow_gemm" | "gemm", 1024, 4096) => "ff_in",
-        ("tensor_gemm" | "v2_flow_gemm" | "gemm", 4096, 1024) => "ff_out",
+        ("tensor_gemm" | "v2_flow_gemm" | "v2_flow_out" | "gemm", 4096, 1024) => "ff_out",
         ("tensor_gemm" | "gemm", 2048, 1024) => "down",
         ("tensor_gemm" | "gemm", 1024, 2048) => "up",
         ("gemm", 1024, 32) => "output",
@@ -157,6 +157,7 @@ mod tests {
     #[test]
     fn timestamps_validate_pairs_and_merge_only_same_projection() {
         let bytes = |v: &[u64]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<_>>();
+        assert_eq!(label("v2_flow_out", [16, 4096, 1024, 0]), "ff_out");
         let names = [
             label("tensor_gemm", [192, 1024, 4096, 0]),
             label("v2_flow_gemm", [48, 4096, 1024, 0]),

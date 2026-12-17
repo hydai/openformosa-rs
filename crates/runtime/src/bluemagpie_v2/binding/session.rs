@@ -34,6 +34,7 @@ impl Cache {
         encoder: &Encoder,
         ids: &[u32],
         head: Option<&mut NumberHead>,
+        window: crate::ops::WindowSink<'_>,
     ) -> Result<(&'a [f32], Timing, &'static str)> {
         // At most 16 x 1,024 x 1,536 FP32 values. Evicted prompts can be
         // regenerated on the second pass without retaining unbounded tensors.
@@ -42,7 +43,7 @@ impl Cache {
         } else if let Some(rows) = head.and_then(|h| h.take_states(ids)) {
             (rows, Timing::default(), "head")
         } else {
-            let (v, t) = encoder.states(ids)?;
+            let (v, t) = encoder.states_with_window(ids, window)?;
             (v, t, "encoder")
         };
         if self.0.len() == 16 {
@@ -220,7 +221,8 @@ impl Bindings {
         let (a, readings) = req.align(encoder, readers.1, &self.tables, &self.vowels)?;
         let bind_ms = ms(start);
         let mut encode = Instant::now();
-        let (states, timing, source) = self.cache.rows(encoder, &a.ids, Some(readers.0))?;
+        let window = profile.as_deref_mut().map(|p| &mut p.text_window);
+        let (states, timing, source) = self.cache.rows(encoder, &a.ids, Some(readers.0), window)?;
         if let Some(p) = profile.as_deref_mut() {
             p.align_ms = bind_ms;
             p.text_ms = lap(&mut encode);
@@ -341,7 +343,7 @@ impl Bindings {
         ensure!(self.scheduled, "unscheduled V2 binding");
         let c = self.chunks.pop_front().context("missing bound chunk")?;
         let plan = assembly.plan(&c.request)?;
-        let (states, _, source) = self.cache.rows(encoder, &c.ids, None)?;
+        let (states, _, source) = self.cache.rows(encoder, &c.ids, None, None)?;
         let (units, data) = c.score(&plan, states);
         let trace = c.trace.then(|| json!({
             "units":units.iter().map(|u| [u.phone,u.language,u.ticks,u.stress]).collect::<Vec<_>>(),

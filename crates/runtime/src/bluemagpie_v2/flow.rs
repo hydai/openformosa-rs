@@ -13,6 +13,47 @@ pub enum Profile {
     Stages,
 }
 
+/// Override only the short 4096 -> 1024 projection of the acoustic flow.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowOutputTile {
+    #[default]
+    Inherit,
+    Tile16x16,
+    Tile16x64,
+    /// Use 32 rows only when the unpadded batch is a multiple of 32.
+    Tile32x32,
+}
+
+impl FlowOutputTile {
+    pub(crate) fn validate(self, flow: FlowOptions, tensor: bool) -> anyhow::Result<()> {
+        flow.validate_projection(tensor)?;
+        anyhow::ensure!(
+            self == Self::Inherit || flow.small_tiles,
+            "--flow-out-tile requires --flow-tile 16x32"
+        );
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn dimensions(self) -> Option<(usize, usize)> {
+        match self {
+            Self::Inherit => None,
+            Self::Tile16x16 => Some((16, 16)),
+            Self::Tile16x64 => Some((16, 64)),
+            Self::Tile32x32 => Some((32, 32)),
+        }
+    }
+
+    // The first projection only populates rows rounded up to 16. A larger
+    // tile may not read past that extent or be selected by padding alone.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn for_rows(self, rows: usize) -> Option<(usize, usize)> {
+        self.dimensions().filter(|&(height, _)| {
+            (1..=512).contains(&rows) && (height == 16 || rows.is_multiple_of(height))
+        })
+    }
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 pub struct FlowOptions {
     /// Use one SIMD group for short TensorOps FFN matrices only.
@@ -52,6 +93,7 @@ pub struct Trace {
 pub struct Step {
     pub input_ms: f64,
     pub fused_dispatches: usize,
+    pub output_dispatches: usize,
     #[serde(flatten)]
     pub batch: CommandProfile,
     pub read_ms: f64,
@@ -80,6 +122,49 @@ mod tests {
                     !small_tiles && !fuse_silu
                 );
             }
+        }
+    }
+
+    #[test]
+    fn output_override_requires_small_tensor_flow() {
+        for tile in [
+            FlowOutputTile::Tile16x16,
+            FlowOutputTile::Tile16x64,
+            FlowOutputTile::Tile32x32,
+        ] {
+            for small_tiles in [true, false] {
+                let flow = FlowOptions {
+                    small_tiles,
+                    ..Default::default()
+                };
+                assert!(tile.validate(flow, false).is_err());
+                assert_eq!(tile.validate(flow, true).is_ok(), small_tiles);
+            }
+        }
+        assert!(
+            FlowOutputTile::Inherit
+                .validate(FlowOptions::default(), false)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn output_tile_uses_active_rows_before_padding() {
+        for rows in 0..=2048 {
+            let short = (1..=512).contains(&rows);
+            assert_eq!(FlowOutputTile::Inherit.for_rows(rows), None);
+            assert_eq!(
+                FlowOutputTile::Tile16x16.for_rows(rows),
+                short.then_some((16, 16))
+            );
+            assert_eq!(
+                FlowOutputTile::Tile16x64.for_rows(rows),
+                short.then_some((16, 64))
+            );
+            let tile = FlowOutputTile::Tile32x32.for_rows(rows);
+            assert_eq!(tile, (short && rows % 32 == 0).then_some((32, 32)));
+            let height = tile.unwrap_or((16, 32)).0;
+            assert_eq!(rows.div_ceil(height) * height, rows.next_multiple_of(16));
         }
     }
 

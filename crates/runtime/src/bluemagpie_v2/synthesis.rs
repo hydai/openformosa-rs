@@ -4,9 +4,9 @@ pub(crate) mod profile;
 mod pronunciation;
 
 use profile::lap;
-pub use profile::{ChunkProfile, PlanProfile};
+pub use profile::{ChunkProfile, CommandWindow, PlanProfile};
 
-pub use super::acoustic::flow::{FlowOptions, Profile as FlowProfile};
+pub use super::acoustic::flow::{FlowOptions, FlowOutputTile, Profile as FlowProfile};
 use super::{
     Encoder, EncoderWeights,
     acoustic::{
@@ -98,6 +98,10 @@ pub struct Measurements {
     pub flow_tensor_dispatches: usize,
     pub flow_small_dispatches: usize,
     pub flow_fused_dispatches: usize,
+    /// Subset of flow_small_dispatches using an explicit output tile.
+    pub flow_output_dispatches: usize,
+    /// Active frames of each flow call, including any continuity prefix.
+    pub flow_frames: Vec<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flow_profile: Vec<super::acoustic::flow::Trace>,
     pub decode_ms: f64,
@@ -140,7 +144,18 @@ impl Synthesizer {
         voice: VoiceDevice,
         flow: FlowOptions,
     ) -> Result<Self> {
-        flow.validate_projection(device == Device::Tensor)?;
+        Self::load_with_flow_output(root, device, voice, flow, FlowOutputTile::Inherit)
+    }
+
+    /// Select an independent FFN output tile without changing the input projection.
+    pub fn load_with_flow_output(
+        root: &Path,
+        device: Device,
+        voice: VoiceDevice,
+        flow: FlowOptions,
+        output: FlowOutputTile,
+    ) -> Result<Self> {
+        output.validate(flow, device == Device::Tensor)?;
         ensure!(
             flow.profile == FlowProfile::Off || device != Device::Cpu,
             "flow profiling requires Metal"
@@ -159,6 +174,7 @@ impl Synthesizer {
                     device == Device::Tensor,
                     DecoderMode::Preload,
                     flow,
+                    output,
                 ),
                 #[cfg(not(target_os = "macos"))]
                 _ => anyhow::bail!("V2 Metal requires macOS"),
@@ -380,12 +396,14 @@ impl Synthesizer {
             let chunk = self
                 .bindings
                 .render_next(&self.encoder, &self.renderer, &mut assembly)?;
+            stats.flow_frames.push(chunk.sampled.trace.frames);
             let r = chunk.sampled.rendered;
             stats.flow_ms += r.flow_ms;
             stats.flow_gpu_ms += r.flow_timing.gpu_ms;
             stats.flow_tensor_dispatches += r.flow_timing.tensor_dispatches;
             stats.flow_small_dispatches += r.flow_timing.flow_small_dispatches;
             stats.flow_fused_dispatches += r.flow_timing.flow_fused_dispatches;
+            stats.flow_output_dispatches += r.flow_timing.flow_output_dispatches;
             if let Some(profile) = r.flow_profile {
                 stats.flow_profile.push(profile);
             }

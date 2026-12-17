@@ -136,11 +136,18 @@ impl Encoder {
     }
     /// Row-major last_hidden_state. No tied vocabulary projection.
     pub fn states(&self, ids: &[u32]) -> Result<(Vec<f32>, Timing)> {
+        self.states_with_window(ids, None)
+    }
+    fn states_with_window(
+        &self,
+        ids: &[u32],
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<(Vec<f32>, Timing)> {
         validate(ids)?;
         #[cfg(target_os = "macos")]
-        return objc2::rc::autoreleasepool(|_| self.encode(ids));
+        return objc2::rc::autoreleasepool(|_| self.encode(ids, window));
         #[cfg(not(target_os = "macos"))]
-        self.encode(ids)
+        self.encode(ids, window)
     }
     /// Bounded, opt-in layer snapshots for numerical comparisons on short prompts.
     pub fn trace(&self, ids: &[u32]) -> Result<(Checkpoint, Timing)> {
@@ -162,10 +169,14 @@ impl Encoder {
         #[cfg(not(target_os = "macos"))]
         run()
     }
-    fn encode(&self, ids: &[u32]) -> Result<(Vec<f32>, Timing)> {
+    fn encode(
+        &self,
+        ids: &[u32],
+        window: crate::ops::WindowSink<'_>,
+    ) -> Result<(Vec<f32>, Timing)> {
         let size = ids.len().next_multiple_of(64);
         let mut session = self.network.allocate(size, size)?;
-        let (x, t) = session.step(Input::Ids(ids), 0, false)?;
+        let (x, t) = session.step_with_window(Input::Ids(ids), 0, false, window)?;
         ensure!(
             x.len() == ids.len() * HIDDEN && x.iter().all(|v| v.is_finite()),
             "invalid V2 hidden states"

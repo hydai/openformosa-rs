@@ -39,7 +39,7 @@ pub(crate) enum SpeechOp {
         codec: bool,
         width: usize,
     },
-    // Explicit TensorOps path, validated before encoding.
+    // Active rows before padding. Metal rounds the dispatch grid up to 16 rows.
     FlowGemm {
         rows: usize,
         inner: usize,

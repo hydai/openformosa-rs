@@ -100,7 +100,16 @@ pub(crate) enum Input<'a> {
 }
 
 pub(crate) trait Forward {
-    fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)>;
+    fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)> {
+        self.step_with_window(input, past, output, None)
+    }
+    fn step_with_window(
+        &mut self,
+        input: Input<'_>,
+        past: usize,
+        output: bool,
+        window: WindowSink<'_>,
+    ) -> Result<(Vec<f32>, Timing)>;
     fn checkpoint(&self, seen: usize) -> Checkpoint;
     #[cfg(test)]
     fn inspect_blocks(&mut self);
@@ -264,7 +273,13 @@ impl<E: Engine> Forward for Work<'_, E> {
     fn inspect_blocks(&mut self) {
         self.inspect = true;
     }
-    fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)> {
+    fn step_with_window(
+        &mut self,
+        input: Input<'_>,
+        past: usize,
+        output: bool,
+        window: WindowSink<'_>,
+    ) -> Result<(Vec<f32>, Timing)> {
         let rows = match input {
             Input::Ids(ids) => {
                 self.ids
@@ -533,7 +548,7 @@ impl<E: Engine> Forward for Work<'_, E> {
                 },
                 &[n, h, &weights["model.norm.weight"]],
             );
-            let timing = cmd.finish()?;
+            let timing = cmd.finish_with_window(window)?;
             return Ok((n.read(0..rows * HIDDEN), timing));
         }
         if output {

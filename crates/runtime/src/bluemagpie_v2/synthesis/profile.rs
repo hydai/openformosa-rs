@@ -1,6 +1,7 @@
 //! Optional wall intervals for the native planning pass. No user text,
 //! token IDs, hidden states or speaker embeddings enter the receipt.
 use crate::Timing;
+pub use crate::ops::CommandWindow;
 use serde::Serialize;
 use std::time::Instant;
 
@@ -32,6 +33,9 @@ pub struct ChunkProfile {
     pub tokens: usize,
     /// GPU execution overlaps the wait, both included in text_ms.
     pub text_command: Timing,
+    /// Present only when this chunk submitted a new Barbet command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_window: Option<CommandWindow>,
     pub predict_ms: f64,
     pub positions: usize,
     pub predict_command: Timing,

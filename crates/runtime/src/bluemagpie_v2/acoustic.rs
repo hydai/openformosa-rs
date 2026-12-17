@@ -152,7 +152,14 @@ impl Renderer {
         tensor: bool,
         mode: DecoderMode,
     ) -> Result<Self> {
-        Self::metal_flow(bundle, codec, tensor, mode, FlowOptions::default())
+        Self::metal_flow(
+            bundle,
+            codec,
+            tensor,
+            mode,
+            FlowOptions::default(),
+            flow::FlowOutputTile::Inherit,
+        )
     }
     #[cfg(target_os = "macos")]
     pub(crate) fn metal_flow(
@@ -161,9 +168,10 @@ impl Renderer {
         tensor: bool,
         mode: DecoderMode,
         flow_options: FlowOptions,
+        output: flow::FlowOutputTile,
     ) -> Result<Self> {
         let start = Instant::now();
-        let e = crate::ops::metal::Metal::speech(tensor, flow_options)?;
+        let e = crate::ops::metal::Metal::speech(tensor, flow_options, output)?;
         let mut load = RendererLoad {
             metal: start.elapsed(),
             ..Default::default()
@@ -252,6 +260,7 @@ fn add(t: &mut Timing, a: Timing) {
     t.tensor_dispatches += a.tensor_dispatches;
     t.flow_small_dispatches += a.flow_small_dispatches;
     t.flow_fused_dispatches += a.flow_fused_dispatches;
+    t.flow_output_dispatches += a.flow_output_dispatches;
 }
 
 struct Scratch<B> {
@@ -476,14 +485,10 @@ impl<E: Engine> Network<E> {
         let small = self.flow_options.small(codec, rows);
         let project = |buffers: [&E::Buffer; 2], key: &str, inner: usize, cols: usize| {
             if small {
-                // Scratch still has room for a full 64-row tile. Only the two
-                // independent FFN projections may touch the 16-row padding.
+                // Keep active rows until the Metal tile is chosen. Only the
+                // independent FFN products may touch the 16-row padding.
                 cmd.op(
-                    Op::Speech(SpeechOp::FlowGemm {
-                        rows: rows.next_multiple_of(16),
-                        inner,
-                        cols,
-                    }),
+                    Op::Speech(SpeechOp::FlowGemm { rows, inner, cols }),
                     &[
                         buffers[0],
                         buffers[1],
@@ -687,6 +692,7 @@ impl<E: Engine> Run for Network<E> {
                 trace.steps.push(flow::Step {
                     input_ms,
                     fused_dispatches: batch.command.flow_fused_dispatches,
+                    output_dispatches: batch.command.flow_output_dispatches,
                     batch,
                     read_ms: update.duration_since(read).as_secs_f64() * 1000.,
                     update_ms: elapsed(update),
@@ -844,7 +850,11 @@ fn decoder_weights() -> Result<()> {
             eprintln!("decoder weights tensor_ops={tensor}");
             compare(
                 &cpu,
-                crate::ops::metal::Metal::speech(tensor, FlowOptions::default())?,
+                crate::ops::metal::Metal::speech(
+                    tensor,
+                    FlowOptions::default(),
+                    flow::FlowOutputTile::Inherit,
+                )?,
                 &bundle,
                 &codec,
                 mode,

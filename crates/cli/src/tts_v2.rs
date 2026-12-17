@@ -5,7 +5,10 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use openformosa_runtime::bluemagpie_v2::{
     layout::Fit,
-    synthesis::{Device, FlowOptions, FlowProfile, Options as Settings, Synthesizer, VoiceDevice},
+    synthesis::{
+        Device, FlowOptions, FlowOutputTile, FlowProfile, Options as Settings, Synthesizer,
+        VoiceDevice,
+    },
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -42,13 +45,17 @@ pub(super) struct Options {
     /// FFN matrix tile for V2 flow. 16x32 uses TensorOps for projections of up to 512 rows.
     #[arg(long, default_value="64x64",value_parser=["64x64","16x32"])]
     flow_tile: String,
+    /// Override the second short flow FFN projection only (requires --flow-tile 16x32).
+    /// 32x32 requires a multiple of 32 active rows and otherwise uses 16x32.
+    #[arg(long, value_parser=["16x16","16x64","32x32"])]
+    flow_out_tile: Option<String>,
     /// Fuse the 16x32 input projection, bias and SiLU (experimental, requires --flow-tile 16x32).
     #[arg(long)]
     flow_fuse_silu: bool,
     /// Per-step timings, or intrusive per-dispatch Metal counter sampling.
     #[arg(long,value_parser=["steps","stages"])]
     profile_flow: Option<String>,
-    /// Report per-chunk pronunciation, speaker, text encoder and duration timings.
+    /// Report per-chunk planning times and Metal text command timestamps.
     #[arg(long)]
     profile_plan: bool,
     /// Sample the CPU speaker concurrently with Metal or TensorOps text encoding.
@@ -213,7 +220,14 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             _ => FlowProfile::Off,
         },
     };
-    let mut model = Synthesizer::load_with_flow(&args.assets, device, voice, flow)?;
+    let output = match args.flow_out_tile.as_deref() {
+        Some("16x16") => FlowOutputTile::Tile16x16,
+        Some("16x64") => FlowOutputTile::Tile16x64,
+        Some("32x32") => FlowOutputTile::Tile32x32,
+        None => FlowOutputTile::Inherit,
+        _ => unreachable!("validated flow output tile"),
+    };
+    let mut model = Synthesizer::load_with_flow_output(&args.assets, device, voice, flow, output)?;
     model.set_plan_profiling(args.profile_plan);
     model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
@@ -222,6 +236,9 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         row["load_ms"] = json!(load);
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);
+            if let Some(tile) = &args.flow_out_tile {
+                row["flow_out_tile"] = json!(tile);
+            }
             row["flow_fuse_silu"] = json!(args.flow_fuse_silu);
         }
         if let Some(profile) = &args.profile_flow {
