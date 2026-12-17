@@ -137,3 +137,41 @@ kernel void residual(device float *x, device const float *y, INDEX) { x[i] += y[
 kernel void last_row(device float *out, device const float *x, PARAMS, INDEX) {
     out[i] = x[p.x+i];
 }
+
+// Decode only. Partition KV across SIMD groups before reducing the partial
+// numerators. Each block stores 32 float4s plus (max, denominator, 0, 0).
+kernel void attention_parts(device float4 *parts, device const float4 *q, device const float4 *k,
+                            device const float4 *v, PARAMS, INDEX, LANE) {
+    uint block = i/32, head = block/p.z, kv = (head/8)*32 + lane;
+    uint begin = (block % p.z)*32, end = min(begin+32, p.y+1);
+    float4 query = q[head*32+lane], result = 0;
+    float max_score = -INFINITY, den = 0;
+    for (uint j = begin; j < end; ++j) {
+        float score = simd_sum(dot(query,k[j*64+kv])) * 0.08838834764831845f;
+        float m = max(max_score, score);
+        float prev = exp(max_score-m), weight = exp(score-m);
+        result = result*prev + weight*v[j*64+kv];
+        den = den*prev + weight;
+        max_score = m;
+    }
+    parts[block*33+lane] = result;
+    if (lane == 0) parts[block*33+32] = float4(max_score, den, 0, 0);
+}
+
+kernel void attention_merge(device float4 *out, device const float4 *parts, PARAMS, INDEX, LANE) {
+    uint begin = (i/32)*p.z;
+    float maximum = -INFINITY;
+    for (uint j = lane; j < p.z; j += 32)
+        maximum = max(maximum, parts[(begin+j)*33+32].x);
+    maximum = simd_max(maximum);
+    float4 result = 0;
+    float den = 0;
+    for (uint j = 0; j < p.z; ++j) {
+        uint base = (begin+j)*33;
+        float2 stats = parts[base+32].xy;
+        float scale = exp(stats.x-maximum);
+        result += parts[base+lane]*scale;
+        den += stats.y*scale;
+    }
+    out[i] = result/den;
+}

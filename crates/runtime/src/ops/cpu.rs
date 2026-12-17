@@ -180,7 +180,7 @@ fn conv(data: &mut [f32], state: &mut [f32], weights: &[f32], bias: &[f32]) {
 }
 
 fn scan(x: &mut [f32], state: &mut [f32], [b, c, dt, z, a, d, bias]: [&[f32]; 7]) {
-    for (t, row) in x.chunks_exact_mut(3072).enumerate() {
+    for (t, row) in x.as_chunks_mut::<3072>().0.iter_mut().enumerate() {
         for h in 0..24 {
             let raw = dt[t * 24 + h] + bias[h];
             let delta = raw.max(0.) + (-raw.abs()).exp().ln_1p();
@@ -322,7 +322,7 @@ mod tests {
         }
         let mut result = vec![0.; 4096];
         attention(&mut result, &q, &k, &v, 2, 0);
-        for (i, head) in result.chunks_exact(1024).enumerate() {
+        for (i, head) in result.as_chunks::<1024>().0.iter().enumerate() {
             assert!(head.iter().all(|x| *x == (i / 2 + i % 2) as f32));
         }
         let mut token = vec![0.; 2048];

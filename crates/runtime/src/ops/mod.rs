@@ -71,6 +71,8 @@ pub struct Timing {
     pub encode_ms: f64,
     pub wait_ms: f64,
     pub gpu_ms: f64,
+    pub tensor_dispatches: usize,
+    pub split_attention_calls: usize,
 }
 
 pub(crate) trait Encoder<B> {

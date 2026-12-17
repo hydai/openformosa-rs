@@ -334,6 +334,16 @@ impl Artifact {
             index,
         })
     }
+    /// Single-user turn from the pinned chat_template.jinja, without evaluating templates.
+    pub fn prompt(&self, text: &str, chat: bool) -> Result<Vec<u32>> {
+        ensure!(!text.is_empty(), "empty prompt");
+        if chat {
+            self.encode(&format!("<s><|user_channel|>{text}\n<|assistant_channel|>"))
+        } else {
+            self.encode(text)
+        }
+    }
+
     pub fn encode(&self, text: &str) -> Result<Vec<u32>> {
         Ok(self
             .tokenizer
@@ -357,12 +367,16 @@ impl Artifact {
             let bytes = &self.mmap[self.start + lo..self.start + hi];
             let values = match t.dtype {
                 Dtype::BF16 => bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|b| f32::from_le_bytes([0, 0, b[0], b[1]]))
                     .collect(),
                 Dtype::F32 => bytes
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
                     .collect(),
             };
             (name.as_str(), values)
@@ -443,7 +457,7 @@ mod tests {
     #[test]
     #[ignore = "requires the pinned 2.24 GB snapshot"]
     fn pinned_snapshot() -> Result<()> {
-        let a = Artifact::open(Path::new(&std::env::var("BARBET_MODEL")?))?;
+        let a = Artifact::open(&crate::tests::snapshot())?;
         let fixture: Value =
             serde_json::from_str(include_str!("../../../tests/fixtures/barbet-1024-128.json"))?;
         let inv = &fixture["inventory"];

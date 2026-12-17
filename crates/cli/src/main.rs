@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use openformosa_runtime::{Artifact, EOS, Model, greedy, session_bytes};
+use openformosa_runtime::{Artifact, Model, session_bytes};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, time::Instant};
 mod bench;
@@ -28,7 +28,13 @@ struct Inference {
     device: Device,
     #[arg(long, default_value_t = 256)]
     chunk: usize,
-    /// Upper bound for mapped weights, expanded weights and working tensors (MiB).
+    /// Experimental parallel reduction across KV blocks during Metal decode.
+    #[arg(long)]
+    split_k: bool,
+    /// Experimental Metal 4 FP32 matrix tiles for prefill.
+    #[arg(long)]
+    tensor_ops: bool,
+    /// Upper bound for mapped weights, expanded weights and working tensors per model (MiB).
     #[arg(long, default_value_t = 8192)]
     budget_mib: usize,
 }
@@ -68,12 +74,19 @@ enum Command {
         verify: bool,
         #[arg(long, requires = "verify")]
         logits_dir: Option<PathBuf>,
+        /// Keep a second model resident and alternate A/B order each round.
+        #[arg(long,value_parser=["cpu","serial","simd"])]
+        compare: Option<String>,
     },
 }
 
 impl Inference {
     fn prepare(&self, artifact: Artifact, capacity: usize, code: &mut u8) -> Result<Model> {
         *code = 2;
+        ensure!(
+            !(self.split_k || self.tensor_ops) || matches!(self.device, Device::Metal),
+            "kernel flags require --device metal"
+        );
         let session = session_bytes(capacity, self.chunk)?;
         let bytes =
             artifact.inventory.mapped_bytes + artifact.inventory.fp32_weight_bytes + session;
@@ -86,9 +99,14 @@ impl Inference {
         *code = 4;
         let model = match self.device {
             Device::Cpu => Model::cpu(artifact)?,
-            Device::Metal | Device::Auto => {
-                Model::metal(artifact, matches!(self.device, Device::Auto))?
-            }
+            Device::Metal | Device::Auto => Model::metal(
+                artifact,
+                matches!(self.device, Device::Auto),
+                openformosa_runtime::MetalOptions {
+                    split_k: self.split_k,
+                    tensor_ops: self.tensor_ops,
+                },
+            )?,
             _ => anyhow::bail!("unsupported device {:?}, use cpu", self.device),
         };
         if let Some(reason) = &model.fallback {
@@ -102,7 +120,7 @@ impl Inference {
 
 fn execute(code: &mut u8) -> Result<()> {
     let options = Options::parse();
-    let start = Instant::now();
+
     *code = 3;
     match options.command {
         Command::Inspect { model, prompt } => {
@@ -126,37 +144,21 @@ fn execute(code: &mut u8) -> Result<()> {
                 !prompt.is_empty() && max_new_tokens > 0,
                 "prompt and token limit must be nonempty"
             );
-            let input = if chat {
-                format!("<s><|user_channel|>{prompt}\n<|assistant_channel|>")
-            } else {
-                prompt
-            };
-            let ids = artifact.encode(&input)?;
+            let ids = artifact.prompt(&prompt, chat)?;
             ensure!(!ids.is_empty(), "empty prompt after tokenization");
             let capacity = ids.len().saturating_add(max_new_tokens - 1);
             let model = args.prepare(artifact, capacity, code)?;
             let mut session = model.session(capacity, args.chunk)?;
-            let mut logits = session.push(&ids)?;
-            let mut generated = Vec::new();
-            for step in 0..max_new_tokens {
-                let id = greedy(&logits)?;
-                if id == EOS {
-                    break;
-                }
-                generated.push(id);
-                if step + 1 < max_new_tokens {
-                    logits = session.push(&[id])?;
-                }
-            }
-            session.finish()?;
+            let generated = session.generate(&ids, max_new_tokens)?;
             println!("{}", model.artifact.decode(&generated, true)?);
         }
         Command::Bench {
-            args,
+            mut args,
             warmup,
             runs,
             verify,
             logits_dir,
+            compare,
             ..
         } => {
             *code = 2;
@@ -164,16 +166,43 @@ fn execute(code: &mut u8) -> Result<()> {
                 runs > 0 || verify,
                 "use --verify or specify at least one run"
             );
-            *code = 3;
-            let artifact = Artifact::open(&args.model)?;
-            let load_ms = start.elapsed().as_secs_f64() * 1000.;
-            let model = args.prepare(artifact, 1151, code)?;
-            let ready_ms = start.elapsed().as_secs_f64() * 1000.;
-            let info = json!({"requested":format!("{:?}",args.device),"device":model.backend,"fallback":model.fallback,"chunk":args.chunk,"load_ms":load_ms,"ready_ms":ready_ms,"compile_ms":model.compile_ms,"convert_ms":ready_ms-load_ms-model.compile_ms});
+            ensure!(
+                compare.is_none() || matches!(args.device, Device::Metal),
+                "--compare requires --device metal"
+            );
+            ensure!(
+                compare.as_deref() != Some("serial") || args.split_k,
+                "--compare serial requires --split-k"
+            );
+            ensure!(
+                compare.as_deref() != Some("simd") || args.tensor_ops,
+                "--compare simd requires --tensor-ops"
+            );
+            let mut targets = Vec::new();
+            for index in 0..=usize::from(compare.is_some()) {
+                if index == 1 {
+                    match compare.as_deref() {
+                        Some("serial") => args.split_k = false,
+                        Some("simd") => args.tensor_ops = false,
+                        _ => {
+                            args.device = Device::Cpu;
+                            args.split_k = false;
+                            args.tensor_ops = false;
+                        }
+                    }
+                }
+                *code = 3;
+                let start = Instant::now();
+                let artifact = Artifact::open(&args.model)?;
+                let load_ms = start.elapsed().as_secs_f64() * 1000.;
+                let model = args.prepare(artifact, 1151, code)?;
+                let ready_ms = start.elapsed().as_secs_f64() * 1000.;
+                let info = json!({"requested":format!("{:?}",args.device),"device":model.backend,"fallback":model.fallback,"chunk":args.chunk,"split_k":args.split_k,"tensor_ops":args.tensor_ops,"load_ms":load_ms,"ready_ms":ready_ms,"compile_ms":model.compile_ms,"convert_ms":ready_ms-load_ms-model.compile_ms});
+                targets.push((model, info));
+            }
             bench::run(
-                &model,
+                &targets,
                 args.chunk,
-                info,
                 warmup,
                 runs,
                 verify,

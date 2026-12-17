@@ -82,7 +82,7 @@ impl<E: Engine> Network for Graph<E> {
             angles: zeros(chunk * 128)?,
             hidden: zeros(chunk * HIDDEN)?,
             norm: zeros(chunk * 3072)?,
-            projected: zeros(chunk * 2048)?,
+            projected: zeros((chunk * 2048).max(attention_scratch(capacity)))?,
             gate: zeros(chunk * 5120)?,
             up: zeros(chunk * 5120)?,
             b: zeros(chunk * 128)?,
@@ -91,6 +91,10 @@ impl<E: Engine> Network for Graph<E> {
             logits: zeros(VOCAB)?,
         }))
     }
+}
+
+pub(crate) fn attention_scratch(capacity: usize) -> usize {
+    16 * capacity.div_ceil(32) * 132
 }
 
 fn angles(past: usize, rows: usize) -> Vec<f32> {
@@ -178,7 +182,7 @@ impl<E: Engine> Forward for Work<'_, E> {
                         },
                         &[key, mix("k_norm.weight"), &self.angles],
                     );
-                    cmd.op(Op::Attention { rows, past }, &[z, x, key, value]);
+                    cmd.op(Op::Attention { rows, past }, &[z, x, key, value, tmp]);
                     linear(tmp, z, mix("o_proj.weight"), 2048);
                 }
                 Cache::Mamba { conv, ssm } => {

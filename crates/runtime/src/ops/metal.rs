@@ -9,6 +9,7 @@ use std::{collections::HashMap, ptr::NonNull, time::Instant};
 
 type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
+    pub(crate) split_k: bool,
     device: Handle<dyn MTLDevice>,
     queue: Handle<dyn MTLCommandQueue>,
     pipelines: HashMap<&'static str, Handle<dyn MTLComputePipelineState>>,
@@ -20,10 +21,16 @@ pub(crate) struct Commands<'a> {
     batch: Handle<dyn MTLCommandBuffer>,
     encoder: Handle<dyn MTLComputeCommandEncoder>,
     start: Instant,
+    tensor_dispatches: std::cell::Cell<usize>,
+    split_attention_calls: std::cell::Cell<usize>,
 }
 
 impl Metal {
-    pub(crate) fn new() -> Result<Self> {
+    pub(crate) fn new(tensor_ops: bool) -> Result<Self> {
+        ensure!(
+            objc2::available!(macos = 15.0),
+            "Metal backend requires macOS 15+"
+        );
         let device = MTLCreateSystemDefaultDevice().context("Metal device unavailable")?;
         ensure!(
             device.hasUnifiedMemory() && device.supportsFamily(MTLGPUFamily::Apple7),
@@ -39,24 +46,37 @@ impl Metal {
         let options = MTLCompileOptions::new();
         options.setMathMode(MTLMathMode::Safe);
         options.setMathFloatingPointFunctions(MTLMathFloatingPointFunctions::Precise);
-        let source = NSString::from_str(include_str!("barbet.metal"));
-        let lib = device
-            .newLibraryWithSource_options_error(&source, Some(&options))
-            .map_err(|e| anyhow!("barbet.metal: {e}"))?;
-        let mut pipelines = HashMap::new();
-        for name in [
+        let mut source = String::from(include_str!("barbet.metal"));
+        let mut kernels = vec![
             "embed",
             "gemm",
             "gemv",
             "rms",
             "rotary",
             "attention",
+            "attention_parts",
+            "attention_merge",
             "conv",
             "scan",
             "swiglu",
             "residual",
             "last_row",
-        ] {
+        ];
+        if tensor_ops {
+            ensure!(
+                objc2::available!(macos = 26.0) && device.supportsFamily(MTLGPUFamily::Metal4),
+                "--tensor-ops needs Metal 4 and macOS 26"
+            );
+            options.setLanguageVersion(MTLLanguageVersion::Version4_0);
+            source.push_str(include_str!("tensor.metal"));
+            kernels.push("tensor_gemm");
+        }
+        let source = NSString::from_str(&source);
+        let lib = device
+            .newLibraryWithSource_options_error(&source, Some(&options))
+            .map_err(|e| anyhow!("barbet.metal: {e}"))?;
+        let mut pipelines = HashMap::new();
+        for name in kernels {
             let f = lib
                 .newFunctionWithName(&NSString::from_str(name))
                 .with_context(|| format!("missing kernel {name}"))?;
@@ -73,6 +93,7 @@ impl Metal {
             device,
             queue,
             pipelines,
+            split_k: false,
         })
     }
     pub(crate) fn name(&self) -> String {
@@ -138,6 +159,8 @@ impl Engine for Metal {
             .context("cannot create compute encoder")?;
         Ok(Commands {
             backend: self,
+            tensor_dispatches: Default::default(),
+            split_attention_calls: Default::default(),
             batch,
             encoder,
             start,
@@ -159,6 +182,17 @@ impl Encoder<Buffer> for Commands<'_> {
         // small norms and paired Q/K, for which one SIMD group is sufficient.
         let (name, params, threads) = match op {
             Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
+            Op::Linear {
+                rows,
+                inner,
+                cols,
+                offset,
+            } if rows % 64 == 0
+                && cols % 64 == 0
+                && self.backend.pipelines.contains_key("tensor_gemm") =>
+            {
+                ("tensor_gemm", [rows, inner, cols, offset], 0)
+            }
             Op::Linear {
                 rows,
                 inner,
@@ -192,10 +226,40 @@ impl Encoder<Buffer> for Commands<'_> {
             Op::Add { count } => ("residual", [0; 4], count),
             Op::Last { offset } => ("last_row", [offset, 0, 0, 0], 1536),
         };
-        let (grid, group) = if name == "gemm" {
+        if let Op::Attention { rows: 1, past } = op
+            && past >= 64
+            && self.backend.split_k
+            && b.len() == 5
+        {
+            self.split_attention_calls
+                .set(self.split_attention_calls.get() + 1);
+            let blocks = (past + 1).div_ceil(32);
+            let dims = [1, past, blocks, 0];
+            self.dispatch(
+                "attention_parts",
+                dims,
+                16 * blocks * 32,
+                &[b[4], b[1], b[2], b[3]],
+            );
+            self.dispatch("attention_merge", dims, 16 * 32, &[b[0], b[4]]);
+        } else {
+            self.dispatch(name, params, threads, b);
+        }
+    }
+    fn finish(self) -> Result<Timing> {
+        self.complete()
+    }
+}
+
+impl Commands<'_> {
+    fn dispatch(&self, name: &str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
+        let (grid, group) = if name == "tensor_gemm" {
+            self.tensor_dispatches.set(self.tensor_dispatches.get() + 1);
+            (size(params[2] / 64, params[0] / 64), size(128, 1))
+        } else if name == "gemm" {
             (size(params[2] / 32, params[0] / 16), size(32, 1))
         } else {
-            let width = if threads % 128 == 0 { 128 } else { 32 };
+            let width = if threads.is_multiple_of(128) { 128 } else { 32 };
             assert!(threads.is_multiple_of(width));
             (size(threads / width, 1), size(width, 1))
         };
@@ -215,7 +279,7 @@ impl Encoder<Buffer> for Commands<'_> {
         self.encoder
             .dispatchThreadgroups_threadsPerThreadgroup(grid, group);
     }
-    fn finish(self) -> Result<Timing> {
+    fn complete(self) -> Result<Timing> {
         self.encoder.endEncoding();
         let encode_ms = self.start.elapsed().as_secs_f64() * 1000.;
         let submit = Instant::now();
@@ -232,6 +296,8 @@ impl Encoder<Buffer> for Commands<'_> {
             encode_ms,
             wait_ms,
             gpu_ms,
+            tensor_dispatches: self.tensor_dispatches.get(),
+            split_attention_calls: self.split_attention_calls.get(),
         })
     }
 }
@@ -243,7 +309,17 @@ mod tests {
     #[test]
     #[ignore = "requires Metal and unified memory"]
     fn operator_parity() -> Result<()> {
-        let metal = Metal::new()?;
+        parity(false)
+    }
+    #[test]
+    #[ignore = "requires Metal 4 and unified memory"]
+    fn tensor_parity() -> Result<()> {
+        parity(true)
+    }
+
+    fn parity(tensor_ops: bool) -> Result<()> {
+        let mut metal = Metal::new(tensor_ops)?;
+        metal.split_k = true;
         for (op, sizes, output) in [
             (
                 Op::Linear {
@@ -271,6 +347,34 @@ mod tests {
                     past: 1023,
                 },
                 vec![2048, 2048, 256 * 1024, 256 * 1024],
+                2048,
+            ),
+            (
+                Op::Attention {
+                    rows: 1,
+                    past: 1023,
+                },
+                vec![
+                    2048,
+                    2048,
+                    256 * 1024,
+                    256 * 1024,
+                    crate::graph::attention_scratch(1024),
+                ],
+                2048,
+            ),
+            (
+                Op::Attention {
+                    rows: 1,
+                    past: 1054,
+                },
+                vec![
+                    2048,
+                    2048,
+                    256 * 1055,
+                    256 * 1055,
+                    crate::graph::attention_scratch(1055),
+                ],
                 2048,
             ),
             (

@@ -64,8 +64,8 @@ fn sample(
         let mut max = (0., 0);
         let mut over = 0;
         let mut squared = 0.;
-        for (i, b) in bytes.chunks_exact(4).enumerate() {
-            let reference = f32::from_le_bytes(b.try_into()?) as f64;
+        for (i, b) in bytes.as_chunks::<4>().0.iter().enumerate() {
+            let reference = f32::from_le_bytes(*b) as f64;
             ensure!(reference.is_finite(), "invalid reference");
             let delta = (logits[i] as f64 - reference).abs();
             if delta > max.0 {
@@ -81,10 +81,27 @@ fn sample(
     Ok(results)
 }
 
+#[cfg(target_os = "macos")]
+fn peak_rss_bytes() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage initializes the supplied struct on success. Darwin reports bytes.
+    unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) == 0 {
+            Some(usage.assume_init().ru_maxrss as u64)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn peak_rss_bytes() -> Option<u64> {
+    None
+}
+
 pub fn run(
-    model: &Model,
+    targets: &[(Model, Value)],
     chunk: usize,
-    info: Value,
     warmup: u32,
     runs: u32,
     verify: bool,
@@ -93,11 +110,21 @@ pub fn run(
     let fixture: Value = serde_json::from_str(FIXTURE)?;
     let inputs: Vec<u32> = serde_json::from_value(fixture["input_ids"].clone())?;
     let expected: Vec<u32> = serde_json::from_value(fixture["output_ids"].clone())?;
-    let mut s = model.session(1151, chunk)?;
+    let mut sessions = targets
+        .iter()
+        .map(|(model, _)| model.session(1151, chunk))
+        .collect::<Result<Vec<_>>>()?;
+    let info = targets.iter().map(|(_, info)| info).collect::<Vec<_>>();
+    let executable_hash = openformosa_runtime::sha256(&std::fs::read(std::env::current_exe()?)?);
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     println!(
         "{}",
-        json!({"type":"setup","run_id":run_id,"info":info,"case":fixture["case"],"precision":"fp32"})
+        json!({
+            "type":"setup","schema":1,"run_id":run_id,"targets":info,"case":fixture["case"],
+            "executable_sha256":executable_hash,"fixture_sha256":openformosa_runtime::sha256(FIXTURE.as_bytes()),
+            "precision":"fp32","warmup":warmup,"runs":runs,"verify":verify,
+            "trace_columns":["step","id","logp","logp_delta","top2_margin"]
+        })
     );
     let phases = [
         ("verify", u32::from(verify)),
@@ -106,65 +133,100 @@ pub fn run(
     ];
     for (phase, repeats) in phases {
         for repeat in 0..repeats {
-            s.reset();
-            let mut checkpoints = json!({});
-            let mut trace = Vec::new();
-            let mut ids = Vec::with_capacity(128);
-            let start = Instant::now();
-            let mut logits = s.push(&inputs)?;
-            let prefill = start.elapsed().as_secs_f64();
-            let mut ttft = 0.;
-            for step in 1..=128 {
-                let id = greedy(&logits)?;
-                ids.push(id);
-                if step == 1 {
-                    ttft = start.elapsed().as_secs_f64();
-                }
-                if phase == "verify" {
-                    let top = logits[id as usize];
-                    let second = logits
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| *i != id as usize)
-                        .map(|(_, v)| *v)
-                        .fold(f32::NEG_INFINITY, f32::max);
-                    let logp = -logits
-                        .iter()
-                        .map(|x| ((*x - top) as f64).exp())
-                        .sum::<f64>()
-                        .ln();
-                    let oracle = &fixture["trace"][step - 1];
-                    trace.push(json!([
-                        step,
-                        id,
-                        logp,
-                        logp - oracle[3].as_f64().unwrap(),
-                        top - second
-                    ]));
-                    if let Some(want) = fixture["checkpoints"].get(step.to_string()) {
-                        checkpoints[step.to_string()] = sample(&s, &logits, step, want, dir)?;
+            for n in 0..sessions.len() {
+                let index = if repeat % 2 == 0 {
+                    n
+                } else {
+                    sessions.len() - 1 - n
+                };
+                let s = &mut sessions[index];
+                s.reset();
+                let mut checkpoints = json!({});
+                let mut trace = Vec::new();
+                let mut ids = Vec::with_capacity(128);
+                let start = Instant::now();
+                let mut logits = s.push(&inputs)?;
+                let prefill = start.elapsed().as_secs_f64();
+                let mut ttft = 0.;
+                for step in 1..=128 {
+                    let id = greedy(&logits)?;
+                    ids.push(id);
+                    if step == 1 {
+                        ttft = start.elapsed().as_secs_f64();
+                    }
+                    if phase == "verify" {
+                        let top = logits[id as usize];
+                        let second = logits
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| *i != id as usize)
+                            .map(|(_, v)| *v)
+                            .fold(f32::NEG_INFINITY, f32::max);
+                        let logp = -logits
+                            .iter()
+                            .map(|x| ((*x - top) as f64).exp())
+                            .sum::<f64>()
+                            .ln();
+                        let oracle = &fixture["trace"][step - 1];
+                        trace.push(json!([
+                            step,
+                            id,
+                            logp,
+                            logp - oracle[3].as_f64().unwrap(),
+                            top - second
+                        ]));
+                        if let Some(want) = fixture["checkpoints"].get(step.to_string()) {
+                            checkpoints[step.to_string()] = sample(s, &logits, step, want, dir)?;
+                        }
+                    }
+                    if step < 128 {
+                        logits = s.push(&[id])?;
                     }
                 }
-                if step < 128 {
-                    logits = s.push(&[id])?;
+                let total = start.elapsed().as_secs_f64();
+                s.finish()?;
+                let divergence = ids
+                    .iter()
+                    .zip(&expected)
+                    .position(|(a, b)| a != b)
+                    .map(|i| i + 1);
+                let mut row = json!({"type":phase,"target":index,"run_id":run_id,"repeat":repeat+1,"ids":ids,"first_divergence":divergence});
+                if phase == "verify" {
+                    row["checkpoints"] = checkpoints;
+                    row["trace"] = json!(trace);
+                } else {
+                    let metal = targets[index]
+                        .0
+                        .backend
+                        .starts_with("metal:")
+                        .then(|| s.timing());
+                    row["timing"] = json!({"prefill_tps":1024./prefill,"ttft_ms":ttft*1000.,"decode_tps":127./(total-ttft),"total_ms":total*1000.,"metal":metal});
+                }
+                row["process_peak_rss_bytes"] = json!(peak_rss_bytes());
+                println!("{row}");
+                ensure!(divergence.is_none(), "greedy divergence at {divergence:?}");
+                if phase == "verify" {
+                    for step in ["1", "2", "128"] {
+                        let checkpoint = &row["checkpoints"][step];
+                        for (name, stats) in checkpoint.as_object().context("missing checkpoint")? {
+                            if name == "full_logits" {
+                                ensure!(
+                                    stats["max_abs"].as_f64().is_some_and(|x| x <= 1e-4)
+                                        && stats["rmse"].as_f64().is_some_and(|x| x <= 3e-5),
+                                    "full logits outside calibrated tolerance at step {step}"
+                                );
+                            } else {
+                                for field in ["edge_max_abs", "mean_delta", "rms_delta"] {
+                                    ensure!(
+                                        stats[field].as_f64().is_some_and(|x| x.abs() <= 1e-4),
+                                        "{name} {field} exceeds 1e-4 at step {step}"
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            let total = start.elapsed().as_secs_f64();
-            s.finish()?;
-            let divergence = ids
-                .iter()
-                .zip(&expected)
-                .position(|(a, b)| a != b)
-                .map(|i| i + 1);
-            let mut row = json!({"type":phase,"run_id":run_id,"repeat":repeat+1,"ids":ids,"first_divergence":divergence});
-            if phase == "verify" {
-                row["checkpoints"] = checkpoints;
-                row["trace"] = json!(trace);
-            } else {
-                row["timing"] = json!({"prefill_tps":1024./prefill,"ttft_ms":ttft*1000.,"decode_tps":127./(total-ttft),"total_ms":total*1000.,"metal":s.timing()});
-            }
-            println!("{row}");
-            ensure!(divergence.is_none(), "greedy divergence at {divergence:?}");
         }
     }
     Ok(())
