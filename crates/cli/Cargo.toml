@@ -1,0 +1,10 @@
+[package]
+name = "openformosa"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+openformosa-runtime = { path = "../runtime" }
+serde_json.workspace = true

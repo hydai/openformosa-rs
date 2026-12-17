@@ -1,0 +1,12 @@
+[package]
+name = "openformosa-runtime"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow.workspace = true
+memmap2 = "0.9"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokenizers = { version = "0.21.4", default-features = false, features = ["onig"] }
