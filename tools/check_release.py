@@ -18,6 +18,11 @@ LIST = "tools/release-files.txt"
 PROJECT = "openformosa-rs"
 WINDOW = "references/flash-hann.f32le"
 WINDOW_HASH = "32abd116ff0651ceb4a25dadedcb602cd05128e7d76578f772558f1bd7938523"
+DEMO_SHA256 = {
+    "docs/demos/bluemagpie-v1.wav": "ddfc47da4011a3984fa7beedad41e2fa30062d3c3b84c58a873d005b6d9a6874",
+    "docs/demos/bluemagpie-v2.wav": "a94bcb2106b9cd7217cec76089b33a6a0883621cabf92390d11db52cfa689b57",
+    "docs/demos/hualien.png": "cc08ce79d157d622fa3a7212ed0bbcf0b26ba8f22aa87a591bbc32fa73730d16",
+}
 PROTECTED = (
     ".local/history/archive.md",
     "target/release/app",
@@ -38,6 +43,10 @@ PROTECTED = (
     "model.onnx",
     "feature.f32le",
     "sample.wav",
+    "docs/demos/recording.wav",
+    "docs/demos/scan.png",
+    "private-copy/bluemagpie-v1.wav",
+    "private-copy/hualien.png",
     "clips/a.s16le",
     "x.mlpackage/x",
     "out.jsonl",
@@ -101,6 +110,11 @@ def candidates(root):
 
 
 def validate(name, data):
+    if name in DEMO_SHA256:
+        require(
+            hashlib.sha256(data).hexdigest() == DEMO_SHA256[name], f"changed demo: {name}"
+        )
+        return
     if name == WINDOW:
         require(hashlib.sha256(data).hexdigest() == WINDOW_HASH, "changed Flash window")
         return

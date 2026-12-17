@@ -45,4 +45,6 @@ frontend to the OpenFormosa native runtime. It uses a new FP32 export and
 independent storage, kernels, scheduling, and audio output. The notice above
 is from BlueMagpie-TTS at 1aef3579454af9bea0323a35f68a916684012759.
 See LICENSE, VOXCPM-LICENSE and VOXCPM-PROVENANCE.md in this directory.
-No upstream weights, speaker vectors or synthesized audio are bundled here.
+No upstream weights, speaker vectors or upstream audio are bundled here.
+The AI-generated V1 demo in docs/demos/ uses the learned null speaker
+token. It does not use any of the bundled research speaker vectors.

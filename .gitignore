@@ -141,6 +141,11 @@ huggingface/
 !/tests/fixtures/bluemagpie/parity/official.jsonl
 !/tests/fixtures/bluemagpie/parity/lengths.jsonl
 
+# Only these synthetic demo files are published. check_release.py pins their bytes.
+!/docs/demos/bluemagpie-v1.wav
+!/docs/demos/bluemagpie-v2.wav
+!/docs/demos/hualien.png
+
 # Credentials, environment files, tokens and signing material
 .env
 .env.*

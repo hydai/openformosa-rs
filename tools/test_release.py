@@ -77,6 +77,20 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unprotected"):
             release.candidates(self.root)
 
+    def test_demo_assets_require_exact_path_and_bytes(self):
+        for name in release.DEMO_SHA256:
+            with self.subTest(name=name):
+                data = (release.ROOT / name).read_bytes()
+                release.validate(name, data)
+                with self.assertRaisesRegex(ValueError, "changed demo"):
+                    release.validate(name, data[:-1] + bytes([data[-1] ^ 1]))
+                for other in release.DEMO_SHA256:
+                    if other != name:
+                        with self.assertRaisesRegex(ValueError, "changed demo"):
+                            release.validate(other, data)
+                with self.assertRaisesRegex(ValueError, "binary file"):
+                    release.validate("docs/demos/copy-" + Path(name).name, data)
+
     def test_notice_drift(self):
         files = release.source_tree(release.ROOT)
         release.check_notices(files)

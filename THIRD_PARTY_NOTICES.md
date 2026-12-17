@@ -36,6 +36,8 @@
 
 ## 外部資料與再散布
 
+README 的[花蓮告示](docs/demos/hualien.png)為本專案自製。[V1](docs/demos/bluemagpie-v1.wav) 與 [V2](docs/demos/bluemagpie-v2.wav) 範例均為 **AI 合成語音**。V1 使用空語者標記，未載入受限語者向量。V2 使用模型的音色先驗，保留整句 AudioSeal 浮水印。兩段均未使用真人參考錄音。轉載時請保留合成標示，詳見 [OpenFormosa 使用政策](https://openformosa.com/acceptable-use/)。
+
 [語音測試清單](references/flash-speech.json)使用數位產業署 Taiwan Tongues 國語及臺語樣本（[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）及 JacobLinCool/TaiMECS（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。[臺語測試](references/blackbear-sutian.json)與 V2 腔調資料涉及教育部[《臺灣台語常用詞辭典》](https://sutian.moe.edu.tw/)（[CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/)）。本機生成的腔調表留在使用者端。SikaDeer 的[印刷文字](tests/fixtures/sikadeer-print.txt)對應上游合成範例。
 
 此處散布原始碼與測試所需的少量文字、數值和雜湊。未附模型、實際錄音、字典、Python 環境、外部函式庫或 Apple SDK。下載、重新封裝這些項目或提供服務前，應逐一檢查實際使用版本的條款。
