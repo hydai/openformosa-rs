@@ -4,6 +4,11 @@ use std::cell::RefCell;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FlashOp {
+    // Add the final CTC bias and reduce only rows not yet committed.
+    Greedy {
+        first: usize,
+        rows: usize,
+    },
     Append {
         offset: usize,
         count: usize,
@@ -64,6 +69,23 @@ impl FlashOp {
     pub(crate) fn cpu(self, out: &mut [f32], b: &[&RefCell<Vec<f32>>]) {
         let x = b[1].borrow();
         match self {
+            Self::Greedy { first, rows } => {
+                let bias = b[2].borrow();
+                for (id, row) in out.iter_mut().zip(
+                    x.as_chunks::<{ super::CLASSES }>()
+                        .0
+                        .iter()
+                        .skip(first)
+                        .take(rows),
+                ) {
+                    let scores = std::array::from_fn(|i| row[i] + bias[i]);
+                    *id = if scores.iter().all(|x| x.is_finite()) {
+                        super::argmax(&scores) as f32
+                    } else {
+                        -1.
+                    };
+                }
+            }
             Self::Append { offset, count } => {
                 out[offset..offset + count].copy_from_slice(&x[..count])
             }
@@ -191,6 +213,9 @@ impl FlashOp {
     #[cfg(target_os = "macos")]
     pub(crate) fn dispatch(self) -> (&'static str, [usize; 4], usize) {
         match self {
+            Self::Greedy { first, rows } => {
+                ("flash_greedy", [first, super::CLASSES, 0, 0], rows * 32)
+            }
             Self::Bias { rows, width, silu } => (
                 "flash_bias",
                 [rows, width, usize::from(silu), 0],

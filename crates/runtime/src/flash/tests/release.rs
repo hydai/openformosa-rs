@@ -131,10 +131,10 @@ fn authorized_parity() -> Result<()> {
     let cpu = Graph::new(Cpu, &weights)?;
     let cpu_ms = elapsed(t);
     let t = Instant::now();
-    let simd = Graph::new(Metal::flash(false)?, &weights)?;
+    let simd = Graph::configured(Metal::flash(false)?, &weights, true, true)?;
     let simd_ms = elapsed(t);
     let t = Instant::now();
-    let tensor = Graph::new(Metal::flash(true)?, &weights)?;
+    let tensor = Graph::configured(Metal::flash(true)?, &weights, true, true)?;
     let tensor_ms = elapsed(t);
     let targets: [(&str, &dyn Network); 3] = [("cpu", &cpu), ("metal", &simd), ("metal4", &tensor)];
     let start = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();

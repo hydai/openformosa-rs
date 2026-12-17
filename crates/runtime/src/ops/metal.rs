@@ -123,6 +123,7 @@ impl Metal {
                 "residual",
                 "flash_append",
                 "flash_bias",
+                "flash_greedy",
                 "flash_norm",
                 "flash_condition",
                 "flash_modulate",

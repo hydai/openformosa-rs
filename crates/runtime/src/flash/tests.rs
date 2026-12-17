@@ -6,18 +6,18 @@ use std::{fs, path::PathBuf};
 #[cfg(all(feature = "flash-validation", target_os = "macos"))]
 mod release;
 
-fn fixture() -> Value {
+pub(super) fn fixture() -> Value {
     serde_json::from_str(include_str!(
         "../../../../tests/fixtures/flash-synthetic.json"
     ))
     .unwrap()
 }
-fn dir() -> PathBuf {
+pub(super) fn dir() -> PathBuf {
     std::env::var_os("FLASH_TEST_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/flash-v2"))
 }
-fn signal(size: usize) -> Vec<i16> {
+pub(super) fn signal(size: usize) -> Vec<i16> {
     let mut state = 1234u32;
     (0..size)
         .map(|_| {
@@ -364,7 +364,12 @@ fn metal_stream() -> Result<()> {
     let weights = weights::Weights::synthetic(&dir(), &fixture()["state_sha256"])?;
     for (device, tensor) in [("metal", false), ("metal4", true)] {
         stream_parity(
-            &network::Graph::new(crate::ops::metal::Metal::flash(tensor)?, &weights)?,
+            &network::Graph::configured(
+                crate::ops::metal::Metal::flash(tensor)?,
+                &weights,
+                true,
+                true,
+            )?,
             device,
         )?;
     }

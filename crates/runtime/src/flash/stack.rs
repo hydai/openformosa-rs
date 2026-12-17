@@ -2,14 +2,20 @@
 use super::{Frame, ops::FlashOp};
 use crate::ops::{Encoder, Engine, Op, Storage};
 use anyhow::{Result, ensure};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 struct History<B> {
     qkv: B,
     conv: B,
 }
+// Only immutable projections may outlive a session. Incremental K/V and
+// convolution history always belong to the individual BlackBear stage.
+pub(super) struct Projection<B> {
+    stage: usize,
+    tokens: usize,
+    layers: Vec<Prompt<B>>,
+}
 struct Prompt<B> {
-    history: Option<History<B>>,
     key: B,
     value: B,
 }
@@ -19,8 +25,8 @@ pub(crate) struct Stage<B> {
     max_rows: usize,
     batch: usize,
     tile: usize,
-    tokens: usize,
-    prompts: Vec<Prompt<B>>,
+    projection: Rc<Projection<B>>,
+    history: Vec<History<B>>,
     input: B,
     times: B,
     hidden: B,
@@ -63,42 +69,21 @@ pub(crate) fn geometry(frames: &[Frame], window: usize) -> Vec<f32> {
     values
 }
 
-impl<B: Storage> Stage<B> {
-    pub(crate) fn new<E: Engine<Buffer = B>>(
+impl<B: Storage> Projection<B> {
+    pub(super) fn new<E: Engine<Buffer = B>>(
         engine: &E,
         weights: &HashMap<String, B>,
         input: &B,
         tokens: usize,
         stage: usize,
-        max_rows: usize,
-        incremental: bool,
     ) -> Result<Self> {
         let blocks = [4, 6, 8][stage];
-        let width = if stage == 0 { 128 } else { 640 };
-        let tile = if incremental && stage == 0 {
-            engine.prefill_tile().max(16)
-        } else {
-            16
-        };
-        let batch = if incremental {
-            48usize.next_multiple_of(tile)
-        } else {
-            max_rows.next_multiple_of(16)
-        };
         let padded = tokens.next_multiple_of(16);
         let mut prompts = Vec::new();
         // Instruction keys and values are fixed by language and layer.
         let cmd = engine.begin()?;
         for i in 0..blocks {
             let prompt = Prompt {
-                history: if incremental {
-                    Some(History {
-                        qkv: engine.zeros(max_rows * 1920)?,
-                        conv: engine.zeros(max_rows * 640)?,
-                    })
-                } else {
-                    None
-                },
                 key: engine.zeros(padded * 384)?,
                 value: engine.zeros(padded * 384)?,
             };
@@ -123,15 +108,63 @@ impl<B: Storage> Stage<B> {
             prompts.push(prompt);
         }
         cmd.finish()?;
+        Ok(Self {
+            stage,
+            tokens,
+            layers: prompts,
+        })
+    }
+}
 
+impl<B: Storage> Stage<B> {
+    pub(crate) fn new<E: Engine<Buffer = B>>(
+        engine: &E,
+        weights: &HashMap<String, B>,
+        input: &B,
+        tokens: usize,
+        stage: usize,
+        max_rows: usize,
+        incremental: bool,
+    ) -> Result<Self> {
+        let projection = Projection::new(engine, weights, input, tokens, stage)?;
+        Self::allocate(engine, Rc::new(projection), max_rows, incremental)
+    }
+
+    pub(super) fn allocate<E: Engine<Buffer = B>>(
+        engine: &E,
+        projection: Rc<Projection<B>>,
+        max_rows: usize,
+        incremental: bool,
+    ) -> Result<Self> {
+        let stage = projection.stage;
+        let width = if stage == 0 { 128 } else { 640 };
+        let tile = if incremental && stage == 0 {
+            engine.prefill_tile().max(16)
+        } else {
+            16
+        };
+        let batch = if incremental {
+            48usize.next_multiple_of(tile)
+        } else {
+            max_rows.next_multiple_of(16)
+        };
+        let mut history = Vec::new();
+        if incremental {
+            for _ in &projection.layers {
+                history.push(History {
+                    qkv: engine.zeros(max_rows * 1920)?,
+                    conv: engine.zeros(max_rows * 640)?,
+                });
+            }
+        }
         let alloc = |width| engine.zeros(batch * width);
         Ok(Self {
             stage,
             batch,
             tile,
             max_rows,
-            tokens,
-            prompts,
+            projection,
+            history,
             input: alloc(width * 5)?,
             times: engine.zeros(max_rows * 3)?,
             hidden: alloc(640)?,
@@ -143,6 +176,11 @@ impl<B: Storage> Stage<B> {
             b: alloc(640)?,
             gate: alloc(1)?,
         })
+    }
+
+    pub(super) fn bind_flash(&mut self, projection: Rc<Projection<B>>) {
+        debug_assert!(self.stage == 0 && projection.stage == 0 && self.history.is_empty());
+        self.projection = projection;
     }
 
     /// Source and frame arrays include the complete prefix. Only new stride-2
@@ -159,7 +197,7 @@ impl<B: Storage> Stage<B> {
         ensure!(
             past < frames.len()
                 && frames.len() <= self.max_rows
-                && (past == 0 || self.prompts[0].history.is_some())
+                && (past == 0 || !self.history.is_empty())
                 && source.len().is_multiple_of(width)
                 && (source.len() / width).div_ceil(2) == frames.len(),
             "acoustic stage shape"
@@ -203,7 +241,7 @@ impl<B: Storage> Stage<B> {
             _ => "down.1.conv",
         };
         linear(conv, h, &self.input, width * 5, 640, false);
-        for (i, prompt) in self.prompts.iter().enumerate() {
+        for (i, prompt) in self.projection.layers.iter().enumerate() {
             let prefix = format!("stages.{}.{i}", self.stage);
             let weight = |key: &str| &w[&format!("{prefix}.{key}")];
             let fc = |key: &str, dst: &B, src: &B, inner, cols| {
@@ -240,7 +278,7 @@ impl<B: Storage> Stage<B> {
             cmd.op(
                 Op::Flash(FlashOp::Condition {
                     rows,
-                    tokens: self.tokens,
+                    tokens: self.projection.tokens,
                 }),
                 &[&self.condition, a, &prompt.key, &prompt.value],
             );
@@ -256,7 +294,7 @@ impl<B: Storage> Stage<B> {
                     &[dst, src],
                 );
             };
-            let qkv = if let Some(history) = &prompt.history {
+            let qkv = if let Some(history) = self.history.get(i) {
                 cache(&history.qkv, &self.qkv, 1920);
                 &history.qkv
             } else {
@@ -281,7 +319,7 @@ impl<B: Storage> Stage<B> {
             norm(2);
             fc("point_in", &self.wide, n, 640, 1280);
             cmd.op(Op::Flash(FlashOp::Glu { rows }), &[a, &self.wide]);
-            let conv = if let Some(history) = &prompt.history {
+            let conv = if let Some(history) = self.history.get(i) {
                 cache(&history.conv, a, 640);
                 &history.conv
             } else {

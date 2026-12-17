@@ -1,5 +1,5 @@
 use super::{
-    CHUNK, CLASSES, Frontend, argmax,
+    CHUNK, Frontend,
     frontend::{CAPACITY, KEEP},
     network::{Forward, Graph, Network},
     weights::Weights,
@@ -18,12 +18,51 @@ impl Snapshot {
     }
 }
 
+/// Tuning for the FP32 Flash encoder. Defaults prefer TensorOps when available.
+#[derive(Clone, Copy, Debug)]
+pub struct MetalOptions {
+    /// None tries Metal 4 first and retries ordinary Metal on setup failure.
+    /// Some(true) requires TensorOps, Some(false) skips it.
+    pub tensor_ops: Option<bool>,
+    /// Retain fixed prompts and a single idle, growable acoustic workspace.
+    pub reuse_workspace: bool,
+    /// Fuse bias and greedy CTC selection on Metal and read back one ID per frame.
+    pub gpu_argmax: bool,
+}
+
+impl Default for MetalOptions {
+    fn default() -> Self {
+        Self {
+            tensor_ops: None,
+            reuse_workspace: true,
+            gpu_argmax: true,
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn select_metal<T>(
+    tensor_ops: Option<bool>,
+    mut build: impl FnMut(bool) -> Result<T>,
+) -> Result<(T, bool, Option<String>)> {
+    match tensor_ops {
+        Some(enabled) => Ok((build(enabled)?, enabled, None)),
+        None => match build(true) {
+            Ok(engine) => Ok((engine, true, None)),
+            Err(reason) => Ok((build(false)?, false, Some(reason.to_string()))),
+        },
+    }
+}
+
 pub struct Model {
     network: Box<dyn Network>,
     frontend: Frontend,
     tokenizer: Tokenizer,
     pub backend: String,
     pub fallback: Option<String>,
+    /// Pipeline availability. Per-event timings report actual tile dispatches.
+    pub tensor_ops: bool,
+    pub tensor_fallback: Option<String>,
 }
 
 impl Model {
@@ -35,26 +74,50 @@ impl Model {
             tokenizer,
             backend: "cpu".into(),
             fallback: None,
+            tensor_ops: false,
+            tensor_fallback: None,
         })
     }
     pub fn metal(snapshot: Snapshot, allow_cpu: bool, tensor_ops: bool) -> Result<Self> {
+        Self::metal_with_options(
+            snapshot,
+            allow_cpu,
+            MetalOptions {
+                tensor_ops: Some(tensor_ops),
+                ..MetalOptions::default()
+            },
+        )
+    }
+
+    pub fn metal_with_options(
+        snapshot: Snapshot,
+        allow_cpu: bool,
+        options: MetalOptions,
+    ) -> Result<Self> {
         #[cfg(target_os = "macos")]
-        let error = match crate::ops::metal::Metal::flash(tensor_ops) {
-            Ok(engine) => {
+        let error = match select_metal(options.tensor_ops, crate::ops::metal::Metal::flash) {
+            Ok((engine, tensor_ops, tensor_fallback)) => {
                 let backend = format!("metal:{}", engine.name());
-                let network = Box::new(Graph::new(engine, &snapshot.0)?);
+                let network = Box::new(Graph::configured(
+                    engine,
+                    &snapshot.0,
+                    options.reuse_workspace,
+                    options.gpu_argmax,
+                )?);
                 return Ok(Self {
                     network,
                     frontend: Frontend::default(),
                     tokenizer: snapshot.1,
                     backend,
                     fallback: None,
+                    tensor_ops,
+                    tensor_fallback,
                 });
             }
             Err(e) => e,
         };
         #[cfg(not(target_os = "macos"))]
-        let error = anyhow::anyhow!("Metal requires macOS (tensor_ops={tensor_ops})");
+        let error = anyhow::anyhow!("Metal requires macOS ({options:?})");
         if !allow_cpu {
             return Err(error);
         }
@@ -244,20 +307,14 @@ impl<'a> Session<'a> {
                 .take_while(|f| final_event || f.chunk <= complete)
                 .count();
             #[cfg(target_os = "macos")]
-            let (logits, time) =
-                objc2::rc::autoreleasepool(|_| self.work.encode_from(&features, first))?;
+            let (mut ids, time) =
+                objc2::rc::autoreleasepool(|_| self.work.frame_ids(&features, first))?;
             #[cfg(not(target_os = "macos"))]
-            let (logits, time) = self.work.encode_from(&features, first)?;
+            let (mut ids, time) = self.work.frame_ids(&features, first)?;
             ensure!(
-                logits.len() == (features.encoder_frames().count() - first) * CLASSES,
-                "invalid Flash logit count"
+                ids.len() == features.encoder_frames().count() - first,
+                "invalid Flash frame count"
             );
-            let mut ids = logits
-                .as_chunks::<CLASSES>()
-                .0
-                .iter()
-                .map(argmax)
-                .collect::<Vec<_>>();
             self.tail = ids.split_off(valid);
             (ids, time)
         };
@@ -288,6 +345,24 @@ impl<'a> Session<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tensor_policy_prefers_metal4_and_keeps_explicit_choices() -> Result<()> {
+        let mut attempts = vec![];
+        let mut build = |enabled: bool| {
+            attempts.push(enabled);
+            ensure!(!enabled, "unavailable");
+            Ok(())
+        };
+        let (_, enabled, reason) = select_metal(None, &mut build)?;
+        assert!(!enabled && reason.as_deref() == Some("unavailable"));
+        assert!(select_metal(Some(true), &mut build).is_err());
+        assert!(!select_metal(Some(false), build)?.1);
+        assert_eq!(attempts, [true, false, true, false]);
+        assert_eq!(select_metal(None, Ok)?, (true, true, None));
+        assert!(select_metal::<()>(None, |_| anyhow::bail!("no GPU")).is_err());
+        Ok(())
+    }
+
     #[test]
     fn repeats_blank_and_incomplete_unicode() -> Result<()> {
         let mut c = Ctc::default();

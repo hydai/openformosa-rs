@@ -10,6 +10,28 @@ kernel void flash_bias(device float *dst, device const float *bias, PARAMS, INDE
     dst[i] = p.z ? silu(x) : x;
 }
 
+// One SIMD group per new frame. Class IDs fit exactly in FP32. Match the
+// CPU's strict > tie rule across lanes and reject even non-winning NaNs/Infs.
+kernel void flash_greedy(device float *ids, device const float *logits,
+                         device const float *bias, PARAMS, INDEX, LANE) {
+    uint row = i / 32, base = (row + p.x) * p.y;
+    float best = -INFINITY;
+    uint index = p.y;
+    bool valid = true;
+    for (uint j = lane; j < p.y; j += 32) {
+        float score = logits[base + j] + bias[j];
+        valid = valid && isfinite(score);
+        if (score > best) {
+            best = score;
+            index = j;
+        }
+    }
+    float peak = simd_max(best);
+    uint winner = simd_min(best == peak ? index : p.y);
+    bool finite = simd_all(valid);
+    if (lane == 0) ids[row] = finite ? float(winner) : -1.0f;
+}
+
 kernel void flash_norm(device float *dst, device const float *src, device const float *w,
                        device const float *bias, INDEX, LANE) {
     uint base = (i / 32)*640;

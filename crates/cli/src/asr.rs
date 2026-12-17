@@ -2,7 +2,7 @@ use super::Device;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use openformosa_rs_runtime::{
-    flash::{CAPACITY, CHUNK, Event, Frontend, MELS, Model, SAMPLE_RATE, Snapshot},
+    flash::{CAPACITY, CHUNK, Event, Frontend, MELS, MetalOptions, Model, SAMPLE_RATE, Snapshot},
     sha256,
 };
 use serde_json::json;
@@ -27,11 +27,20 @@ pub(super) struct Options {
     /// Emit committed suffixes and one final transcript as JSON lines.
     #[arg(long)]
     stream: bool,
-    /// Opt in to Metal 4 FP32 tiles on compatible shapes.
+    /// Require Metal 4 FP32 tiles on compatible shapes instead of automatic selection.
     #[arg(long)]
     tensor_ops: bool,
+    /// Force ordinary Metal even when Metal 4 is available.
+    #[arg(long, conflicts_with = "tensor_ops")]
+    no_tensor_ops: bool,
+    /// Allocate a full Flash workspace per session and recompute the language prompt.
+    #[arg(long)]
+    no_workspace_cache: bool,
+    /// Copy scores to the CPU for greedy CTC selection.
+    #[arg(long)]
+    cpu_argmax: bool,
     /// Inspect up to 286720 samples with the CPU frontend. No weights or transcription.
-    #[arg(long,conflicts_with_all=["model","stream","tensor_ops","language","device"])]
+    #[arg(long,conflicts_with_all=["model","stream","tensor_ops","no_tensor_ops","no_workspace_cache","cpu_argmax","language","device"])]
     features_only: bool,
 }
 
@@ -146,6 +155,10 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         !args.tensor_ops || matches!(args.device, Device::Metal),
         "--tensor-ops requires --device metal"
     );
+    ensure!(
+        !args.no_tensor_ops || matches!(args.device, Device::Metal | Device::Auto),
+        "--no-tensor-ops requires --device auto or metal"
+    );
     let dir = args.model.context("missing --model")?;
     *code = 4;
     ensure!(
@@ -157,17 +170,27 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 4;
     let model = match args.device {
         Device::Cpu => Model::cpu(snapshot)?,
-        Device::Metal | Device::Auto => Model::metal(
+        Device::Metal | Device::Auto => Model::metal_with_options(
             snapshot,
             matches!(args.device, Device::Auto),
-            args.tensor_ops,
+            MetalOptions {
+                reuse_workspace: !args.no_workspace_cache,
+                gpu_argmax: !args.cpu_argmax,
+                tensor_ops: (args.tensor_ops || args.no_tensor_ops).then_some(args.tensor_ops),
+            },
         )?,
         Device::Coreml => unreachable!(),
     };
     if let Some(reason) = &model.fallback {
         eprintln!("auto fallback to CPU: {reason}");
     }
-    eprintln!("device={} language={}", model.backend, args.language);
+    if let Some(reason) = &model.tensor_fallback {
+        eprintln!("using ordinary Metal: {reason}");
+    }
+    eprintln!(
+        "device={} language={} tensor_ops={}",
+        model.backend, args.language, model.tensor_ops
+    );
     *code = 5;
     let mut session = model.session(&args.language)?;
     let mut stdout = io::stdout().lock();
@@ -204,6 +227,37 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn flash_switches_are_independent() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Parse {
+            #[command(flatten)]
+            opts: Options,
+        }
+        let parse = |flags: &[&str]| {
+            Parse::try_parse_from(
+                [
+                    "asr", "--input", "-", "--model", "local", "--device", "metal",
+                ]
+                .into_iter()
+                .chain(flags.iter().copied()),
+            )
+        };
+        let defaults = parse(&[]).unwrap().opts;
+        assert!(
+            !defaults.no_tensor_ops
+                && !defaults.tensor_ops
+                && !defaults.cpu_argmax
+                && !defaults.no_workspace_cache
+        );
+        let plain = parse(&["--no-tensor-ops", "--cpu-argmax", "--no-workspace-cache"])
+            .unwrap()
+            .opts;
+        assert!(plain.no_tensor_ops && plain.cpu_argmax && plain.no_workspace_cache);
+        assert!(parse(&["--tensor-ops", "--no-tensor-ops"]).is_err());
+    }
 
     #[test]
     fn input_contract() -> Result<()> {
