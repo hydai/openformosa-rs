@@ -35,6 +35,7 @@ impl Cache {
         ids: &[u32],
         head: Option<&mut NumberHead>,
         window: crate::ops::WindowSink<'_>,
+        first: Option<&mut crate::graph::FirstLayer>,
     ) -> Result<(&'a [f32], Timing, &'static str)> {
         // At most 16 x 1,024 x 1,536 FP32 values. Evicted prompts can be
         // regenerated on the second pass without retaining unbounded tensors.
@@ -43,7 +44,7 @@ impl Cache {
         } else if let Some(rows) = head.and_then(|h| h.take_states(ids)) {
             (rows, Timing::default(), "head")
         } else {
-            let (v, t) = encoder.states_with_window(ids, window)?;
+            let (v, t) = encoder.states_with_window(ids, first, window)?;
             (v, t, "encoder")
         };
         if self.0.len() == 16 {
@@ -115,7 +116,10 @@ pub struct BoundRender {
 
 enum Report<'a> {
     Worker(bool),
-    Local(Option<&'a mut ChunkProfile>),
+    Local(
+        Option<&'a mut ChunkProfile>,
+        Option<&'a mut crate::graph::FirstLayer>,
+    ),
 }
 
 impl Bindings {
@@ -174,7 +178,10 @@ impl Bindings {
         encoder: &Encoder,
         renderer: &Renderer,
         readers: (&mut NumberHead, &mut English),
-        profile: Option<&mut ChunkProfile>,
+        probe: (
+            Option<&mut ChunkProfile>,
+            Option<&mut crate::graph::FirstLayer>,
+        ),
     ) -> Result<usize> {
         Ok(self
             .prepare_inner(
@@ -183,7 +190,7 @@ impl Bindings {
                 encoder,
                 renderer,
                 readers,
-                Report::Local(profile),
+                Report::Local(probe.0, probe.1),
             )?
             .0)
     }
@@ -197,9 +204,9 @@ impl Bindings {
         readers: (&mut NumberHead, &mut English),
         output: Report<'_>,
     ) -> Result<(usize, Option<Value>)> {
-        let (report, mut profile) = match output {
-            Report::Worker(trace) => (Some(trace), None),
-            Report::Local(profile) => (None, profile),
+        let (report, mut profile, first) = match output {
+            Report::Worker(trace) => (Some(trace), None, None),
+            Report::Local(profile, first) => (None, profile, first),
         };
         let trace = report == Some(true);
         let stored = &self.voice;
@@ -222,7 +229,9 @@ impl Bindings {
         let bind_ms = ms(start);
         let mut encode = Instant::now();
         let window = profile.as_deref_mut().map(|p| &mut p.text_window);
-        let (states, timing, source) = self.cache.rows(encoder, &a.ids, Some(readers.0), window)?;
+        let (states, timing, source) =
+            self.cache
+                .rows(encoder, &a.ids, Some(readers.0), window, first)?;
         if let Some(p) = profile.as_deref_mut() {
             p.align_ms = bind_ms;
             p.text_ms = lap(&mut encode);
@@ -344,7 +353,7 @@ impl Bindings {
         ensure!(self.scheduled, "unscheduled V2 binding");
         let c = self.chunks.pop_front().context("missing bound chunk")?;
         let plan = assembly.plan(&c.request)?;
-        let (states, _, source) = self.cache.rows(encoder, &c.ids, None, None)?;
+        let (states, _, source) = self.cache.rows(encoder, &c.ids, None, None, None)?;
         let (units, data) = c.score(&plan, states);
         let trace = c.trace.then(|| json!({
             "units":units.iter().map(|u| [u.phone,u.language,u.ticks,u.stress]).collect::<Vec<_>>(),

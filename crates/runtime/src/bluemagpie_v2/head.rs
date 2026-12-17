@@ -52,6 +52,9 @@ pub struct NumberReadings {
 }
 
 impl NumberReadings {
+    pub(crate) fn encoded(&self) -> bool {
+        self.calls.iter().any(|c| !c.reused)
+    }
     pub(crate) fn profile(&self, plan: &mut super::super::synthesis::PlanProfile) {
         plan.number_cache_hits = self.hits;
         for call in self.calls.iter().filter(|c| !c.reused) {

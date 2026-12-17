@@ -232,6 +232,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
             options: Settings {
+                split_first_layer: false,
                 seed: args.seed,
                 steps: args.steps,
                 cfg: args.cfg,
@@ -295,7 +296,13 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         .transpose()?;
     let mut render = |req: Request| {
         let effective = req.flow_out_tile.resolve(output)?;
+        let split = req.options.split_first_layer;
+        ensure!(
+            !split || (args.batch && device == Device::Tensor),
+            "first layer probe requires a tensor batch"
+        );
         let mut row = req.write(&mut model, effective, clock.as_ref())?;
+        row["split_first_layer"] = json!(split);
         row["load_ms"] = json!(load);
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);

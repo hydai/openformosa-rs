@@ -45,6 +45,7 @@ pub enum VoiceDevice {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
+    pub split_first_layer: bool,
     pub seed: i64,
     pub steps: usize,
     pub cfg: f64,
@@ -57,6 +58,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            split_first_layer: false,
             seed: 17,
             steps: 8,
             cfg: 2.5,
@@ -302,6 +304,10 @@ impl Synthesizer {
                 p.voice_start_ms = lap(&mut clock);
             }
             let readings = self.head.read(&self.encoder, text, &scan, &plans, false)?;
+            ensure!(
+                !options.split_first_layer || !readings.encoded(),
+                "number head submitted before split"
+            );
             if let Some(p) = profile.as_deref_mut() {
                 p.numbers_ms = lap(&mut clock);
                 readings.profile(p);
@@ -356,14 +362,25 @@ impl Synthesizer {
                 if let Some(c) = detail.as_mut() {
                     c.voice_ms = lap(&mut clock);
                 }
+                let mut first =
+                    (options.split_first_layer && i == 0).then(crate::graph::FirstLayer::default);
                 let natural = self.bindings.prepare_local(
                     bound,
                     voice,
                     &self.encoder,
                     &self.renderer,
                     (&mut self.head, &mut self.english),
-                    detail.as_mut(),
+                    (detail.as_mut(), first.as_mut()),
                 )?;
+                ensure!(
+                    first
+                        .as_ref()
+                        .is_none_or(|part| part.command.tensor_dispatches > 0),
+                    "first layer not dispatched"
+                );
+                if let Some(c) = detail.as_mut() {
+                    c.first_layer = first;
+                }
                 if let (Some(p), Some(c)) = (profile.as_deref_mut(), detail) {
                     p.chunks.push(c);
                     clock = Instant::now();

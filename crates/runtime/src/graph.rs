@@ -99,9 +99,16 @@ pub(crate) enum Input<'a> {
     Embeddings(&'a [f32]),
 }
 
+/// D82 only. The normal text timing/window then covers the remaining layers.
+#[derive(Default, serde::Serialize)]
+pub(crate) struct FirstLayer {
+    pub command: Timing,
+    pub window: Option<CommandWindow>,
+}
+
 pub(crate) trait Forward {
     fn step(&mut self, input: Input<'_>, past: usize, output: bool) -> Result<(Vec<f32>, Timing)> {
-        self.step_with_window(input, past, output, None)
+        self.step_with_window(input, past, output, None, None)
     }
     fn step_with_window(
         &mut self,
@@ -109,6 +116,7 @@ pub(crate) trait Forward {
         past: usize,
         output: bool,
         window: WindowSink<'_>,
+        first: Option<&mut FirstLayer>,
     ) -> Result<(Vec<f32>, Timing)>;
     fn checkpoint(&self, seen: usize) -> Checkpoint;
     #[cfg(test)]
@@ -279,6 +287,7 @@ impl<E: Engine> Forward for Work<'_, E> {
         past: usize,
         output: bool,
         window: WindowSink<'_>,
+        first: Option<&mut FirstLayer>,
     ) -> Result<(Vec<f32>, Timing)> {
         let rows = match input {
             Input::Ids(ids) => {
@@ -292,7 +301,16 @@ impl<E: Engine> Forward for Work<'_, E> {
             }
         };
         self.angles.write(&angles(past, rows));
-        let cmd = self.model.engine.begin()?;
+        anyhow::ensure!(
+            first.is_none()
+                || (self.model.mode == Mode::V2Encoder
+                    && !output
+                    && past == 0
+                    && matches!(input, Input::Ids(_))),
+            "split requires fresh V2 text"
+        );
+        let mut first = first;
+        let mut cmd = self.model.engine.begin()?;
         let weights = &self.model.weights;
         let (h, n, tmp, x, z) = (
             &self.hidden,
@@ -308,13 +326,14 @@ impl<E: Engine> Forward for Work<'_, E> {
         let inspect = trace && self.inspect;
         #[cfg(not(test))]
         let inspect = false;
-        let mut save = |name: &str, src: &E::Buffer, width: usize| -> Result<()> {
-            let count = rows * width;
-            let dst = self.model.engine.zeros(count)?;
-            cmd.op(Op::Copy { offset: 0, count }, &[&dst, src]);
-            self.snapshots.insert(name.to_owned(), (dst, count));
-            Ok(())
-        };
+        let mut save_to =
+            |cmd: &E::Commands<'_>, name: &str, src: &E::Buffer, width: usize| -> Result<()> {
+                let count = rows * width;
+                let dst = self.model.engine.zeros(count)?;
+                cmd.op(Op::Copy { offset: 0, count }, &[&dst, src]);
+                self.snapshots.insert(name.to_owned(), (dst, count));
+                Ok(())
+            };
         if matches!(input, Input::Ids(_)) {
             cmd.op(
                 Op::Embed { rows },
@@ -322,7 +341,7 @@ impl<E: Engine> Forward for Work<'_, E> {
             );
         }
         if trace {
-            save("embed", h, HIDDEN)?;
+            save_to(&cmd, "embed", h, HIDDEN)?;
         }
         // A short audio prompt otherwise falls back to GEMV for every row.
         // Pad *only* independent dense projections. Cache entries above the
@@ -340,6 +359,15 @@ impl<E: Engine> Forward for Work<'_, E> {
         };
         let last = (rows - 1) * HIDDEN;
         for (i, cache) in self.layers.iter().enumerate() {
+            // End the first command after both residuals. Preserve hidden and
+            // cache buffers. Do not read back, repad or repeat any operations.
+            if i == 1
+                && let Some(part) = first.take()
+            {
+                part.command = cmd.finish_with_window(window.as_ref().map(|_| &mut part.window))?;
+                cmd = self.model.engine.begin()?;
+            }
+            let mut save = |name: &str, src: &E::Buffer, width| save_to(&cmd, name, src, width);
             let w = |name: &str| &weights[&format!("model.layers.{i}.{name}")];
             let mix = |name: &str| w(&format!("mixer.{name}"));
             let project = |dest: &E::Buffer, name: &str, cols, offset| {

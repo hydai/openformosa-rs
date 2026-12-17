@@ -33,6 +33,9 @@ pub struct ChunkProfile {
     pub tokens: usize,
     /// GPU execution overlaps the wait, both included in text_ms.
     pub text_command: Timing,
+    /// If present, text_command/text_window report only the second submission.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) first_layer: Option<crate::graph::FirstLayer>,
     /// Present only when this chunk submitted a new Barbet command.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_window: Option<CommandWindow>,
