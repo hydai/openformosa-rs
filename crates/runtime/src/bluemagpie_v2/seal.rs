@@ -5,7 +5,12 @@ use crate::ops::cpu::{gemm, gemm_into};
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
 use serde_json::Value;
-use std::path::Path;
+use std::{path::Path, time::Instant};
+
+#[path = "seal_profile.rs"]
+mod profile;
+use profile::measure;
+pub use profile::{SealDetail, SealProfile, SealStage};
 
 #[path = "seal_math.rs"]
 mod math;
@@ -20,6 +25,27 @@ pub const MAX_SEAL_SAMPLES: usize = MAX_FRAMES * 320;
 pub struct AudioSeal {
     weights: Table<Vec<f32>>,
     pool: rayon::ThreadPool,
+    // Allocate the second pool only when requested. Both reuse the same weights.
+    wide: std::sync::OnceLock<std::result::Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>>,
+}
+
+/// Size of the dedicated AudioSeal worker pool. Does not control BLAS threads.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "u8")]
+pub enum SealThreads {
+    #[default]
+    Four = 4,
+    Eight = 8,
+}
+impl TryFrom<u8> for SealThreads {
+    type Error = &'static str;
+    fn try_from(n: u8) -> std::result::Result<Self, Self::Error> {
+        match n {
+            4 => Ok(Self::Four),
+            8 => Ok(Self::Eight),
+            _ => Err("seal_threads must be 4 or 8"),
+        }
+    }
 }
 
 fn activate(x: &mut [f32]) {
@@ -68,22 +94,73 @@ impl AudioSeal {
         ensure!(weights.len() == 73, "incomplete AudioSeal weights");
         Ok(Self {
             weights,
-            pool: rayon::ThreadPoolBuilder::new().num_threads(4).build()?,
+            wide: Default::default(),
+            pool: rayon::ThreadPoolBuilder::new()
+                .num_threads(SealThreads::Four as usize)
+                .build()?,
         })
+    }
+
+    fn workers(&self, threads: SealThreads) -> Result<&rayon::ThreadPool> {
+        match threads {
+            SealThreads::Four => Ok(&self.pool),
+            SealThreads::Eight => self
+                .wide
+                .get_or_init(|| {
+                    rayon::ThreadPoolBuilder::new()
+                        .num_threads(threads as usize)
+                        .build()
+                })
+                .as_ref()
+                .map_err(|e| anyhow::anyhow!("AudioSeal worker pool: {e}")),
+        }
     }
 
     /// Finalize mono 16 kHz audio after all edits, before PCM quantization.
     pub fn apply(&self, samples: &[f32]) -> Result<Vec<f32>> {
-        let marked = self.run(samples, |_, _| {})?;
+        self.apply_with(samples, SealThreads::Four, None)
+    }
+
+    pub(crate) fn apply_with(
+        &self,
+        samples: &[f32],
+        threads: SealThreads,
+        profile: Option<&mut SealProfile>,
+    ) -> Result<Vec<f32>> {
+        let marked = self.workers(threads)?.install(|| match profile {
+            None => self.generate(samples, |_, _| {}, None),
+            Some(p) => {
+                p.stages.reserve(35);
+                let mut last = Instant::now();
+                let mut detail = SealDetail::default();
+                let y =
+                    self.generate(samples, |key, _| p.stage(key, &mut last), Some(&mut detail))?;
+                p.stage("mix", &mut last);
+                p.detail = detail;
+                Ok(y)
+            }
+        })?;
         ensure!(marked != samples, "unchanged AudioSeal output");
         Ok(marked)
     }
 
-    fn run(&self, samples: &[f32], trace: impl FnMut(&str, &[f32]) + Send) -> Result<Vec<f32>> {
-        self.pool.install(|| self.generate(samples, trace))
+    #[cfg(test)]
+    fn run(
+        &self,
+        samples: &[f32],
+        threads: SealThreads,
+        trace: impl FnMut(&str, &[f32]) + Send,
+    ) -> Result<Vec<f32>> {
+        self.workers(threads)?
+            .install(|| self.generate(samples, trace, None))
     }
 
-    fn generate(&self, samples: &[f32], mut trace: impl FnMut(&str, &[f32])) -> Result<Vec<f32>> {
+    fn generate(
+        &self,
+        samples: &[f32],
+        mut trace: impl FnMut(&str, &[f32]),
+        mut detail: Option<&mut SealDetail>,
+    ) -> Result<Vec<f32>> {
         ensure!(
             (1..=MAX_SEAL_SAMPLES).contains(&samples.len())
                 && samples.iter().all(|x| x.is_finite()),
@@ -94,7 +171,7 @@ impl AudioSeal {
         let mut c = 32;
         for (i, s) in STRIDES.iter().copied().enumerate() {
             let j = 3 * i + 1;
-            self.residual(&mut x, &format!("enc.{j}"), c);
+            self.residual(&mut x, &format!("enc.{j}"), c, detail.as_deref_mut());
             trace(&format!("enc.{j}"), &x);
             activate(&mut x);
             trace(&format!("enc.{}", j + 1), &x);
@@ -103,7 +180,7 @@ impl AudioSeal {
             trace(&key, &x);
             c *= 2;
         }
-        self.lstm(&mut x, "enc");
+        self.lstm(&mut x, "enc", detail.as_deref_mut());
         trace("enc.13", &x);
         activate(&mut x);
         trace("enc.14", &x);
@@ -118,7 +195,7 @@ impl AudioSeal {
         trace("msg.0", &x);
         x = self.conv(&x, "dec.0", 128, 7, 1);
         trace("dec.0", &x);
-        self.lstm(&mut x, "dec");
+        self.lstm(&mut x, "dec", detail.as_deref_mut());
         trace("dec.1", &x);
         for (i, s) in STRIDES.iter().rev().copied().enumerate() {
             let j = 3 * i + 2;
@@ -129,7 +206,7 @@ impl AudioSeal {
             trace(&key, &x);
             c /= 2;
             let key = format!("dec.{}", j + 2);
-            self.residual(&mut x, &key, c);
+            self.residual(&mut x, &key, c, detail.as_deref_mut());
             trace(&key, &x);
         }
         activate(&mut x);
@@ -150,12 +227,21 @@ impl AudioSeal {
         Ok(x)
     }
 
-    fn residual(&self, x: &mut [f32], key: &str, c: usize) {
+    fn residual(&self, x: &mut [f32], key: &str, c: usize, mut d: Option<&mut SealDetail>) {
         let mut tmp = x.to_vec();
-        activate(&mut tmp);
-        let mut y = self.conv(&tmp, &format!("{key}.block.1"), c, 3, 1);
-        activate(&mut y);
-        add(x, &self.conv(&y, &format!("{key}.block.3"), c / 2, 1, 1));
+        measure(d.as_deref_mut().map(|p| &mut p.residual_elu_ms), || {
+            activate(&mut tmp)
+        });
+        let mut y = measure(d.as_deref_mut().map(|p| &mut p.residual_conv_ms), || {
+            self.conv(&tmp, &format!("{key}.block.1"), c, 3, 1)
+        });
+        measure(d.as_deref_mut().map(|p| &mut p.residual_elu_ms), || {
+            activate(&mut y)
+        });
+        let out = measure(d.map(|p| &mut p.residual_conv_ms), || {
+            self.conv(&y, &format!("{key}.block.3"), c / 2, 1, 1)
+        });
+        add(x, &out);
     }
 
     // The released convolution starts the BLAS accumulation with the bias.
@@ -243,7 +329,7 @@ impl AudioSeal {
         y
     }
 
-    fn lstm(&self, x: &mut [f32], key: &str) {
+    fn lstm(&self, x: &mut [f32], key: &str, mut d: Option<&mut SealDetail>) {
         let n = x.len() / H;
         let mut input = vec![0.; x.len()];
         for (i, v) in input.iter_mut().enumerate() {
@@ -255,17 +341,27 @@ impl AudioSeal {
             let (wi, bi) = (weight("weight_ih"), weight("bias_ih"));
             let (wh, bh) = (weight("weight_hh"), weight("bias_hh"));
             // The permuted first input is non-contiguous except for a single frame.
-            if layer == 0 && n > 1 {
-                gemm(&mut gates, &input, wi, [n, G, H], [H, H, G], true, 1.);
-                for row in gates.as_chunks_mut::<G>().0 {
-                    add(row, bi);
+            measure(d.as_deref_mut().map(|p| &mut p.lstm_input_ms), || {
+                if layer == 0 && n > 1 {
+                    gemm(&mut gates, &input, wi, [n, G, H], [H, H, G], true, 1.);
+                    for row in gates.as_chunks_mut::<G>().0 {
+                        add(row, bi);
+                    }
+                } else {
+                    for row in gates.as_chunks_mut::<G>().0 {
+                        row.copy_from_slice(bi);
+                    }
+                    gemm_into::<true, false>(
+                        &mut gates,
+                        &input,
+                        wi,
+                        [n, G, H],
+                        [H, H, G],
+                        true,
+                        1.,
+                    );
                 }
-            } else {
-                for row in gates.as_chunks_mut::<G>().0 {
-                    row.copy_from_slice(bi);
-                }
-                gemm_into::<true, false>(&mut gates, &input, wi, [n, G, H], [H, H, G], true, 1.);
-            }
+            });
             let mut hidden = [0.; H];
             let mut cell = [0.; H];
             let mut step = [0.; G];
@@ -275,15 +371,19 @@ impl AudioSeal {
                 .iter()
                 .zip(input.as_chunks_mut::<H>().0)
             {
-                gemm(&mut step, &hidden, wh, [1, G, H], [H, H, G], true, 1.);
-                add(&mut step, bh);
-                add(&mut step, row);
-                for j in 0..H {
-                    cell[j] =
-                        sigmoid(step[j + H]) * cell[j] + sigmoid(step[j]) * tanh(step[j + H * 2]);
-                    hidden[j] = tanh(cell[j]) * sigmoid(step[j + H * 3]);
-                }
-                dst.copy_from_slice(&hidden);
+                measure(d.as_deref_mut().map(|p| &mut p.lstm_hidden_ms), || {
+                    gemm(&mut step, &hidden, wh, [1, G, H], [H, H, G], true, 1.)
+                });
+                measure(d.as_deref_mut().map(|p| &mut p.lstm_gates_ms), || {
+                    add(&mut step, bh);
+                    add(&mut step, row);
+                    for j in 0..H {
+                        cell[j] = sigmoid(step[j + H]) * cell[j]
+                            + sigmoid(step[j]) * tanh(step[j + H * 2]);
+                        hidden[j] = tanh(cell[j]) * sigmoid(step[j + H * 3]);
+                    }
+                    dst.copy_from_slice(&hidden);
+                });
             }
         }
         for (i, v) in input.iter().enumerate() {
@@ -300,6 +400,7 @@ mod tests {
     #[test]
     fn odd_padding_and_overlap() {
         let model = AudioSeal {
+            wide: Default::default(),
             pool: rayon::ThreadPoolBuilder::new()
                 .num_threads(1)
                 .build()
@@ -322,6 +423,7 @@ mod tests {
     #[test]
     fn reject_invalid_audio_before_accessing_weights() {
         let m = AudioSeal {
+            wide: Default::default(),
             pool: rayon::ThreadPoolBuilder::new()
                 .num_threads(1)
                 .build()
@@ -375,25 +477,42 @@ mod tests {
                 .map(|v| f32::from_le_bytes(*v))
                 .collect::<Vec<_>>();
             assert_eq!(x.len(), case["samples"].as_u64().unwrap() as usize);
-            let mut seen = std::collections::BTreeSet::new();
-            let y = model.run(&x, |key, data| {
-                assert!(seen.insert(key.to_string()));
-                let gold = if key == "signal" {
-                    &case["signal"]
+            for threads in [SealThreads::Four, SealThreads::Eight] {
+                let mut seen = std::collections::BTreeSet::new();
+                let y = model.run(&x, threads, |key, data| {
+                    assert!(seen.insert(key.to_string()));
+                    let gold = if key == "signal" {
+                        &case["signal"]
+                    } else {
+                        &case["layers"][key]
+                    };
+                    assert_eq!(hash(data), *gold, "{name} {key}");
+                })?;
+                assert_eq!(seen.len(), 34);
+                assert_eq!(hash(&y), case["output"]);
+                // The single saturated sample is unchanged after clamping.
+                // Never return it to a caller as successfully marked speech.
+                let mut p = SealProfile::default();
+                let t = Instant::now();
+                let result = model.apply_with(&x, threads, Some(&mut p));
+                p.finish(t.elapsed().as_secs_f64() * 1000.);
+                assert_eq!(p.stages.len(), 35);
+                assert_eq!(p.stages.last().unwrap().name, "mix");
+                assert!(p.other_ms >= 0.);
+                assert_eq!(
+                    model.workers(threads)?.current_num_threads(),
+                    threads as usize
+                );
+                if x == y {
+                    assert_eq!(name, "edge-1");
+                    assert!(result.is_err());
+                    assert!(model.apply_with(&x, threads, None).is_err());
                 } else {
-                    &case["layers"][key]
-                };
-                assert_eq!(hash(data), *gold, "{name} {key}");
-            })?;
-            assert_eq!(seen.len(), 34);
-            assert_eq!(hash(&y), case["output"]);
-            // The single saturated sample is unchanged after clamping.
-            // Never return it to a caller as successfully marked speech.
-            if x == y {
-                assert_eq!(name, "edge-1");
-                assert!(model.apply(&x).is_err());
+                    assert_eq!(hash(&result?), case["output"]);
+                    assert_eq!(hash(&model.apply_with(&x, threads, None)?), case["output"]);
+                }
+                eprintln!("{name} {threads:?} OK");
             }
-            eprintln!("{name} OK");
         }
         Ok(())
     }
@@ -426,7 +545,7 @@ mod tests {
             for pass in 0..=trials {
                 let start = std::time::Instant::now();
                 let mut now = start;
-                let y = model.run(&x, |key, _| {
+                let y = model.run(&x, SealThreads::Four, |key, _| {
                     if pass > 0 {
                         *totals.entry(key.to_string()).or_default() +=
                             now.elapsed().as_secs_f64() * 1000.;

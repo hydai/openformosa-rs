@@ -5,7 +5,8 @@ pub use sampling::{Sampled, Sampling, SamplingTrace};
 
 use super::{
     acoustic::{
-        AudioSeal, Conditions, MAX_FRAMES, MAX_SEAL_SAMPLES, Renderer, flow::FlowOutputTile,
+        AudioSeal, Conditions, MAX_FRAMES, MAX_SEAL_SAMPLES, Renderer, SealProfile, SealThreads,
+        flow::FlowOutputTile,
     },
     layout,
     plan::{self, Plan, Request},
@@ -328,12 +329,24 @@ impl Assembly {
     }
 
     /// Consumes the timeline. Only the complete marked waveform is returned.
-    pub fn finish(mut self, generator: &AudioSeal) -> Result<Marked> {
+    pub fn finish(self, generator: &AudioSeal) -> Result<Marked> {
+        self.finish_with_seal(generator, SealThreads::Four, None)
+    }
+
+    pub(crate) fn finish_with_seal(
+        mut self,
+        generator: &AudioSeal,
+        threads: SealThreads,
+        mut profile: Option<&mut SealProfile>,
+    ) -> Result<Marked> {
         let (pad, overflow) = self.complete()?;
         let input = digest(&self.wave);
         let start = Instant::now();
-        let samples = generator.apply(&self.wave)?;
+        let samples = generator.apply_with(&self.wave, threads, profile.as_deref_mut())?;
         let wall_ms = start.elapsed().as_secs_f64() * 1000.;
+        if let Some(p) = profile {
+            p.finish(wall_ms);
+        }
         Ok(Marked {
             output: digest(&samples),
             samples,

@@ -7,7 +7,7 @@ use openformosa_runtime::bluemagpie_v2::{
     layout::Fit,
     synthesis::{
         Device, FlowOptions, FlowOutputTile, FlowProfile, MetalBatchClock, Options as Settings,
-        Synthesizer, VoiceDevice,
+        SealThreads, Synthesizer, VoiceDevice,
     },
 };
 use serde::Deserialize;
@@ -59,6 +59,12 @@ pub(super) struct Options {
     /// Report per-chunk planning times and Metal text command timestamps.
     #[arg(long)]
     profile_plan: bool,
+    /// CPU AudioSeal worker count (default 4), overridable per batch line.
+    #[arg(long,value_parser=["4","8"])]
+    seal_threads: Option<String>,
+    /// Report per-stage CPU AudioSeal timings after full utterance assembly.
+    #[arg(long)]
+    profile_seal: bool,
     /// Report batch-relative first submit and last GPU end on the Metal inference thread.
     #[arg(long, requires = "batch")]
     profile_intervals: bool,
@@ -118,9 +124,17 @@ impl RequestTile {
     }
 }
 
+fn read_seal_threads<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<SealThreads>, D::Error> {
+    SealThreads::deserialize(d).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default, deserialize_with = "read_seal_threads")]
+    seal_threads: Option<SealThreads>,
     #[serde(default)]
     flow_out_tile: RequestTile,
     text: String,
@@ -154,10 +168,12 @@ impl Request {
         self,
         model: &mut Synthesizer,
         output: FlowOutputTile,
+        seal: SealThreads,
         clock: Option<&MetalBatchClock>,
     ) -> Result<Value> {
         let start = Instant::now();
-        let mut render = || model.synthesize_with_flow_output(&self.text, &self.options, output);
+        let mut render =
+            || model.synthesize_with_execution(&self.text, &self.options, output, seal);
         let ((audio, stats), interval) = if let Some(clock) = clock {
             let (result, span) = clock.measure(render)?;
             (result, Some(span))
@@ -228,6 +244,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None
     } else {
         let req = Request {
+            seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
@@ -287,15 +304,28 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     };
     let mut model = Synthesizer::load_with_flow_output(&args.assets, device, voice, flow, output)?;
     model.set_plan_profiling(args.profile_plan);
+    model.set_seal_profiling(args.profile_seal);
     model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
     let clock = args
         .profile_intervals
         .then(MetalBatchClock::new)
         .transpose()?;
+    let default_seal = args.seal_threads.map(|n| {
+        if n == "8" {
+            SealThreads::Eight
+        } else {
+            SealThreads::Four
+        }
+    });
     let mut render = |req: Request| {
         let effective = req.flow_out_tile.resolve(output)?;
-        let mut row = req.write(&mut model, effective, clock.as_ref())?;
+        let choice = req.seal_threads.or(default_seal);
+        let seal = choice.unwrap_or_default();
+        let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
+        if choice.is_some() || args.profile_seal {
+            row["seal_threads"] = json!(seal as u8);
+        }
         row["load_ms"] = json!(load);
         if device == Device::Tensor {
             row["flow_tile"] = json!(args.flow_tile);
@@ -328,6 +358,32 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seal_threads_are_numeric_and_per_request() {
+        let base = json!({"text":"測試","output":"a.wav"});
+        let parse = |row| serde_json::from_value::<Request>(row).map(|r| r.seal_threads);
+        assert_eq!(parse(base.clone()).unwrap(), None);
+        for n in [4, 8] {
+            let mut row = base.clone();
+            row["seal_threads"] = json!(n);
+            assert_eq!(parse(row).unwrap(), Some(SealThreads::try_from(n).unwrap()));
+        }
+        for bad in [
+            json!(true),
+            json!("4"),
+            json!(null),
+            json!(4.0),
+            json!(-1),
+            json!(0),
+            json!(5),
+            json!(12),
+        ] {
+            let mut row = base.clone();
+            row["seal_threads"] = bad;
+            assert!(parse(row).is_err());
+        }
+    }
 
     #[test]
     fn request_tile_is_strict_and_requires_long_mode() {
@@ -405,6 +461,7 @@ mod tests {
     fn refuse_existing_and_racing_destinations() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Request {
+            seal_threads: None,
             flow_out_tile: RequestTile::default(),
             text: "測試".into(),
             output: dir.path().join("bad.raw"),

@@ -8,6 +8,7 @@ use profile::lap;
 pub use profile::{ChunkProfile, CommandWindow, PlanProfile, Scheduling};
 
 pub use super::acoustic::flow::{FlowOptions, FlowOutputTile, Profile as FlowProfile};
+pub use super::acoustic::{SealProfile, SealThreads};
 use super::{
     Encoder, EncoderWeights,
     acoustic::{
@@ -108,6 +109,8 @@ pub struct Measurements {
     pub decode_ms: f64,
     pub score_ms: f64,
     pub seal_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seal_profile: Option<SealProfile>,
     pub synthesis_ms: f64,
 }
 
@@ -127,6 +130,7 @@ pub struct Synthesizer {
     voice: ResidentVoice,
     bindings: Bindings,
     profile_plan: bool,
+    profile_seal: bool,
     overlap_voice: bool,
     can_overlap_voice: bool,
 }
@@ -228,6 +232,7 @@ impl Synthesizer {
             voice: ResidentVoice::load(&bundle)?,
             bindings: Bindings::load(&root.join("magpie-v2-binding"))?,
             profile_plan: false,
+            profile_seal: false,
             overlap_voice: false,
             can_overlap_voice: device != Device::Cpu && voice == VoiceDevice::Cpu,
         })
@@ -236,6 +241,11 @@ impl Synthesizer {
     /// Include per-chunk planning timings in subsequent receipts.
     pub fn set_plan_profiling(&mut self, enabled: bool) {
         self.profile_plan = enabled;
+    }
+
+    /// Record stage times for the single, final CPU watermark pass.
+    pub fn set_seal_profiling(&mut self, enabled: bool) {
+        self.profile_seal = enabled;
     }
 
     /// Sample the seeded CPU speaker concurrently with Metal text work.
@@ -270,8 +280,19 @@ impl Synthesizer {
         options: &Options,
         output: FlowOutputTile,
     ) -> Result<(Marked, Measurements)> {
+        self.synthesize_with_execution(text, options, output, SealThreads::Four)
+    }
+
+    /// Select the Flow tile and AudioSeal worker count for just this utterance.
+    pub fn synthesize_with_execution(
+        &mut self,
+        text: &str,
+        options: &Options,
+        output: FlowOutputTile,
+        seal_threads: SealThreads,
+    ) -> Result<(Marked, Measurements)> {
         self.renderer.flow_output.validate_request(output)?;
-        let result = self.render(text, options, output);
+        let result = self.render(text, options, output, seal_threads);
         self.bindings.clear();
         self.voice.clear();
         self.head.clear_states();
@@ -390,6 +411,7 @@ impl Synthesizer {
         text: &str,
         options: &Options,
         output: FlowOutputTile,
+        seal_threads: SealThreads,
     ) -> Result<(Marked, Measurements)> {
         let start = Instant::now();
         options.validate(text)?;
@@ -430,7 +452,9 @@ impl Synthesizer {
             stats.score_ms += chunk.sampled.score_ms;
         }
         ensure!(self.bindings.is_empty(), "unfinished V2 chunks");
-        let audio = assembly.finish(&self.seal)?;
+        stats.seal_profile = self.profile_seal.then(SealProfile::default);
+        let audio =
+            assembly.finish_with_seal(&self.seal, seal_threads, stats.seal_profile.as_mut())?;
         ensure!(audio.input != audio.output, "missing V2 watermark");
         stats.seal_ms = audio.wall_ms;
         stats.synthesis_ms = ms(start);

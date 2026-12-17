@@ -42,7 +42,7 @@ pub use head::{NumberHead, NumberReadings};
 mod score;
 #[path = "seal.rs"]
 mod seal;
-pub use seal::{AudioSeal, MAX_SEAL_SAMPLES};
+pub use seal::{AudioSeal, MAX_SEAL_SAMPLES, SealDetail, SealProfile, SealStage, SealThreads};
 
 #[path = "timing.rs"]
 mod timing;
