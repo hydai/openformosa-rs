@@ -37,10 +37,10 @@ fn serve<T: serde::Serialize>(mut run: impl FnMut() -> Result<T>) -> Result<()> 
 }
 
 // Keep timing and raw frame checks outside the regular README measurement path.
-fn profile_flash(tensor: bool) -> Result<()> {
+fn profile_flash(options: flash::MetalOptions) -> Result<()> {
     let input = pcm()?;
     let asset = flash::Snapshot::open(Path::new(".local/blackbear-flash-fp32"))?;
-    let model = flash::Model::metal(asset, false, tensor)?;
+    let model = flash::Model::metal_with_options(asset, false, options)?;
     let mut reusable = model.session("zh")?;
     println!("ready");
     io::stdout().flush()?;
@@ -109,15 +109,32 @@ fn main() -> Result<()> {
                 Ok((model.artifact.decode(&tokens, true)?, tokens))
             })
         }
-        "flash-profile" | "flash-profile-tensor" => {
+        "flash-profile"
+        | "flash-profile-tensor"
+        | "flash-profile-pool"
+        | "flash-profile-auto"
+        | "flash-profile-metal" => {
             ensure!(metal, "Flash profile requires Metal");
-            profile_flash(args[1] == "flash-profile-tensor")
+            // Pin the D102 controls even as production defaults change.
+            let options = match args[1].as_str() {
+                "flash-profile-auto" => flash::MetalOptions::default(),
+                "flash-profile-metal" => flash::MetalOptions {
+                    tensor_ops: Some(false),
+                    ..flash::MetalOptions::default()
+                },
+                mode => flash::MetalOptions {
+                    tensor_ops: Some(mode != "flash-profile"),
+                    reuse_workspace: mode == "flash-profile-pool",
+                    gpu_argmax: false,
+                },
+            };
+            profile_flash(options)
         }
         "flash" => {
             let input = pcm()?;
             let asset = flash::Snapshot::open(Path::new(".local/blackbear-flash-fp32"))?;
             let model = if metal {
-                flash::Model::metal(asset, false, false)?
+                flash::Model::metal_with_options(asset, false, flash::MetalOptions::default())?
             } else {
                 flash::Model::cpu(asset)?
             };

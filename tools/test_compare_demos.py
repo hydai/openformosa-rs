@@ -96,6 +96,26 @@ class FlashProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 flash.metrics(sample | {"at_ms": times})
 
+    def test_ordinary_metal_delta(self):
+        row = dict(mps=dict(ms=10), fresh=dict(ms=11), metal=dict(ms=8))
+        differences = flash.summary([row])["paired"]
+        self.assertEqual(differences["metal-fresh"], {"ms": -3, "faster": 1})
+        self.assertEqual(differences["metal-mps"]["ms"], -2)
+
+    def test_optimization_deltas_and_device_dispatch(self):
+        row = dict(mps=dict(ms=10), fresh=dict(ms=11), tensor=dict(ms=9),
+                   tensor_pool=dict(ms=7), tensor_auto=dict(ms=6))
+        differences = flash.summary([row])["paired"]
+        self.assertEqual(differences["tensor_pool-tensor"]["ms"], -2)
+        self.assertEqual(differences["tensor_auto-tensor_pool"]["ms"], -1)
+        self.assertEqual(differences["tensor_auto-fresh"]["ms"], -5)
+        sample = dict(result=list("abcde"), frames=[[7]] * 5, ctc=[[7]] * 5,
+                      timing=[dict(tensor_dispatches=0)] * 5)
+        with self.assertRaises(ValueError):
+            flash.check("tensor_auto", sample, sample)
+        sample["timing"][1] = dict(tensor_dispatches=46)
+        flash.check("tensor_auto", sample, sample)
+
     def test_paired_differences_are_not_differences_of_medians(self):
         rows = [dict(fresh=dict(ms=f), reset=dict(ms=r), mps=dict(ms=10))
                 for f, r in [(10, 8), (20, 21), (22, 9)]]

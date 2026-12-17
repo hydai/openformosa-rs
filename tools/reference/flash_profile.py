@@ -1,4 +1,4 @@
-"""Compare the Flash demo on MPS and Metal with fresh and reset sessions."""
+"""Compare Flash streaming on MPS and Metal by session and optimization settings."""
 
 import argparse
 import json
@@ -76,10 +76,18 @@ def summary(rows):
         samples = [row[name] for row in rows]
         result[name] = {k: median(s[k] for s in samples) for k in samples[0]}
         result[name]["p95_ms"] = sorted(s["ms"] for s in samples)[math.ceil(.95 * len(rows)) - 1]
-    pairs = [("fresh", "mps"), ("reset", "mps"), ("reset", "fresh")]
+    pairs = [(name, "mps") for name in result if name != "mps"]
+    if "reset" in result:
+        pairs.append(("reset", "fresh"))
+    if "metal" in result:
+        pairs.append(("metal", "fresh"))
     if "tensor" in result:
-        pairs.extend([("tensor", "fresh"), ("tensor_reset", "reset"),
-                      ("tensor", "mps"), ("tensor_reset", "mps"), ("tensor_reset", "tensor")])
+        pairs.append(("tensor", "fresh"))
+    if "tensor_reset" in result:
+        pairs.extend([("tensor_reset", "reset"), ("tensor_reset", "tensor")])
+    if "tensor_auto" in result:
+        pairs.extend([("tensor_pool", "tensor"), ("tensor_auto", "tensor_pool"),
+                      ("tensor_auto", "fresh")])
     deltas = {}
     for a, b in pairs:
         keys = (result[a].keys() & result[b].keys()) - {"p95_ms", "tensor_dispatches"}
@@ -89,17 +97,28 @@ def summary(rows):
     return dict(rounds=len(rows), timings=result, paired=deltas)
 
 
-def profile(tensor_ops, cycles):
+def profile(mode, cycles):
     with ExitStack() as stack:
         def start(cmd):
             return stack.enter_context(demo.resident(cmd))
 
         torch = start(demo.upstream("flash-profile", "mps"))
         metal = start([demo.RUST, "flash-profile", "metal"])
-        paths = {"mps": torch, "fresh": lambda: metal("fresh"), "reset": lambda: metal("reset")}
-        if tensor_ops:
+        paths = {"mps": torch, "fresh": lambda: metal("fresh")}
+        if mode == "ordinary":
+            optimized = start([demo.RUST, "flash-profile-metal", "metal"])
+            paths["metal"] = lambda: optimized("fresh")
+        elif mode != "optimizations":
+            paths["reset"] = lambda: metal("reset")
+        if mode in ("tensor", "optimizations"):
             tensor = start([demo.RUST, "flash-profile-tensor", "metal"])
-            paths.update(tensor=lambda: tensor("fresh"), tensor_reset=lambda: tensor("reset"))
+            paths["tensor"] = lambda: tensor("fresh")
+            if mode == "optimizations":
+                pool = start([demo.RUST, "flash-profile-pool", "metal"])
+                auto = start([demo.RUST, "flash-profile-auto", "metal"])
+                paths.update(tensor_pool=lambda: pool("fresh"), tensor_auto=lambda: auto("fresh"))
+            else:
+                paths["tensor_reset"] = lambda: tensor("reset")
         schedule = list(orders(list(paths)))
         reference, rows = None, []
         for i in range(-len(schedule), cycles * len(schedule)):
@@ -119,9 +138,15 @@ def profile(tensor_ops, cycles):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tensor-ops", action="store_true", help="also test Metal 4 TensorOps")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ordinary-metal", dest="mode", action="store_const", const="ordinary",
+                      help="isolate workspace reuse and GPU argmax without TensorOps")
+    mode.add_argument("--optimizations", dest="mode", action="store_const", const="optimizations",
+                      help="compare regular Metal, TensorOps, pooled buffers and GPU argmax on Metal 4")
+    mode.add_argument("--tensor-ops", dest="mode", action="store_const", const="tensor",
+                      help="also test Metal 4 TensorOps with fresh and reset sessions")
     parser.add_argument("--cycles", type=int, default=6, help="full measured order cycles")
     args = parser.parse_args()
     if args.cycles < 1:
         parser.error("expected a positive cycle count")
-    profile(args.tensor_ops, args.cycles)
+    profile(args.mode, args.cycles)
