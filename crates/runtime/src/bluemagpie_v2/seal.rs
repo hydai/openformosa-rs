@@ -118,23 +118,32 @@ impl AudioSeal {
 
     /// Finalize mono 16 kHz audio after all edits, before PCM quantization.
     pub fn apply(&self, samples: &[f32]) -> Result<Vec<f32>> {
-        self.apply_with(samples, SealThreads::Four, None)
+        self.apply_with(samples, SealThreads::Four, false, None)
     }
 
     pub(crate) fn apply_with(
         &self,
         samples: &[f32],
         threads: SealThreads,
+        parallel: bool,
         profile: Option<&mut SealProfile>,
     ) -> Result<Vec<f32>> {
+        ensure!(
+            !parallel || threads == SealThreads::Four,
+            "parallel LSTM needs four AudioSeal workers"
+        );
         let marked = self.workers(threads)?.install(|| match profile {
-            None => self.generate(samples, |_, _| {}, None),
+            None => self.generate(samples, parallel, |_, _| {}, None),
             Some(p) => {
                 p.stages.reserve(35);
                 let mut last = Instant::now();
                 let mut detail = SealDetail::default();
-                let y =
-                    self.generate(samples, |key, _| p.stage(key, &mut last), Some(&mut detail))?;
+                let y = self.generate(
+                    samples,
+                    parallel,
+                    |key, _| p.stage(key, &mut last),
+                    Some(&mut detail),
+                )?;
                 p.stage("mix", &mut last);
                 p.detail = detail;
                 Ok(y)
@@ -149,15 +158,17 @@ impl AudioSeal {
         &self,
         samples: &[f32],
         threads: SealThreads,
+        parallel: bool,
         trace: impl FnMut(&str, &[f32]) + Send,
     ) -> Result<Vec<f32>> {
         self.workers(threads)?
-            .install(|| self.generate(samples, trace, None))
+            .install(|| self.generate(samples, parallel, trace, None))
     }
 
     fn generate(
         &self,
         samples: &[f32],
+        parallel: bool,
         mut trace: impl FnMut(&str, &[f32]),
         mut detail: Option<&mut SealDetail>,
     ) -> Result<Vec<f32>> {
@@ -180,7 +191,7 @@ impl AudioSeal {
             trace(&key, &x);
             c *= 2;
         }
-        self.lstm(&mut x, "enc", detail.as_deref_mut());
+        self.lstm(&mut x, "enc", parallel, detail.as_deref_mut());
         trace("enc.13", &x);
         activate(&mut x);
         trace("enc.14", &x);
@@ -195,7 +206,7 @@ impl AudioSeal {
         trace("msg.0", &x);
         x = self.conv(&x, "dec.0", 128, 7, 1);
         trace("dec.0", &x);
-        self.lstm(&mut x, "dec", detail.as_deref_mut());
+        self.lstm(&mut x, "dec", parallel, detail.as_deref_mut());
         trace("dec.1", &x);
         for (i, s) in STRIDES.iter().rev().copied().enumerate() {
             let j = 3 * i + 2;
@@ -329,8 +340,48 @@ impl AudioSeal {
         y
     }
 
-    fn lstm(&self, x: &mut [f32], key: &str, mut d: Option<&mut SealDetail>) {
+    // Each job owns the same 128 state indices in all four gates. Never split
+    // the length-512 reduction. All jobs read the previous hidden state, and
+    // the next frame starts only after the four disjoint writes have joined.
+    fn parallel_step(
+        cell: &mut [f32; H],
+        hidden: &[f32; H],
+        dst: &mut [f32; H],
+        row: &[f32; G],
+        wh: &[f32],
+        bh: &[f32],
+    ) {
+        const N: usize = 128;
+        cell.par_chunks_mut(N)
+            .zip(dst.par_chunks_mut(N))
+            .enumerate()
+            .for_each(|(i, (cell, dst))| {
+                let mut s = [[0.; N]; 4];
+                for (gate, v) in s.iter_mut().enumerate() {
+                    let start = gate * H + i * N;
+                    gemm(
+                        v,
+                        hidden,
+                        &wh[start * H..(start + N) * H],
+                        [1, N, H],
+                        [H, H, N],
+                        true,
+                        1.,
+                    );
+                    add(v, &bh[start..start + N]);
+                    add(v, &row[start..start + N]);
+                }
+                for j in 0..N {
+                    cell[j] = sigmoid(s[1][j]) * cell[j] + sigmoid(s[0][j]) * tanh(s[2][j]);
+                    dst[j] = tanh(cell[j]) * sigmoid(s[3][j]);
+                }
+            });
+    }
+    fn lstm(&self, x: &mut [f32], key: &str, parallel: bool, mut d: Option<&mut SealDetail>) {
         let n = x.len() / H;
+        if let Some(p) = d.as_deref_mut() {
+            p.lstm_steps += 2 * n;
+        }
         let mut input = vec![0.; x.len()];
         for (i, v) in input.iter_mut().enumerate() {
             *v = x[i % H * n + i / H];
@@ -371,6 +422,13 @@ impl AudioSeal {
                 .iter()
                 .zip(input.as_chunks_mut::<H>().0)
             {
+                if parallel {
+                    measure(d.as_deref_mut().map(|p| &mut p.lstm_parallel_ms), || {
+                        Self::parallel_step(&mut cell, &hidden, dst, row, wh, bh);
+                        hidden.copy_from_slice(dst);
+                    });
+                    continue;
+                }
                 measure(d.as_deref_mut().map(|p| &mut p.lstm_hidden_ms), || {
                     gemm(&mut step, &hidden, wh, [1, G, H], [H, H, G], true, 1.)
                 });
@@ -477,9 +535,13 @@ mod tests {
                 .map(|v| f32::from_le_bytes(*v))
                 .collect::<Vec<_>>();
             assert_eq!(x.len(), case["samples"].as_u64().unwrap() as usize);
-            for threads in [SealThreads::Four, SealThreads::Eight] {
+            for (threads, parallel) in [
+                (SealThreads::Four, false),
+                (SealThreads::Four, true),
+                (SealThreads::Eight, false),
+            ] {
                 let mut seen = std::collections::BTreeSet::new();
-                let y = model.run(&x, threads, |key, data| {
+                let y = model.run(&x, threads, parallel, |key, data| {
                     assert!(seen.insert(key.to_string()));
                     let gold = if key == "signal" {
                         &case["signal"]
@@ -494,7 +556,7 @@ mod tests {
                 // Never return it to a caller as successfully marked speech.
                 let mut p = SealProfile::default();
                 let t = Instant::now();
-                let result = model.apply_with(&x, threads, Some(&mut p));
+                let result = model.apply_with(&x, threads, parallel, Some(&mut p));
                 p.finish(t.elapsed().as_secs_f64() * 1000.);
                 assert_eq!(p.stages.len(), 35);
                 assert_eq!(p.stages.last().unwrap().name, "mix");
@@ -506,12 +568,19 @@ mod tests {
                 if x == y {
                     assert_eq!(name, "edge-1");
                     assert!(result.is_err());
-                    assert!(model.apply_with(&x, threads, None).is_err());
+                    assert!(model.apply_with(&x, threads, parallel, None).is_err());
                 } else {
                     assert_eq!(hash(&result?), case["output"]);
-                    assert_eq!(hash(&model.apply_with(&x, threads, None)?), case["output"]);
+                    assert_eq!(
+                        hash(&model.apply_with(&x, threads, parallel, None)?),
+                        case["output"]
+                    );
                 }
-                eprintln!("{name} {threads:?} OK");
+                assert_eq!(p.detail.lstm_steps, 4 * x.len().div_ceil(320));
+                assert_eq!(p.detail.lstm_parallel_ms > 0., parallel);
+                assert_eq!(p.detail.lstm_hidden_ms > 0., !parallel);
+                assert_eq!(p.detail.lstm_gates_ms > 0., !parallel);
+                eprintln!("{name} {threads:?} parallel={parallel} OK");
             }
         }
         Ok(())
@@ -545,7 +614,7 @@ mod tests {
             for pass in 0..=trials {
                 let start = std::time::Instant::now();
                 let mut now = start;
-                let y = model.run(&x, SealThreads::Four, |key, _| {
+                let y = model.run(&x, SealThreads::Four, false, |key, _| {
                     if pass > 0 {
                         *totals.entry(key.to_string()).or_default() +=
                             now.elapsed().as_secs_f64() * 1000.;
@@ -568,3 +637,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "seal_costs.rs"]
+mod costs;

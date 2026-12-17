@@ -17,6 +17,8 @@ pub struct SealDetail {
     pub lstm_input_ms: f64,
     pub lstm_hidden_ms: f64,
     pub lstm_gates_ms: f64,
+    pub lstm_parallel_ms: f64,
+    pub lstm_steps: usize,
 }
 
 #[derive(Default, Debug, Serialize)]

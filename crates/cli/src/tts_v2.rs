@@ -249,6 +249,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             text: args.text.context("missing text")?,
             output: args.output.context("missing output")?,
             options: Settings {
+                parallel_lstm: false,
                 seed: args.seed,
                 steps: args.steps,
                 cfg: args.cfg,
@@ -322,7 +323,9 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         let effective = req.flow_out_tile.resolve(output)?;
         let choice = req.seal_threads.or(default_seal);
         let seal = choice.unwrap_or_default();
+        let parallel = req.options.parallel_lstm;
         let mut row = req.write(&mut model, effective, seal, clock.as_ref())?;
+        row["parallel_lstm"] = json!(parallel);
         if choice.is_some() || args.profile_seal {
             row["seal_threads"] = json!(seal as u8);
         }

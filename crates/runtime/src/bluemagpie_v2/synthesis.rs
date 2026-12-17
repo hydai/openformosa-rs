@@ -46,6 +46,7 @@ pub enum VoiceDevice {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
+    pub parallel_lstm: bool,
     pub seed: i64,
     pub steps: usize,
     pub cfg: f64,
@@ -58,6 +59,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            parallel_lstm: false,
             seed: 17,
             steps: 8,
             cfg: 2.5,
@@ -291,6 +293,10 @@ impl Synthesizer {
         output: FlowOutputTile,
         seal_threads: SealThreads,
     ) -> Result<(Marked, Measurements)> {
+        ensure!(
+            !options.parallel_lstm || seal_threads == SealThreads::Four,
+            "parallel LSTM needs four AudioSeal workers"
+        );
         self.renderer.flow_output.validate_request(output)?;
         let result = self.render(text, options, output, seal_threads);
         self.bindings.clear();
@@ -453,8 +459,12 @@ impl Synthesizer {
         }
         ensure!(self.bindings.is_empty(), "unfinished V2 chunks");
         stats.seal_profile = self.profile_seal.then(SealProfile::default);
-        let audio =
-            assembly.finish_with_seal(&self.seal, seal_threads, stats.seal_profile.as_mut())?;
+        let audio = assembly.finish_with_seal(
+            &self.seal,
+            seal_threads,
+            options.parallel_lstm,
+            stats.seal_profile.as_mut(),
+        )?;
         ensure!(audio.input != audio.output, "missing V2 watermark");
         stats.seal_ms = audio.wall_ms;
         stats.synthesis_ms = ms(start);
