@@ -1,0 +1,185 @@
+//! Resident half of tools/reference/compare_demos.py. One empty input line per request.
+use anyhow::{Result, bail, ensure};
+use openformosa_rs_runtime::{
+    Artifact, MetalOptions, Model, blackbear, bluemagpie,
+    bluemagpie_v2::synthesis::{Device, Options, Synthesizer},
+    flash, sikadeer,
+};
+use serde_json::json;
+use std::{
+    io::{self, BufRead, Write},
+    path::Path,
+    time::Instant,
+};
+
+const SENTENCE: &str = "早安，今天我們一起去花蓮看海。";
+const PROMPT: &str = "搭上開往花蓮的火車，窗外的";
+
+fn pcm() -> Result<Vec<i16>> {
+    let mut wav = hound::WavReader::open("docs/demos/bluemagpie-v2.wav")?;
+    let spec = wav.spec();
+    ensure!(spec.sample_rate == 16000 && spec.channels == 1 && spec.bits_per_sample == 16);
+    Ok(wav.samples().collect::<Result<_, _>>()?)
+}
+
+fn serve<T: serde::Serialize>(mut run: impl FnMut() -> Result<T>) -> Result<()> {
+    println!("ready");
+    io::stdout().flush()?;
+    for request in io::stdin().lock().lines() {
+        ensure!(request?.is_empty());
+        let start = Instant::now();
+        let output = run()?;
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        println!("{}", json!({"ms":ms, "result":output}));
+        io::stdout().flush()?;
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    ensure!(args.len() == 3, "use readme_bench MODEL cpu|metal");
+    let metal = match args[2].as_str() {
+        "metal" => true,
+        "cpu" => false,
+        _ => bail!("expected cpu or metal"),
+    };
+    let opts = MetalOptions {
+        split_k: false,
+        tensor_ops: false,
+    };
+    match args[1].as_str() {
+        "barbet" => {
+            let asset = Artifact::open(Path::new(".local/barbet-sft-75c13b1"))?;
+            let model = if metal {
+                Model::metal(asset, false, opts)?
+            } else {
+                Model::cpu(asset)?
+            };
+            serve(|| {
+                let ids = model.artifact.prompt(PROMPT, false)?;
+                let mut session = model.session(ids.len() + 7, 256)?;
+                let tokens = session.generate(&ids, 8)?;
+                Ok((model.artifact.decode(&tokens, true)?, tokens))
+            })
+        }
+        "flash" => {
+            let input = pcm()?;
+            let asset = flash::Snapshot::open(Path::new(".local/blackbear-flash-fp32"))?;
+            let model = if metal {
+                flash::Model::metal(asset, false, false)?
+            } else {
+                flash::Model::cpu(asset)?
+            };
+            serve(|| {
+                let mut stream = model.session("zh")?;
+                let mut events = Vec::new();
+                for packet in input.chunks(flash::CHUNK) {
+                    events.extend(stream.push(packet)?.into_iter().map(|event| event.text));
+                }
+                events.push(stream.finish()?.text);
+                Ok(events)
+            })
+        }
+        "blackbear" => {
+            let input = pcm()?;
+            let asset = blackbear::Snapshot::open(Path::new(".local/blackbear-full-fb9e3fb"))?;
+            let model = if metal {
+                blackbear::Model::metal(asset, false, opts)?
+            } else {
+                blackbear::Model::cpu(asset)?
+            };
+            serve(|| {
+                let mut stream =
+                    model.session(blackbear::Options::default(), blackbear::Mode::Incremental)?;
+                let mut events = Vec::new();
+                for packet in input.chunks(flash::CHUNK) {
+                    events.extend(
+                        stream
+                            .push(packet)?
+                            .into_iter()
+                            .map(|e| (e.committed, e.partial, e.final_text)),
+                    );
+                }
+                let e = stream.finish()?;
+                events.push((e.committed, e.partial, e.final_text));
+                Ok(events)
+            })
+        }
+        "sikadeer" => {
+            let image = sikadeer::Image::open(Path::new("docs/demos/hualien.png"))?;
+            let asset = sikadeer::Snapshot::open(Path::new(".local/sikadeer-e6c04dc"))?;
+            let model = if metal {
+                sikadeer::Model::metal(asset, false, opts)?
+            } else {
+                sikadeer::Model::cpu(asset)?
+            };
+            serve(|| {
+                let out = model.read(&image, sikadeer::Task::Text, 96)?;
+                Ok((out.text, out.metrics.generated, out.stop))
+            })
+        }
+        "v1" | "v1-capped" => {
+            let options = bluemagpie::Options {
+                max_patches: if args[1] == "v1-capped" { 18 } else { 160 },
+                ..bluemagpie::Options::default()
+            };
+            let asset = bluemagpie::Snapshot::open(Path::new(".local/magpie-fp32"))?;
+            let model = if metal {
+                bluemagpie::Model::metal(asset, false, false)?
+            } else {
+                bluemagpie::Model::cpu(asset)?
+            };
+            serve(|| {
+                let speech = model.speak(SENTENCE, None, options)?;
+                ensure!(speech.chunks.len() == 1);
+                Ok((speech.audio.len(), speech.chunks[0].patches))
+            })
+        }
+        "v2" | "v2-fixed" => {
+            let device = if metal { Device::Metal } else { Device::Cpu };
+            let mut model = Synthesizer::load(Path::new(".local"), device)?;
+            if args[1] == "v2-fixed" {
+                let options = Options {
+                    duration: Some(2.68),
+                    fit: openformosa_rs_runtime::bluemagpie_v2::layout::Fit::Fill,
+                    ..Options::default()
+                };
+                return serve(|| {
+                    let (speech, stats) = model.synthesize(SENTENCE, &options)?;
+                    ensure!(speech.pad == 0 && speech.overflow == 0);
+                    ensure!(stats.flow_frames == [134] && speech.samples.len() == 42880);
+                    Ok((speech.samples.len(), stats.flow_frames))
+                });
+            }
+            serve(|| {
+                let (speech, _) = model.synthesize(SENTENCE, &Options::default())?;
+                Ok(speech.samples.len())
+            })
+        }
+        _ => bail!("unknown model"),
+    }
+}
+
+#[test]
+fn defaults_match_the_paired_torch_requests() {
+    // Keep this in sync with tools/reference/readme_torch.py if the defaults move.
+    let asr = blackbear::Options::default();
+    assert_eq!(asr.language, "zh");
+    assert!(asr.hotwords.is_empty() && asr.instruction.is_none());
+    assert_eq!(asr.limit, 448);
+    assert_eq!(flash::CHUNK, 10_240);
+
+    let v1 = bluemagpie::Options::default();
+    assert_eq!((v1.seed, v1.steps, v1.cfg), (314159, 10, 2.0));
+    assert_eq!((v1.max_chars, v1.max_patches), (80, 160));
+
+    let v2 = Options::default();
+    assert_eq!((v2.seed, v2.steps, v2.cfg), (17, 8, 2.5));
+    assert_eq!(v2.max_chars, 60);
+    assert!(!v2.continuity && v2.duration.is_none());
+    assert_eq!(
+        v2.fit,
+        openformosa_rs_runtime::bluemagpie_v2::layout::Fit::Auto
+    );
+}

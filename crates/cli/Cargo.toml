@@ -25,3 +25,7 @@ libc = "0.2"
 [[example]]
 name = "sikadeer_bench"
 required-features = ["ocr"]
+
+[[example]]
+name = "readme_bench"
+required-features = ["ocr"]

@@ -12,6 +12,7 @@ crates/cli/examples/bluemagpie_bench.rs
 crates/cli/examples/bluemagpie_v2_acoustic.rs
 crates/cli/examples/bluemagpie_v2_acoustic/startup.rs
 crates/cli/examples/bluemagpie_v2_acoustic/wav.rs
+crates/cli/examples/readme_bench.rs
 crates/cli/examples/sikadeer_bench.rs
 crates/cli/src/asr.rs
 crates/cli/src/bench.rs
@@ -287,6 +288,7 @@ tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
 tools/reference/capture_blackbear.py
 tools/reference/capture_flash.py
+tools/reference/compare_demos.py
 tools/reference/convert_bluemagpie.py
 tools/reference/convert_magpie_binding.py
 tools/reference/convert_magpie_decoder.py
@@ -306,6 +308,8 @@ tools/reference/export_magpie_syllable.py
 tools/reference/flash_release.py
 tools/reference/magpie_engine.py
 tools/reference/magpie_pku.py
+tools/reference/readme_torch.py
 tools/release-files.txt
 tools/test_check_plan.py
+tools/test_compare_demos.py
 tools/test_release.py
