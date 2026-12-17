@@ -197,6 +197,29 @@ class StageProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 demo.bench(model, backend, 2, 2, tiled=tiled, auto=True)
 
+    def test_mps_rng_only_compares_automatic_natural_speech(self):
+        for model, backend, auto in [("v1", "cpu", True), ("v2", "gpu", False),
+                                     ("v1-capped", "gpu", True), ("v2-fixed", "gpu", True)]:
+            with self.assertRaises(ValueError):
+                demo.bench(model, backend, 2, 2, auto=auto, mps_rng=True)
+
+        for model in ("v1", "v2"):
+            commands = []
+
+            @contextmanager
+            def fake(cmd):
+                commands.append(cmd)
+                yield lambda: dict(ms=1, result=41280 if cmd[0] == demo.RUST else 41600)
+
+            output = io.StringIO()
+            with patch.object(demo, "resident", fake), redirect_stdout(output):
+                demo.bench(model, "gpu", 2, 2, auto=True, mps_rng=True)
+            self.assertEqual(commands, [[*demo.upstream(model, "mps"), "tts-auto-mps"],
+                                        [demo.RUST, model, "metal", "tts-auto-mps"]])
+            rows = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertTrue(all(row["variant"] == "tts-auto-mps" for row in rows))
+            self.assertIsNone(rows[-1]["summary"]["ratio"])
+
     def test_gpu_variants_are_labeled_on_every_request_and_summary(self):
         with self.assertRaises(ValueError):
             demo.bench("v1-capped", "gpu", 2, 2, tiled=True)

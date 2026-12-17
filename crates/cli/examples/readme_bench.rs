@@ -98,7 +98,13 @@ fn main() -> Result<()> {
     let stages = matches!(mode, Some("stages" | "stages-tensor"));
     let scalar_exp = mode == Some("stages-scalar-exp");
     let tiled = mode == Some("tensor-16x32-overlap");
-    let auto = mode == Some("tts-auto");
+    let mps = mode == Some("tts-auto-mps");
+    let auto = mode == Some("tts-auto") || mps;
+    let rng = if mps {
+        openformosa_rs_runtime::TtsRng::Mps
+    } else {
+        openformosa_rs_runtime::TtsRng::Cpu
+    };
     let tensor = tiled || mode == Some("stages-tensor");
     ensure!(
         args.len() == 3
@@ -106,11 +112,11 @@ fn main() -> Result<()> {
                 && match args[1].as_str() {
                     "sikadeer" => (stages || scalar_exp) && !tensor && args[2] == "cpu",
                     "v1" | "v2" => auto && args[2] == "metal",
-                    "v1-capped" => (stages || auto) && args[2] == "metal",
-                    "v2-fixed" => (stages || tiled || auto) && args[2] == "metal",
+                    "v1-capped" => !mps && (stages || auto) && args[2] == "metal",
+                    "v2-fixed" => !mps && (stages || tiled || auto) && args[2] == "metal",
                     _ => false,
                 }),
-        "use readme_bench MODEL cpu|metal [stages|stages-tensor|tensor-16x32-overlap|tts-auto|stages-scalar-exp]"
+        "use readme_bench MODEL cpu|metal [stages|stages-tensor|tensor-16x32-overlap|tts-auto|tts-auto-mps|stages-scalar-exp]"
     );
     let metal = match args[2].as_str() {
         "metal" => true,
@@ -220,6 +226,7 @@ fn main() -> Result<()> {
         }
         "v1" | "v1-capped" => {
             let options = bluemagpie::Options {
+                rng,
                 max_patches: if args[1] == "v1-capped" { 18 } else { 160 },
                 ..bluemagpie::Options::default()
             };
@@ -238,6 +245,10 @@ fn main() -> Result<()> {
                 ensure!(speech.chunks.len() == 1);
                 if auto {
                     let chunk = &speech.chunks[0];
+                    ensure!(
+                        !mps || chunk.reason != "max_len",
+                        "V1 failed to stop naturally"
+                    );
                     ensure!(chunk.flow_small_dispatches == 9 * 12 * 7 * chunk.patches);
                 }
                 let result = (speech.audio.len(), speech.chunks[0].patches);
@@ -303,10 +314,23 @@ fn main() -> Result<()> {
                     }
                 });
             }
+            let options = Options {
+                rng,
+                ..Options::default()
+            };
             serve(|| {
-                let (speech, stats) = model.synthesize(SENTENCE, &Options::default())?;
+                let (speech, stats) = model.synthesize(SENTENCE, &options)?;
                 if auto {
                     ensure!(stats.flow_small_dispatches > 0 && stats.voice_overlap);
+                }
+                if mps {
+                    ensure!(
+                        speech.pad == 0
+                            && speech.overflow == 0
+                            && stats.flow_frames.len() == 1
+                            && stats.flow_frames[0] * 320 == speech.samples.len(),
+                        "V2 natural length does not match the Flow workload"
+                    );
                 }
                 Ok(speech.samples.len())
             })
@@ -325,10 +349,12 @@ fn defaults_match_the_paired_torch_requests() {
     assert_eq!(flash::CHUNK, 10_240);
 
     let v1 = bluemagpie::Options::default();
+    assert_eq!(v1.rng, openformosa_rs_runtime::TtsRng::Cpu);
     assert_eq!((v1.seed, v1.steps, v1.cfg), (314159, 10, 2.0));
     assert_eq!((v1.max_chars, v1.max_patches), (80, 160));
 
     let v2 = Options::default();
+    assert_eq!(v2.rng, openformosa_rs_runtime::TtsRng::Cpu);
     assert_eq!((v2.seed, v2.steps, v2.cfg), (17, 8, 2.5));
     assert_eq!(v2.max_chars, 60);
     assert!(!v2.continuity && v2.duration.is_none());

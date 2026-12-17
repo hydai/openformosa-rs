@@ -103,16 +103,23 @@ def summarize(rows):
 TTS = ("v1", "v2", "v1-capped", "v2-fixed")
 
 
-def bench(model, backend, warmup, rounds, tiled=False, auto=False):
+def bench(model, backend, warmup, rounds, tiled=False, auto=False, mps_rng=False):
+    if mps_rng and (not auto or model not in ("v1", "v2")):
+        raise ValueError("MPS noise comparison requires natural V1/V2 with tts-auto")
     if auto and (model not in TTS or backend != "gpu" or tiled):
         raise ValueError("tts-auto requires a GPU speech workload without manual overrides")
     if tiled and (model, backend) != ("v2-fixed", "gpu"):
         raise ValueError("16x32 with overlap requires v2-fixed on GPU")
     variant = ["tts-auto"] if auto else ["tensor-16x32-overlap"] if tiled else []
+    if mps_rng:
+        variant = ["tts-auto-mps"]
     fields = {"variant": variant[0]} if variant else {}
     gpu = backend == "gpu"
     with ExitStack() as stack:
-        py = stack.enter_context(resident(upstream(model, "mps" if gpu else "cpu")))
+        reference = upstream(model, "mps" if gpu else "cpu")
+        if mps_rng:
+            reference.append("tts-auto-mps")
+        py = stack.enter_context(resident(reference))
         rs = stack.enter_context(resident([RUST, model, "metal" if gpu else "cpu", *variant]))
         rows = []
         for i in range(-warmup, rounds):
@@ -137,7 +144,11 @@ if __name__ == "__main__":
                         help="test V2 TensorOps, 16x32 flow tiles and concurrent CPU voice sampling")
     parser.add_argument("--tts-auto", action="store_true",
                         help="test automatic V1/V2 GPU settings and require the measured TensorOps route")
+    parser.add_argument("--tts-mps-rng", action="store_true",
+                        help="match the pinned MPS normal draws for natural --tts-auto requests")
     args = parser.parse_args()
+    if args.tts_mps_rng and (not args.tts_auto or not set(args.models) <= {"v1", "v2"}):
+        parser.error("--tts-mps-rng requires --tts-auto and natural --models v1 and/or v2")
     if args.tts_auto and (args.tensor_16x32_overlap or args.backends != ["gpu"]
                           or not set(args.models) <= set(TTS)):
         parser.error("--tts-auto requires --backends gpu and only V1/V2 models without overrides")
@@ -147,4 +158,5 @@ if __name__ == "__main__":
         parser.error("warm up at least once and use a positive even number of rounds")
     for model in args.models:
         for backend in args.backends:
-            bench(model, backend, args.warmup, args.rounds, args.tensor_16x32_overlap, args.tts_auto)
+            bench(model, backend, args.warmup, args.rounds, args.tensor_16x32_overlap,
+                  args.tts_auto, args.tts_mps_rng)

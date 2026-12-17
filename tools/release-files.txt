@@ -326,6 +326,7 @@ tools/reference/resident_trials.patch
 tools/reference/stage_profile.py
 tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
+tools/reference/tts_rng.py
 tools/release-files.txt
 tools/test_check_plan.py
 tools/test_compare_demos.py

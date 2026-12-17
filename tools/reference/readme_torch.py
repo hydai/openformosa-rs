@@ -137,7 +137,7 @@ def sikadeer(device, observer=None):
     return run
 
 
-def v1(device, capped=False, observer=None):
+def v1(device, capped=False, observer=None, check_natural=False):
     import torch
     from bluemagpie_v1 import MODEL, PIN, digest, verify
 
@@ -182,12 +182,15 @@ def v1(device, capped=False, observer=None):
         )
         if trace:
             return audio.cpu().reshape(-1).numpy(), info
+        if check_natural:
+            require(info["retry_count"] == 0 and info["stop_reason"] == "stop_hysteresis",
+                    "V1 failed to stop naturally")
         return audio.cpu().numel(), info["generated_steps"]
 
     return run
 
 
-def v2(device, fixed=False, observer=None):
+def v2(device, fixed=False, observer=None, check_natural=False):
     import torch
     import magpie_engine
 
@@ -210,6 +213,10 @@ def v2(device, fixed=False, observer=None):
         )
         if trace:
             return audio, info
+        if check_natural:
+            chunk, = info["chunks"]
+            require(info["overflow_seconds"] == 0 and chunk["ticks"] % 2 == 0
+                    and len(audio) == chunk["ticks"] * 160, "V2 natural workload changed")
         if fixed:
             require(info["overflow_seconds"] == 0, "utterance did not fit")
             ticks = [c["ticks"] for c in info["chunks"]]
@@ -226,7 +233,12 @@ if __name__ == "__main__":
 
     name, device, *mode = sys.argv[1:]
     observer = None
-    if mode:
+    check_natural = mode == ["tts-auto-mps"]
+    if check_natural:
+        require(name in ("v1", "v2") and device == "mps", "invalid MPS noise comparison")
+        pin = json.loads((ROOT / "references/bluemagpie-mps.json").read_text())[name]
+        require(torch.version.git_version == pin["revision"], "MPS RNG reference revision changed")
+    elif mode:
         from stage_profile import Observer, DEVICES
         require(mode == ["stages"] and DEVICES.get(name) == device, "invalid stage profile")
         observer = Observer(torch.mps.synchronize if device == "mps" else lambda: None)
@@ -242,8 +254,8 @@ if __name__ == "__main__":
         "flash-profile": lambda d: asr(d, True, stamps),
         "blackbear": lambda d: asr(d, False),
         "sikadeer": lambda d: sikadeer(d, observer),
-        "v1": v1,
-        "v2": v2,
+        "v1": lambda d: v1(d, check_natural=check_natural),
+        "v2": lambda d: v2(d, check_natural=check_natural),
         "v1-capped": lambda d: v1(d, capped=True, observer=observer),
         "v2-fixed": lambda d: v2(d, fixed=True, observer=observer),
     }
