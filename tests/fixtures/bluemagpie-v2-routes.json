@@ -1,0 +1,108 @@
+[
+  {
+    "name": "plain",
+    "text": "早安，臺灣。",
+    "options": {},
+    "frames": [
+      93
+    ],
+    "wav": "247d9a0da549441b4d9b1e1219bfd014e5f0dde1e527bec9b2ce8d7d05f75fb1",
+    "short_tiles": 576
+  },
+  {
+    "name": "n287",
+    "text": "這週末我們提早在車站前面集合，然後搭車去附近的公園散步。",
+    "options": {},
+    "frames": [
+      287
+    ],
+    "wav": "574f89eaf9c8178708aea16bd239e7c96df353b5021b86072fb1c6715e05ca4e",
+    "short_tiles": 192
+  },
+  {
+    "name": "n288",
+    "text": "這週末我們一起在捷運站前面集合，然後搭車去附近的公園散步。",
+    "options": {},
+    "frames": [
+      288
+    ],
+    "wav": "22f05b5f4e67970c2cf567515678109161f3797df01ec2c2377f6c202b1668d6",
+    "short_tiles": 192
+  },
+  {
+    "name": "n289",
+    "text": "星期天我們一起在車站前面集合，然後搭車去附近的公園散步。",
+    "options": {},
+    "frames": [
+      289
+    ],
+    "wav": "f7f009c815b2f2117f79214f0218ecc75f8dd46bb7d2aa31d2e35f22700652f1",
+    "short_tiles": 192
+  },
+  {
+    "name": "n530",
+    "text": "沿著河邊的小路一直往前走，經過一座紅色的小橋之後，右手邊的第一棟白色建築就是我們今天要去參觀的市立圖書館。",
+    "options": {},
+    "frames": [
+      530
+    ],
+    "wav": "13ee51c7bf4925abfcc3970e2c6d9147e7b1aa9a32de6dce9ca3ecf9cd3664db",
+    "short_tiles": 0
+  },
+  {
+    "name": "train",
+    "text": "列車即將進站，請往月臺內側移動。等車門完全打開之後，再依序上車。",
+    "options": {
+      "max_chars": 16,
+      "continuity": true
+    },
+    "frames": [
+      187,
+      327
+    ],
+    "wav": "a9ec5bb53b387e5446d0be22a588d763758b6f001f1516a83ad5d88f41ca7b41",
+    "short_tiles": 768
+  },
+  {
+    "name": "tour",
+    "text": "我們已經來到旅程的最後一站。沿著河邊的小路往前走，經過一座紅色的小橋之後，右手邊的第一棟白色建築就是我們今天要去的圖書館。",
+    "options": {
+      "max_chars": 47,
+      "continuity": true
+    },
+    "frames": [
+      132,
+      602
+    ],
+    "wav": "5a04a17cb33dd71782c1690bb02ece1eb2c358abb726bb0ded722f797c7951b6",
+    "short_tiles": 576
+  },
+  {
+    "name": "train_off",
+    "text": "列車即將進站，請往月臺內側移動。等車門完全打開之後，再依序上車。",
+    "options": {
+      "max_chars": 16,
+      "continuity": false
+    },
+    "frames": [
+      187,
+      177
+    ],
+    "wav": "04e037121f109bbabb72c787bf140785a8513f59a65da334e04f5a6f3512b809",
+    "short_tiles": 1152
+  },
+  {
+    "name": "tour_off",
+    "text": "我們已經來到旅程的最後一站。沿著河邊的小路往前走，經過一座紅色的小橋之後，右手邊的第一棟白色建築就是我們今天要去的圖書館。",
+    "options": {
+      "max_chars": 47,
+      "continuity": false
+    },
+    "frames": [
+      132,
+      470
+    ],
+    "wav": "3f8213d4bfdae663f9b227d950026f7d36275a7c3bd43714cdf25ca4e345abae",
+    "short_tiles": 768
+  }
+]

@@ -4,14 +4,16 @@
 
 ## 使用已轉換的資產
 
-從工作區根目錄執行，指定尚不存在的輸出檔。`--device` 可選 `cpu`、`metal` 或 Metal 4 的 `tensor`。音色取樣預設 CPU。
+從工作區根目錄執行，指定尚不存在的輸出檔。預設 `--device auto` 會先嘗試 Metal 4 TensorOps。文字與聲學管線都能建立時，短矩陣使用 16×32，CPU 音色取樣與文字編碼並行。長矩陣保留原路徑。任一管線無法建立時改試一般 Metal，再回退至 CPU。非 macOS 直接選 CPU。權重、上傳或推論錯誤會直接回報。
+
+`--device cpu` 可重現原本的 CPU 執行方式。指定 `--device metal` 或 `--device tensor` 會固定後端，預設依序取樣和編碼。手動指定 `tensor` 時預設為 64×64。要測試特定分塊、融合、音色並行或 GPU 計時，請明確指定支援的 GPU 後端。JSON 的 `device`、`flow_tile` 和 `timing.voice_overlap` 反映實際選擇，`fallback` 在管線回退時說明原因。音色指定 `--voice-device metal` 時不使用 CPU 並行取樣。
 
 ```sh
-target/release/openformosa-rs tts-v2 --assets .local --device metal \
+target/release/openformosa-rs tts-v2 --assets .local --device auto \
   --text '早安，臺灣。' --output .local/hello-v2.wav
 ```
 
-以下批次範例在 Metal 4 重用已載入的模型，一行一個 JSON 請求。`--flow-tile 16x32` 與 `--overlap-voice` 是選用設定，請依目標硬體驗證。每次測速應固定請求間隔。
+以下批次範例在 Metal 4 重用已載入的模型，一行一個 JSON 請求。`--flow-tile 16x32` 與 `--overlap-voice` 可手動重現自動選到 TensorOps 的設定。每次測速應固定請求間隔。
 
 ```sh
 root="$PWD"

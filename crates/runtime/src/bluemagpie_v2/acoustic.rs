@@ -179,8 +179,28 @@ impl Renderer {
     ) -> Result<Self> {
         let start = Instant::now();
         let e = crate::ops::metal::Metal::speech(tensor, flow_options, output)?;
+        Self::from_metal(
+            bundle,
+            codec,
+            mode,
+            flow_options,
+            output,
+            e,
+            start.elapsed(),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    pub(super) fn from_metal(
+        bundle: &Path,
+        codec: &Path,
+        mode: DecoderMode,
+        flow_options: FlowOptions,
+        output: FlowOutputTile,
+        e: crate::ops::metal::Metal,
+        metal: Duration,
+    ) -> Result<Self> {
         let mut load = RendererLoad {
-            metal: start.elapsed(),
+            metal,
             ..Default::default()
         };
         let backend = format!("metal:{}", e.name());

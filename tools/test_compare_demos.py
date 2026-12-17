@@ -8,6 +8,7 @@ from contextlib import contextmanager, redirect_stdout
 from itertools import pairwise
 from unittest.mock import patch
 
+from reference import check_v2_routes as routes
 from reference import compare_demos as demo
 from reference import flash_profile as flash
 from reference import stage_profile as stages
@@ -202,3 +203,30 @@ class StageProfileTests(unittest.TestCase):
         self.assertEqual(commands, [demo.upstream("v2-fixed", "mps"),
                                     [demo.RUST, "v2-fixed", "metal", tag]])
         self.assertTrue(all(json.loads(s)["variant"] == tag for s in output.getvalue().splitlines()))
+
+
+class V2RouteTests(unittest.TestCase):
+    def test_balanced_positions(self):
+        for names, count in [(["metal", "fast"], 2), (["metal", "tensor", "fast"], 6)]:
+            for j in range(9):
+                orders = [routes.order(names, i, j) for i in range(count)]
+                for column in zip(*orders):
+                    self.assertEqual(Counter(column), Counter(names * (count // len(names))))
+
+    def test_same_duration_cannot_hide_a_wrong_route_or_waveform(self):
+        case = dict(name="tiny", frames=[1], short_tiles=576,
+                    wav=routes.hashlib.sha256(b"audio").hexdigest())
+        timing = dict(voice_overlap=True, flow_frames=[1], flow_tensor_dispatches=592,
+                      flow_small_dispatches=576, synthesis_ms=3.)
+        record = dict(ok=True, watermark="AudioSeal", sample_rate=16000, pad=0, overflow=0,
+                      seed=17, steps=8, cfg=2.5, device="tensor", voice_backend="cpu",
+                      wav={"sha256": case["wav"]}, timing=timing)
+        with patch.object(routes.Path, "read_bytes", return_value=b"audio") as read:
+            path = routes.Path("test.wav")
+            self.assertEqual(routes.check(case, "fast", record, path), 3.)
+            for override in [dict(voice_overlap=False), dict(flow_small_dispatches=0)]:
+                with self.assertRaises(ValueError):
+                    routes.check(case, "fast", record | dict(timing=timing | override), path)
+            read.return_value = b"other"
+            with self.assertRaises(ValueError):
+                routes.check(case, "fast", record, path)

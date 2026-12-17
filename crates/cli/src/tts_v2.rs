@@ -20,6 +20,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Backend {
+    Auto,
     Cpu,
     Metal,
     Tensor,
@@ -36,15 +37,16 @@ pub(super) struct Options {
     /// Root containing the pinned V2 assets, Barbet and converted tables.
     #[arg(long)]
     assets: PathBuf,
-    /// Use metal or tensor explicitly on supported Macs. AudioSeal uses CPU.
-    #[arg(long, value_enum, default_value = "cpu")]
+    /// Auto prefers TensorOps with 16x32 tiles and parallel CPU voice, then Metal, then CPU.
+    /// Explicit devices retain their original settings. AudioSeal uses CPU.
+    #[arg(long, value_enum, default_value = "auto")]
     device: Backend,
     /// Select the speaker prior independently from the acoustic model.
     #[arg(long, value_enum, default_value = "cpu")]
     voice_device: VoiceBackend,
     /// FFN matrix tile for V2 flow. 16x32 uses TensorOps for projections of up to 512 rows.
-    #[arg(long, default_value="64x64",value_parser=["64x64","16x32"])]
-    flow_tile: String,
+    #[arg(long, value_parser=["64x64","16x32"])]
+    flow_tile: Option<String>,
     /// Override the second flow FFN projection only (requires --flow-tile 16x32).
     /// 16x32-long extends 16x32 above 512 rows. Other overrides affect short matrices.
     /// 32x32 requires a multiple of 32 active rows and otherwise uses 16x32.
@@ -265,19 +267,27 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         req.validate()?;
         Some(req)
     };
-    let device = match args.device {
-        Backend::Cpu => Device::Cpu,
-        Backend::Metal => Device::Metal,
-        Backend::Tensor => Device::Tensor,
+    let requested = match args.device {
+        Backend::Auto => None,
+        Backend::Cpu => Some(Device::Cpu),
+        Backend::Metal => Some(Device::Metal),
+        Backend::Tensor => Some(Device::Tensor),
     };
     ensure!(
+        requested.is_some()
+            || (args.flow_tile.is_none() && args.flow_out_tile.is_none() && !args.flow_fuse_silu),
+        "explicit flow tiles or fusion require --device tensor"
+    );
+    ensure!(
         !args.overlap_voice
-            || (device != Device::Cpu && matches!(args.voice_device, VoiceBackend::Cpu)),
+            || (matches!(requested, Some(Device::Metal | Device::Tensor))
+                && matches!(args.voice_device, VoiceBackend::Cpu)),
         "--overlap-voice requires --device metal or tensor and --voice-device cpu"
     );
     ensure!(
-        !args.profile_intervals || device != Device::Cpu,
-        "--profile-intervals requires --device metal or tensor"
+        !(args.profile_intervals || args.profile_flow.is_some())
+            || matches!(requested, Some(Device::Metal | Device::Tensor)),
+        "interval or flow profiling requires --device metal or tensor"
     );
     *code = 3;
     let start = Instant::now();
@@ -286,7 +296,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         VoiceBackend::Metal => VoiceDevice::Metal,
     };
     let flow = FlowOptions {
-        small_tiles: args.flow_tile == "16x32",
+        small_tiles: args.flow_tile.as_deref() == Some("16x32"),
         fuse_silu: args.flow_fuse_silu,
         profile: match args.profile_flow.as_deref() {
             Some("steps") => FlowProfile::Steps,
@@ -302,10 +312,17 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         None => FlowOutputTile::Inherit,
         _ => unreachable!("validated flow output tile"),
     };
-    let mut model = Synthesizer::load_with_flow_output(&args.assets, device, voice, flow, output)?;
+    let (mut model, device, fallback) = match requested {
+        Some(device) => {
+            let mut model =
+                Synthesizer::load_with_flow_output(&args.assets, device, voice, flow, output)?;
+            model.set_voice_overlap(args.overlap_voice)?;
+            (model, device, None)
+        }
+        None => Synthesizer::load_auto(&args.assets, voice)?,
+    };
     model.set_plan_profiling(args.profile_plan);
     model.set_seal_profiling(args.profile_seal);
-    model.set_voice_overlap(args.overlap_voice)?;
     let load = start.elapsed().as_secs_f64() * 1000.;
     let clock = args
         .profile_intervals
@@ -327,8 +344,15 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
             row["seal_threads"] = json!(seal as u8);
         }
         row["load_ms"] = json!(load);
+        if let Some(reason) = &fallback {
+            row["fallback"] = json!(reason);
+        }
         if device == Device::Tensor {
-            row["flow_tile"] = json!(args.flow_tile);
+            row["flow_tile"] = json!(if requested.is_none() || flow.small_tiles {
+                "16x32"
+            } else {
+                "64x64"
+            });
             if effective != FlowOutputTile::Inherit
                 && let Some(tile) = &args.flow_out_tile
             {
@@ -358,6 +382,45 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_backend_is_distinct_from_manual_gpu_controls() {
+        use clap::Parser;
+        let parse = |args: &[&str]| {
+            let cli = crate::Options::try_parse_from(
+                ["openformosa-rs", "tts-v2", "--assets", ".", "--batch"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+            .unwrap();
+            let crate::Command::TtsV2(opts) = cli.command else {
+                unreachable!()
+            };
+            opts
+        };
+        assert!(matches!(parse(&[]).device, Backend::Auto));
+        let manual = parse(&["--device", "tensor"]);
+        assert!(matches!(manual.device, Backend::Tensor));
+        assert!(manual.flow_tile.is_none() && !manual.overlap_voice);
+        for args in [
+            &["--flow-tile", "16x32"][..],
+            &["--flow-out-tile", "16x32-long"],
+            &["--flow-fuse-silu"],
+            &["--device", "cpu", "--overlap-voice"],
+            &[
+                "--device",
+                "metal",
+                "--overlap-voice",
+                "--voice-device",
+                "metal",
+            ],
+            &["--device", "cpu", "--profile-flow", "steps"],
+        ] {
+            let mut code = 0;
+            assert!(run(parse(args), &mut code).is_err());
+            assert_eq!(code, 2, "must reject {args:?} before loading");
+        }
+    }
 
     #[test]
     fn seal_threads_are_numeric_and_per_request() {

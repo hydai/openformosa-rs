@@ -135,7 +135,49 @@ pub struct Synthesizer {
     can_overlap_voice: bool,
 }
 
+#[cfg(target_os = "macos")]
+struct Pipelines {
+    speech: crate::ops::metal::Metal,
+    speech_time: std::time::Duration,
+    text: crate::ops::metal::Metal,
+    text_time: std::time::Duration,
+    tensor: bool,
+    flow: FlowOptions,
+}
+
+#[cfg(target_os = "macos")]
+impl Pipelines {
+    fn prepare(tensor: bool, flow: FlowOptions, output: FlowOutputTile) -> Result<Self> {
+        use crate::ops::metal::Metal;
+        let start = Instant::now();
+        let speech = Metal::speech(tensor, flow, output)?;
+        let speech_time = start.elapsed();
+        let start = Instant::now();
+        let text = Metal::mixed_text(tensor)?;
+        Ok(Self {
+            speech,
+            speech_time,
+            text,
+            text_time: start.elapsed(),
+            tensor,
+            flow,
+        })
+    }
+}
+
 impl Synthesizer {
+    /// Prefer short TensorOps tiles and concurrent CPU voice sampling. Compile
+    /// both pipelines before uploading either graph. Explicit loads stay strict.
+    pub fn load_auto(root: &Path, voice: VoiceDevice) -> Result<(Self, Device, Option<String>)> {
+        Self::load_selected(
+            root,
+            None,
+            voice,
+            FlowOptions::default(),
+            FlowOutputTile::Inherit,
+        )
+    }
+
     pub fn load(root: &Path, device: Device) -> Result<Self> {
         Self::load_with_voice(root, device, VoiceDevice::Cpu)
     }
@@ -165,49 +207,96 @@ impl Synthesizer {
             flow.profile == FlowProfile::Off || device != Device::Cpu,
             "flow profiling requires Metal"
         );
+        Self::load_selected(root, Some(device), voice, flow, output).map(|x| x.0)
+    }
+
+    fn load_selected(
+        root: &Path,
+        requested: Option<Device>,
+        voice: VoiceDevice,
+        flow: FlowOptions,
+        output: FlowOutputTile,
+    ) -> Result<(Self, Device, Option<String>)> {
         let bundle = root.join("magpie-v2-7b54570");
         let decoder = root.join("magpie-v2-decoder");
-        let (speech, weights, (reader, taiwanese)) = thread::scope(|scope| -> Result<_> {
-            let weights = scope.spawn(|| EncoderWeights::open(&root.join("barbet-sft-25f6d3f")));
-            let reader = scope.spawn(|| MandarinReader::load(root, &bundle));
-            let speech = match device {
-                Device::Cpu => Renderer::cpu_with_decoder(&bundle, &decoder, DecoderMode::Preload),
+        let (mut renderer, encoder, (reader, taiwanese), device, fallback) =
+            thread::scope(|scope| -> Result<_> {
+                let weights =
+                    scope.spawn(|| EncoderWeights::open(&root.join("barbet-sft-25f6d3f")));
+                let reader = scope.spawn(|| MandarinReader::load(root, &bundle));
                 #[cfg(target_os = "macos")]
-                Device::Metal | Device::Tensor => Renderer::metal_flow(
-                    &bundle,
-                    &decoder,
-                    device == Device::Tensor,
-                    DecoderMode::Preload,
-                    flow,
-                    output,
-                ),
+                let (pipelines, fallback) = match requested {
+                    None => crate::ops::prefer_tensor(|tensor| {
+                        Pipelines::prepare(
+                            tensor,
+                            FlowOptions {
+                                small_tiles: tensor,
+                                ..flow
+                            },
+                            output,
+                        )
+                    }),
+                    Some(Device::Cpu) => (None, None),
+                    Some(device) => (
+                        Some(Pipelines::prepare(device == Device::Tensor, flow, output)?),
+                        None,
+                    ),
+                };
                 #[cfg(not(target_os = "macos"))]
-                _ => anyhow::bail!("V2 Metal requires macOS"),
-            };
-            let weights = weights
-                .join()
-                .map_err(|_| anyhow::anyhow!("V2 encoder loader panicked"))?;
-            let reader = reader
-                .join()
-                .map_err(|_| anyhow::anyhow!("V2 pronunciation loader panicked"))?;
-            Ok((
-                speech.context("V2 acoustic model")?,
-                weights.context("V2 Barbet encoder")?,
-                reader.context("V2 Mandarin tables")?,
-            ))
-        })?;
-        let mut renderer = speech;
+                let fallback = {
+                    let _ = (flow, output);
+                    ensure!(
+                        matches!(requested, None | Some(Device::Cpu)),
+                        "V2 Metal requires macOS"
+                    );
+                    None::<String>
+                };
+                let cpu = || Renderer::cpu_with_decoder(&bundle, &decoder, DecoderMode::Preload);
+                #[cfg(target_os = "macos")]
+                let (speech, text, device) = if let Some(p) = pipelines {
+                    let device = if p.tensor {
+                        Device::Tensor
+                    } else {
+                        Device::Metal
+                    };
+                    let speech = Renderer::from_metal(
+                        &bundle,
+                        &decoder,
+                        DecoderMode::Preload,
+                        p.flow,
+                        output,
+                        p.speech,
+                        p.speech_time,
+                    );
+                    (speech, Some((p.text, p.text_time)), device)
+                } else {
+                    (cpu(), None, Device::Cpu)
+                };
+                #[cfg(not(target_os = "macos"))]
+                let (speech, device) = (cpu(), Device::Cpu);
+                let weights = weights
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("V2 encoder loader panicked"))?;
+                let reader = reader
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("V2 pronunciation loader panicked"))?;
+                let speech = speech.context("V2 acoustic model")?;
+                let weights = weights.context("V2 Barbet encoder")?;
+                let reader = reader.context("V2 Mandarin tables")?;
+                #[cfg(target_os = "macos")]
+                let encoder = match text {
+                    Some((engine, elapsed)) => {
+                        let backend = format!("metal:{}", engine.name());
+                        weights.build(engine, backend, elapsed, true)?
+                    }
+                    None => weights.cpu_mixed()?,
+                };
+                #[cfg(not(target_os = "macos"))]
+                let encoder = weights.cpu_mixed()?;
+                Ok((speech, encoder, reader, device, fallback))
+            })?;
         renderer.load_timing(&root.join("magpie-v2-timing"))?;
-        let encoder = match device {
-            Device::Cpu => weights.cpu_mixed()?,
-            #[cfg(target_os = "macos")]
-            Device::Metal | Device::Tensor => {
-                weights.metal_mixed_direct(device == Device::Tensor)?
-            }
-            #[cfg(not(target_os = "macos"))]
-            _ => anyhow::bail!("V2 Metal requires macOS"),
-        };
-        Ok(Self {
+        let mut model = Self {
             encoder,
             renderer,
             reader,
@@ -235,7 +324,11 @@ impl Synthesizer {
             profile_seal: false,
             overlap_voice: false,
             can_overlap_voice: device != Device::Cpu && voice == VoiceDevice::Cpu,
-        })
+        };
+        if requested.is_none() && device == Device::Tensor && voice == VoiceDevice::Cpu {
+            model.set_voice_overlap(true)?;
+        }
+        Ok((model, device, fallback))
     }
 
     /// Include per-chunk planning timings in subsequent receipts.

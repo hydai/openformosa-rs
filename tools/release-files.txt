@@ -260,6 +260,7 @@ tests/fixtures/bluemagpie-v2-join.json
 tests/fixtures/bluemagpie-v2-layout.json
 tests/fixtures/bluemagpie-v2-markup.json
 tests/fixtures/bluemagpie-v2-plain.json
+tests/fixtures/bluemagpie-v2-routes.json
 tests/fixtures/bluemagpie-v2-rules.json
 tests/fixtures/bluemagpie-v2-sampling.json
 tests/fixtures/bluemagpie-v2-score.json
@@ -292,6 +293,7 @@ tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
 tools/reference/capture_blackbear.py
 tools/reference/capture_flash.py
+tools/reference/check_v2_routes.py
 tools/reference/compare_demos.py
 tools/reference/convert_bluemagpie.py
 tools/reference/convert_magpie_binding.py

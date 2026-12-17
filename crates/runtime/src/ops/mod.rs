@@ -5,6 +5,50 @@ use std::ops::Range;
 pub(crate) mod cpu;
 pub(crate) mod interval;
 
+/// Only try a different backend while preparing pipelines. Opening artifacts,
+/// uploading weights and inference are deliberately outside this callback.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn prefer_tensor<T>(
+    mut prepare: impl FnMut(bool) -> Result<T>,
+) -> (Option<T>, Option<String>) {
+    match prepare(true) {
+        Ok(ready) => (Some(ready), None),
+        Err(tensor) => match prepare(false) {
+            Ok(ready) => (Some(ready), Some(format!("TensorOps: {tensor}"))),
+            Err(metal) => (None, Some(format!("TensorOps: {tensor}, Metal: {metal}"))),
+        },
+    }
+}
+
+#[test]
+fn automatic_acceleration_only_retries_failed_pipeline_setup() {
+    for (allow_tensor, allow_metal, expected) in [
+        (true, true, Some(true)),
+        (false, true, Some(false)),
+        (false, false, None),
+    ] {
+        let mut calls = vec![];
+        let (ready, reason) = prefer_tensor(|tensor| {
+            calls.push(tensor);
+            anyhow::ensure!(
+                if tensor { allow_tensor } else { allow_metal },
+                "unavailable"
+            );
+            Ok(tensor)
+        });
+        assert_eq!(ready, expected);
+        assert_eq!(reason.is_some(), !allow_tensor);
+        assert_eq!(
+            calls,
+            if allow_tensor {
+                vec![true]
+            } else {
+                vec![true, false]
+            }
+        );
+    }
+}
+
 pub(crate) trait Storage: Sized {
     fn read(&self, range: Range<usize>) -> Vec<f32>;
     fn write(&mut self, values: &[f32]);
