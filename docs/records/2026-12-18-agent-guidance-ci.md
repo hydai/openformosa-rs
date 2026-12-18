@@ -43,7 +43,8 @@ git ls-files | LC_ALL=C sort | diff -u tools/release-files.txt -
 | V10 本機 Rust | 預設與完整功能均納入 MCP | 單測 MCP 有 6 項通過、2 項略過。工作區預設 249 通過、49 略過，完整功能 259 通過、58 略過 | 通過 | 上方 Cargo 命令 |
 | V10 索引 | 即使檔案符合忽略規則，強制加入後仍能判定失敗 | 乾淨索引成功，加入合成檔後工作區檢查成功、索引比對回傳 1 | 通過 | 下方負向測試 |
 | V10 流程與倉庫檢查 | YAML 語法及遠端各檢查通過 | actionlint 成功。`491410f` 尚未加入本紀錄，遠端核對 42 份文件、355 個公開檔案、41 項 Python 測試、178 個套件授權。verify 各步驟成功 | 通過 | [Repository checks](https://github.com/hydai/openformosa-rs/actions/runs/50299458936) |
-| V10 遠端 macOS 排程 | 工作流程變更應啟動 macOS 測試 | `491410f` 已觸發 workspace，要求 `macos-26`。首次檢查時仍在等候 runner，測試結果見作業連結 | 已觸發 | [macOS tests](https://github.com/hydai/openformosa-rs/actions/runs/50299458773) |
+| V10 遠端 macOS | 兩組測試均應與本機結果一致 | `491410f` 在 `macos-26` 預設功能 249 通過、49 略過。安裝 OpenCV 5.1.0 後完整功能 259 通過、58 略過 | 通過 | [macOS tests](https://github.com/hydai/openformosa-rs/actions/runs/50299458773/job/155149496355) |
+| V10 文件分流 | 只有 Markdown 和清單變動時，仍核對公開檔案並略過 macOS 編譯 | `53af67c` 的 push 只觸發 Repository checks，43 份文件、356 個檔案、41 項 Python 測試及 178 個套件授權均通過 | 通過 | [Repository checks](https://github.com/hydai/openformosa-rs/actions/runs/50301613396) |
 
 ### Git 索引負向測試
 
