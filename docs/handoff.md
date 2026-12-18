@@ -18,6 +18,8 @@ Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入�
 
 ## 從乾淨的工作區驗證
 
+依 [AGENTS.md](../AGENTS.md) 選擇與變更相關的檢查。[D113](records/2026-12-18-agent-guidance-ci.md) 將公開檔案、授權、文件、工具與格式檢查放在 [Repository checks](../.github/workflows/checks.yml)。[macOS tests](../.github/workflows/macos.yml) 涵蓋預設功能、OCR 與 MCP。兩者都會在 PR 或推送至 `main` 時執行，若只改 Markdown 和發行清單則略過 macOS。可從 Actions 手動執行任一流程。
+
 需要 Git、Python 3.11 以上與[指定 Rust 工具鏈](../rust-toolchain.toml)。以下從工作區根目錄執行。首次下載依賴後即可離線驗證，不需要模型或登入。
 
 ```sh
@@ -30,7 +32,7 @@ python3 -B tools/cargo_notices.py --check
 python3 -B tools/check_release.py
 ```
 
-安裝 OpenCV 5 與 pkg-config 後可加 `--all-features`。依[模型清單](sources.md)下載後再按各手冊做實機驗證。`--ignored` 測試需要各自指定的輸入，不宜一次全部啟用。
+若最小工具鏈缺少 rustfmt，先執行 `rustup component add rustfmt`。安裝 OpenCV 5 與 pkg-config 後，在上述測試命令加 `--all-features`。CI 不會執行 `--ignored` 案例。實機驗證依[模型清單](sources.md)下載後按各手冊選跑，不宜一次全部啟用。
 
 ## 提交與推送前的檢查
 

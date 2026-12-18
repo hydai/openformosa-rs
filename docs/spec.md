@@ -62,6 +62,8 @@ V1 將通用權重與受限語者分離，輸出 48 kHz。V2 依序處理標記�
 
 [雙語首頁](records/2026-12-18-readme.md)以 `README.md` 提供繁體中文，`README.en.md` 提供英文，首段互連。兩版不使用 emoji，採相同的模型順序、可重跑指令及原始輸出。讀者在首頁就能下載固定版本的 Barbet 並完成第一次推論。首頁只列六個模型的 CPU、GPU 倍率，毫秒數、工作量、對照組與重跑方式集中在[效能報告](benchmarks.md)。
 
+[根目錄指引](../AGENTS.md)按變更範圍列出驗證方式與原生推論、MCP、發行邊界。依 [D113](records/2026-12-18-agent-guidance-ci.md)，PR 與推送至 `main` 都執行[倉庫檢查](../.github/workflows/checks.yml)。工作區掃描及 Git 索引各自比對發行清單。除純 Markdown 或清單變更外，[macOS 測試](../.github/workflows/macos.yml)先跑預設功能，再安裝 OCR 依賴跑完整功能。兩組都涵蓋 MCP，不使用模型權重或服務憑證。
+
 ## S11 原生 MCP
 
 [原生服務](mcp.md)以獨立的 `openformosa-mcp` 執行檔連接 Rust runtime。用戶端以 stdio 啟動一個程序。stdout 只傳 MCP 訊息，診斷送 stderr。`--print-config` 是獨立的設定輸出模式，列出絕對路徑和目前允許的模型後結束。部署範圍見 [D111](decisions.md)。
