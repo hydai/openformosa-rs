@@ -1,0 +1,48 @@
+name: Repository checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # check_release.py scans the working tree using an empty Git index.
+      # Also compare the real index to catch force-added ignored files.
+      - name: Compare tracked files with the release list
+        shell: bash
+        run: git ls-files | LC_ALL=C sort | diff -u tools/release-files.txt -
+
+      - name: Check planning links and traceability
+        run: python3 -B tools/check_plan.py
+
+      - name: Check public files and upstream notices
+        run: python3 -B tools/check_release.py
+
+      - name: Test tools and bilingual READMEs
+        run: python3 -B -m unittest discover -s tools
+
+      - name: Check Rust formatting
+        run: |
+          rustup component add rustfmt
+          cargo fmt --all -- --check
+
+      - name: Verify Cargo notices against locked archives
+        run: |
+          cargo fetch --locked
+          python3 -B tools/cargo_notices.py --check

@@ -1,3 +1,5 @@
+.github/workflows/checks.yml
+.github/workflows/macos.yml
 .gitignore
 AGENTS.md
 Cargo.lock

@@ -1,0 +1,44 @@
+name: macOS tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'tools/release-files.txt'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'tools/release-files.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workspace:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
+      # MCP is outside default-members. Keep the default build independent of OpenCV.
+      - name: Test the workspace including MCP
+        run: cargo test --release --locked --offline --workspace --all-targets
+
+      - name: Install OCR dependencies
+        run: |
+          brew install opencv@5 pkgconf
+          pkg-config --modversion opencv5
+
+      - name: Test all features including OCR
+        run: cargo test --release --locked --offline --workspace --all-targets --all-features
