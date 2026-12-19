@@ -55,6 +55,31 @@ class PrefixTests(unittest.TestCase):
         self.assertEqual(counts["final_shared_audio"], 16)
         self.assertEqual(counts["final_common"], 1)
 
+    def test_no_audio_or_prompt_savings_when_the_previous_update_was_skipped(self):
+        base, candidate = clips()
+        for clip in (base, candidate):
+            for e in clip["events"]:
+                e["checkpointed"] = False
+            # 32 rows followed by a 64-row prefill with a longer suffix.
+            clip["events"][1].update(suffix=30, reused=0, prefill=dict(rows=64))
+        candidate["events"][1]["checkpointed"] = True
+        counts = compare_clip(base, candidate, True, tile_prefix=True)
+        self.assertEqual(counts["checkpoints"], 1)
+        self.assertEqual((counts["hits"], counts["prompt_reused"], counts["audio_reused"]), (0, 0, 0))
+        candidate["events"][1].update(reused=26, prefill=dict(rows=38))
+        with self.assertRaisesRegex(ValueError, "reuse count"):
+            compare_clip(base, candidate, True, tile_prefix=True)
+
+    def test_paced_checkpoint_does_not_survive_a_short_update(self):
+        events = [dict(full_rows=n, rows=8*(i+1), checkpointed=save, reused_rows=reused)
+                  for i, (n, save, reused) in enumerate([
+                      (64, True, 0), (63, False, 0), (65, True, 0), (72, True, 42),
+                      (80, False, 0)])]
+        check_reuse(events, True, tile_prefix=True)
+        events[2]["reused_rows"] = 26
+        with self.assertRaisesRegex(ValueError, "unexpected reused"):
+            check_reuse(events, True, tile_prefix=True)
+
     def test_same_caption_cannot_hide_different_inputs_scores_or_ids(self):
         for key in ("input", "first", "ids", "partial", "committed"):
             a, b = clips()

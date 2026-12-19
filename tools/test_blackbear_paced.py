@@ -163,6 +163,89 @@ class PacedTests(unittest.TestCase):
         self.assertEqual(policies["65"], dict(checkpoints=15, reuse_hits=0, smaller=0,
                                               padded_rows_saved=0))
 
+    def tile_trials(self):
+        control, reuse = self.prefix_pair()
+        paths = [control, reuse, self.root / "tile.jsonl"]
+        for option, path in zip("abc", paths):
+            header, rows = paced.read(control if option == "c" else path)
+            header.update(tile_prefix=option == "c", reuse_prefix=option != "a")
+            for row in rows:
+                saved = False
+                for e in row["events"]:
+                    full = e["prompt"] + e["rows"] + e["suffix"]
+                    keep = not e["final"] and (option == "b" or (option == "c" and full >= 64))
+                    e["checkpointed"] = keep
+                    e["reused"] = e["common"] if saved and keep else 0
+                    e["prefill"]["rows"] = full - e["reused"]
+                    saved = keep
+            save(path, [header, *rows])
+            for turn in ("1", "2"):
+                tag = option + turn
+                trial = self.files[tag]
+                trial[0].update(tile_prefix=option == "c", reuse_prefix=option != "a", int8_mlp=False)
+                for clip, diag in zip(trial[1:], reversed(rows), strict=True):
+                    for event, e in zip(clip["events"], diag["events"], strict=True):
+                        event.update(int8_mlp_calls=0, reused_rows=e["reused"],
+                                     checkpointed=e["checkpointed"],
+                                     full_rows=e["prefill"]["rows"] + e["reused"])
+                save(self.root / f"{tag}.jsonl", trial)
+        return paths
+
+    def test_tile_savings_use_independent_controls_and_keep_first_saves_separate(self):
+        report = paced.analyze(self.reference, self.root, self.baseline, tile_trials=self.tile_trials())
+        self.assertEqual(report["runs"]["b1"]["checkpoints"], 60)
+        self.assertEqual(report["runs"]["c2"]["checkpoints"], 30)
+        self.assertEqual(report["runs"]["c1"]["reuse_hits"], 15)
+        self.assertEqual(report["candidates"]["tile_prefix"]["partial"]["repeat_delta_ms"], 3)
+        pair = report["candidates"]["tile_vs_reuse"]
+        self.assertEqual(pair["partial"]["repeat_delta_ms"], 5)
+        self.assertEqual(pair["partial"]["saved_ms"], [-24, -10])
+        self.assertFalse(pair["partial"]["passed"])
+        self.assertEqual(pair["final"]["saved_ms"], [-48, -20])
+        groups = pair["groups"]
+        self.assertEqual({k: g["events"] for k, g in groups.items()},
+                         dict(skip=30, save=15, reuse=15))
+        self.assertEqual(groups["skip"]["service"]["saved_ms"], [-720, -300])
+        # All 60 events in A1 tie at P95. Count even the clips that would skip saving.
+        tail = report["runs"]["a1"]["partial"]["at_or_above_p95"]
+        self.assertEqual(tail["by_tile_decision"], dict(skip=30, save=15, reuse=15))
+        self.assertEqual(tail["steps_range"], [1, 2])
+        self.assertEqual(tail["blocked"], 0)
+        self.assertEqual(pair["distinct_tail_events"], 60)
+        self.assertEqual(pair["distinct_mixed_tail_events"], 0)
+
+    def test_reject_wrong_checkpoint_policy_or_diagnostic_variant(self):
+        paths = self.tile_trials()
+        with self.assertRaisesRegex(ValueError, "wrong checkpoint diagnostics"):
+            paced.analyze(self.reference, self.root, tile_trials=paths[::-1])
+        with self.assertRaisesRegex(ValueError, "wrong backend or candidate"):
+            paced.analyze(self.reference, self.root)
+        self.files["c2"][0]["tile_prefix"] = False
+        save(self.root / "c2.jsonl", self.files["c2"])
+        with self.assertRaisesRegex(ValueError, "wrong backend or candidate"):
+            paced.analyze(self.reference, self.root, tile_trials=paths)
+
+    def test_reject_changed_checkpoint_counts_or_input_even_if_captions_match(self):
+        paths = self.tile_trials()
+        trial = self.files["c1"]
+        for index, field, bad, message in (
+                (0, "checkpointed", False, "checkpoint decision"),
+                (1, "reused_rows", 0, "unexpected reused"),
+                (1, "full_rows", 66, "checkpoint work"),
+                (2, "checkpointed", True, "checkpoint decision")):
+            event = trial[-1]["events"][index]
+            previous, event[field] = event[field], bad
+            save(self.root / "c1.jsonl", trial)
+            with self.subTest(field=field, index=index), self.assertRaisesRegex(ValueError, message):
+                paced.analyze(self.reference, self.root, tile_trials=paths)
+            event[field] = previous
+        save(self.root / "c1.jsonl", trial)
+        header, rows = paced.read(paths[2])
+        rows[0]["events"][1]["first"] = "changed"
+        save(paths[2], [header, *rows])
+        with self.assertRaisesRegex(ValueError, "changed first"):
+            paced.analyze(self.reference, self.root, tile_trials=paths)
+
     def test_skipping_an_update_and_changing_clips_both_clear_the_checkpoint(self):
         clips = [[(64, 0), (56, 0), (72, 1), (80, 1)], [(64, 0)]]
         self.assertEqual(paced.checkpoint_counts(clips, 64, 64),

@@ -169,9 +169,18 @@ fn trim_loop(ids: &mut Vec<u32>) -> bool {
     false
 }
 
+#[derive(Default)]
+pub(super) struct Prefill {
+    pub reused: usize,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub rows: usize,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub saved: bool,
+}
+
 pub(super) struct Prediction {
     pub text: String,
-    pub reused_rows: usize,
+    pub prefill: Prefill,
     pub timing: Timing,
     pub steps: usize,
     #[cfg(test)]
@@ -183,7 +192,7 @@ pub(super) struct Prediction {
 pub(super) struct Prompt<'a> {
     pub instruction: &'a str,
     pub answer: &'a str,
-    pub reuse_audio: bool,
+    pub prefix: super::PrefixPolicy,
 }
 
 /// Call after checking finite scores. Only real tokens participate and the
@@ -218,7 +227,7 @@ pub(super) fn decode(
     let Prompt {
         instruction,
         answer,
-        reuse_audio,
+        prefix,
     } = prompt;
     let (first, last) = token_parts(&model.artifact, instruction, answer)?;
     let mut input = model.artifact.embeddings(&first)?;
@@ -226,15 +235,19 @@ pub(super) fn decode(
     input.extend_from_slice(audio);
     let boundary = input.len();
     input.extend(model.artifact.embeddings(&last)?);
+    let rows = input.len() / HIDDEN;
     ensure!(
-        input.len() / HIDDEN + limit - 1 <= work.capacity,
+        rows + limit - 1 <= work.capacity,
         "BlackBear decoder context exceeded"
     );
-    if reuse_audio {
-        work.begin_caption(&input[..boundary], last.len())?;
+    // The projection covers the entire prompt, including the text suffix.
+    // Only the prefix ending at the audio boundary can be checkpointed.
+    let _saved = if prefix.save(rows) {
+        work.begin_caption(&input[..boundary], last.len())?
     } else {
         work.reset();
-    }
+        false
+    };
     let reused_rows = work.position();
     let mut logits = measure_call(work, profile.as_deref_mut(), |w| {
         w.push_embeddings(&input[reused_rows * HIDDEN..])
@@ -273,7 +286,13 @@ pub(super) fn decode(
     }
     Ok(Prediction {
         text,
-        reused_rows,
+        prefill: Prefill {
+            reused: reused_rows,
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            rows,
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            saved: _saved,
+        },
         steps,
         timing: work.timing(),
         #[cfg(test)]

@@ -1,4 +1,4 @@
-"""Compare six paced BlackBear trials, optionally grouping by D117 prefill sizes."""
+"""Compare six paced BlackBear trials for INT8 and reuse, or for two checkpoint policies."""
 
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ else:
 # Both candidates share the same unmodified first and last FP32 controls.
 ORDER = ("a1", "b1", "c1", "c2", "b2", "a2")
 OPTIONS = {"b": "int8_mlp", "c": "reuse_prefix"}
+CHECKPOINT_OPTIONS = {"b": "reuse_prefix", "c": "tile_prefix"}
 
 
 def by_event(rows):
@@ -51,11 +52,13 @@ def describe(header, rows):
         reused_rows=sum(e["reused_rows"] for e in events),
         reuse_hits=sum(e["reused_rows"] > 0 for e in events),
     )
+    if "tile_prefix" in header:
+        report["checkpoints"] = sum(e["checkpointed"] for e in events)
     return report
 
 
-def comparison(reports, option, event):
-    a1, a2 = (reports["a" + turn][event] for turn in ("1", "2"))
+def comparison(reports, option, event, control="a"):
+    a1, a2 = (reports[control + turn][event] for turn in ("1", "2"))
     b1, b2 = (reports[option + turn][event] for turn in ("1", "2"))
     noise = abs(a1["p95_ns"] - a2["p95_ns"])
     savings = [a["p95_ns"] - b["p95_ns"] for a, b in ((a1, b1), (a2, b2))]
@@ -65,9 +68,9 @@ def comparison(reports, option, event):
                 saved_ms=[v / bp.PER_MS for v in savings], late_delta=late_delta)
 
 
-def paired_times(times, option, units_per_ms):
+def paired_times(times, option, units_per_ms, control="a"):
     """Compare identical events in each direction, preserving native timing units."""
-    pairs = [(times["a" + turn], times[option + turn]) for turn in ("1", "2")]
+    pairs = [(times[control + turn], times[option + turn]) for turn in ("1", "2")]
     return dict(saved_ms=[(sum(a) - sum(b)) / units_per_ms for a, b in pairs],
                 wins=[sum(x > y for x, y in zip(a, b, strict=True)) for a, b in pairs])
 
@@ -107,6 +110,19 @@ def checkpoint_counts(clips, min_rows, tile):
     return dict(checkpoints=saves, reuse_hits=hits, smaller=smaller, padded_rows_saved=blocks * tile)
 
 
+def group_times(runs, positions, control="a"):
+    """Pair complete service and decoder GPU times only at matching clip/event slots."""
+    stats = dict(events=len(positions))
+    for field, section, metric, units in (("service", "delays", "service", bp.PER_MS),
+                                           ("decoder_gpu", "decoder", "gpu_ms", 1)):
+        times = {tag: [runs[tag][slot]["events"][i][section][metric] for slot, i in positions]
+                 for tag in (control + "1", "c1", "c2", control + "2")}
+        stats[field] = paired_times(times, "c", units, control)
+        drift = sum(times[control + "1"]) - sum(times[control + "2"])
+        stats[field]["repeat_delta_ms"] = abs(drift) / units
+    return stats
+
+
 def prefix_groups(paths, runs, device, tensor_ops, revision):
     """D117 supplies row counts only. Every time below is from a paced run."""
     tile = prefill_tile_rows(tensor_ops)
@@ -115,6 +131,7 @@ def prefix_groups(paths, runs, device, tensor_ops, revision):
     def by_name(path, reuse):
         header, rows = read(path)
         check(header["device"] == device and header["revision"] == revision
+              and header.get("tile_prefix", False) is False
               and header["tensor_ops"] is tensor_ops and header["reuse_prefix"] is reuse,
               "wrong prefix backend or variant")
         check(len(rows) == len(expected) and captions(rows) == expected,
@@ -149,19 +166,75 @@ def prefix_groups(paths, runs, device, tensor_ops, revision):
     result = {}
     for key, positions in sorted(groups.items()):
         stats = dict(events=len(positions), padded_rows_saved=sum(b * tile for _, _, b in positions))
-        for field, section, metric, units in (("service", "delays", "service", bp.PER_MS),
-                                               ("decoder_gpu", "decoder", "gpu_ms", 1)):
-            times = {tag: [runs[tag][slot]["events"][i][section][metric] for slot, i, _ in positions]
-                     for tag in ("a1", "c1", "c2", "a2")}
-            stats[field] = paired_times(times, "c", units)
-            stats[field]["repeat_delta_ms"] = abs(sum(times["a1"]) - sum(times["a2"])) / units
+        stats.update(group_times(runs, [(slot, i) for slot, i, _ in positions]))
         result[str(key) if key < 3 else "3+"] = stats
     # A full tile may be worth saving before the next audio packet crosses it.
     policies = {str(n): checkpoint_counts(clips, n, tile) for n in (1, tile, tile + 1)}
     return dict(tile_rows=tile, groups=result, simulated_min_rows=policies)
 
 
-def analyze(reference, directory, baseline=None, prefix_pair=None):
+def tile_analysis(paths, runs, reports, device, revision):
+    """Verify the three independent diagnostic traces before comparing timed checkpoint choices."""
+    diagnostics = {}
+    expected = captions(runs["a1"])
+    for option, path in zip("abc", paths, strict=True):
+        header, rows = read(path)
+        check(header["device"] == device and header["revision"] == revision
+              and header["tensor_ops"] is True and header.get("tile_prefix") is (option == "c")
+              and header["reuse_prefix"] is (option != "a"), "wrong checkpoint diagnostics")
+        check(len(rows) == len(expected) and captions(rows) == expected, "changed diagnostic captions")
+        diagnostics[option] = {r["name"]: r for r in rows}
+
+    groups = {}
+    for slot, row in enumerate(runs["a1"]):
+        base, always, tile = (diagnostics[key][row["name"]] for key in "abc")
+        compare_clip(base, always, True)
+        compare_clip(base, tile, True, tile_prefix=True)
+        for i, original in enumerate(base["events"]):
+            full = original["prefill"]["rows"]
+            for tag, clips in runs.items():
+                measured = clips[slot]["events"][i]
+                diag = diagnostics[tag[0]][row["name"]]["events"][i]
+                check(measured.get("full_rows") == full
+                      and measured["checkpointed"] is diag.get("checkpointed")
+                      and measured["reused_rows"] == diag["reused"]
+                      and measured["encoder"]["tensor_dispatches"] == diag["encoder_tensor"]
+                      and measured["decoder"]["tensor_dispatches"] == diag["decoder_tensor"],
+                      "checkpoint work differs from diagnostics")
+            if not original["final"]:
+                event = tile["events"][i]
+                phase = "reuse" if event["reused"] else "save" if event["checkpointed"] else "skip"
+                groups.setdefault(phase, []).append((slot, i))
+    # Classify every arm by the same C decision for that event. Include ties
+    # at the measured P95; never pool latencies across different processes.
+    distinct = set()
+    for tag, clips in runs.items():
+        threshold = reports[tag]["partial"]["p95_ns"]
+        tail = []
+        counts = {}
+        for name, positions in groups.items():
+            counts[name] = 0
+            for slot, i in positions:
+                event = clips[slot]["events"][i]
+                if event["delays"]["delivery"] >= threshold:
+                    distinct.add((clips[slot]["name"], i))
+                    counts[name] += 1
+                    tail.append(event)
+        steps = [e["steps"] for e in tail]
+        reports[tag]["partial"]["at_or_above_p95"] = dict(
+            by_tile_decision=counts, steps_range=[min(steps), max(steps)],
+            blocked=sum(e["delays"]["busy"] > 0 for e in tail))
+    return dict(partial=comparison(reports, "c", "partial", "b"),
+                final=comparison(reports, "c", "final", "b"),
+                groups={name: group_times(runs, positions, "b") for name, positions in groups.items()},
+                distinct_tail_events=len(distinct),
+                distinct_mixed_tail_events=sum(name.startswith("mixed-") for name, _ in distinct))
+
+
+def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None):
+    tile = tile_trials is not None
+    check(not (tile and prefix_pair is not None), "select one comparison")
+    options = CHECKPOINT_OPTIONS if tile else OPTIONS
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -180,13 +253,17 @@ def analyze(reference, directory, baseline=None, prefix_pair=None):
     signatures, reports, runs = {}, {}, {}
     for tag in ORDER:
         header, rows = read(directory / f"{tag}.jsonl")
+        variant = options.get(tag[0])
         current = header["device"], header["tensor_ops"]
         check(header["trial"] == "PacedOnce" and header["profile"] is False
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
               and header["prefetch_kv"] is False
-              and header["int8_mlp"] is (tag[0] == "b")
-              and header["reuse_prefix"] is (tag[0] == "c"), "wrong backend or candidate")
+              and header["int8_mlp"] is (variant == "int8_mlp")
+              and header["reuse_prefix"] is (variant in ("reuse_prefix", "tile_prefix"))
+              and header.get("tile_prefix", False) is (variant == "tile_prefix")
+              and (not tile or (header["tensor_ops"] and "tile_prefix" in header)),
+              "wrong backend or candidate")
         settings = current
         check(header["reference"] == digest and header["revision"] == card["revision"],
               "reference mismatch")
@@ -210,12 +287,14 @@ def analyze(reference, directory, baseline=None, prefix_pair=None):
         reports[tag] = describe(header, rows)
 
     results = {}
-    for option, name in OPTIONS.items():
+    for option, name in options.items():
         results[name] = dict(partial=comparison(reports, option, "partial"),
                              final=comparison(reports, option, "final"),
                              partial_service=service_groups(runs, option))
     if prefix_pair is not None:
         results["reuse_prefix"]["tiles"] = prefix_groups(prefix_pair, runs, *settings, card["revision"])
+    if tile:
+        results["tile_vs_reuse"] = tile_analysis(tile_trials, runs, reports, settings[0], card["revision"])
     return dict(reference=digest, revision=card["revision"], checked_d114=baseline is not None,
                 device=settings[0], tensor_ops=settings[1], runs=reports, candidates=results)
 
@@ -224,9 +303,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--baseline", type=Path, help="also verify output against D114 paced logs")
-    parser.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
-                        help="group paced savings by row tiles using matching D117 logs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
+                      help="group paced savings by row tiles using matching D117 logs")
+    mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
+                      help="D121: B always saves, C saves at 64 rows. Verify all three diagnostic logs")
     parser.add_argument("directory", type=Path, help="a1, b1, c1, c2, b2, a2 JSONL files")
     args = parser.parse_args()
-    print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline, args.prefix_pair),
+    print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
+                             args.prefix_pair, args.tile_trials),
                      indent=2, allow_nan=False))

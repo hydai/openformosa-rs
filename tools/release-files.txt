@@ -236,6 +236,7 @@ docs/records/2026-12-19-blackbear-profile.md
 docs/records/2026-12-19-blackbear-quant.md
 docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
+docs/records/2026-12-19-blackbear-tile-prefix.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md

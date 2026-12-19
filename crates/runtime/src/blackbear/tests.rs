@@ -10,6 +10,21 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[test]
+fn checkpoint_threshold_includes_the_first_full_tile() {
+    for (rows, save) in [
+        (32, false),
+        (63, false),
+        (64, true),
+        (65, true),
+        (256, true),
+    ] {
+        assert!(!PrefixPolicy::Off.save(rows));
+        assert!(PrefixPolicy::Always.save(rows));
+        assert_eq!(PrefixPolicy::FullTile.save(rows), save);
+    }
+}
+
 fn metric(x: &[f32], folder: &Path, name: &str, field: &str, row: &Value) -> Result<Value> {
     let meta = &row[field];
     let path = folder.join(format!("{name}.{field}"));
@@ -212,7 +227,17 @@ fn audio_prefix_parity() -> Result<()> {
     parity(&["metal", "metal4"], DecodeKernel::AudioPrefix)
 }
 
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn tile_prefix_parity() -> Result<()> {
+    check_parity(&["metal4"], DecodeKernel::AudioPrefix, true)
+}
+
 fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
+    check_parity(devices, kernel, false)
+}
+
+fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()> {
     let dir = path("BLACKBEAR_TEST_DIR", "ice-v2");
     let fixture: Value = serde_json::from_slice(&fs::read(dir.join("reference.json"))?)?;
     ensure!(
@@ -241,6 +266,7 @@ fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
         DecodeKernel::Standard => "",
         DecodeKernel::Prefetch => "prefetch-",
         DecodeKernel::Int8Mlp => "int8-mlp-",
+        DecodeKernel::AudioPrefix if tile => "tile-prefix-",
         DecodeKernel::AudioPrefix => "prefix-",
     };
     let path = dir.join(format!("{tag}native-{epoch}.jsonl"));
@@ -258,6 +284,12 @@ fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
         let snapshot = snapshot(&dir, &fixture)?;
         let model = if device == "cpu" {
             Model::cpu(snapshot)?
+        } else if tile {
+            ensure!(
+                device == "metal4" && kernel == DecodeKernel::AudioPrefix,
+                "wrong tile backend"
+            );
+            Model::metal_tile_prefix(snapshot)?
         } else if kernel == DecodeKernel::AudioPrefix {
             Model::metal_prefix(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Int8Mlp {

@@ -200,7 +200,8 @@ impl Session<'_> {
 
     // The BlackBear caller owns the complete input and guards the logical
     // context limit before skipping rows. No generated ID is ever reusable.
-    fn begin_caption(&mut self, prefix: &[f32], suffix: usize) -> Result<()> {
+    // A new checkpoint can be prepared even when there were no rows to reuse.
+    fn begin_caption(&mut self, prefix: &[f32], suffix: usize) -> Result<bool> {
         ensure!(
             matches!(self.state, State::Ready | State::Finished)
                 && prefix.len().is_multiple_of(HIDDEN)
@@ -211,10 +212,11 @@ impl Session<'_> {
             self.position = past;
             self.timing = Timing::default();
             self.state = State::Ready;
+            Ok(true)
         } else {
             self.reset();
+            Ok(false)
         }
-        Ok(())
     }
     fn push_embeddings(&mut self, data: &[f32]) -> Result<Vec<f32>> {
         self.active()?;

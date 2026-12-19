@@ -87,6 +87,10 @@ struct Args {
     /// Keep the exact instruction and audio prefix between incremental events.
     #[arg(long, conflicts_with_all = ["int8_mlp", "prefetch_kv"])]
     reuse_prefix: bool,
+    /// D121 paced comparison. Start saving at 64 full prefill rows.
+    #[cfg(feature = "blackbear-validation")]
+    #[arg(long, requires_all = ["reuse_prefix", "tensor_ops"], conflicts_with = "profile")]
+    tile_prefix: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -244,6 +248,12 @@ fn run(
                 "reused_rows":session.last_reused_rows(),
                 "partial":sha256(e.partial.as_bytes()),"committed":sha256(e.committed.as_bytes()),
                 "decoder":e.decoder_timing,"encoder":e.encoder_timing});
+            #[cfg(feature = "blackbear-validation")]
+            {
+                let (rows, saved) = session.last_prefill();
+                event["full_rows"] = json!(rows);
+                event["checkpointed"] = json!(saved);
+            }
             if let Some(p) = session.last_profile() {
                 ensure!(p.calls.len() == e.decoder_steps, "decoder profile mismatch");
                 event["profile"] = json!(p);
@@ -258,26 +268,17 @@ fn run(
     )
 }
 
-fn main() -> Result<()> {
-    let args = Args::parse();
-    let raw = fs::read(&args.reference)?;
-    let card: Value = serde_json::from_slice(&raw)?;
-    let clips = inputs(&args, &card)?;
-    let mut file = File::create_new(&args.output)?;
-    let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    let start = Instant::now();
-    let snapshot = Snapshot::open(&args.model)?;
-    let verified = start.elapsed();
-    ensure!(
-        !args.reuse_prefix || args.trial != Trial::Whole,
-        "--reuse-prefix requires streaming"
-    );
-    let model = if args.reuse_prefix {
-        Model::metal_prefix(snapshot, args.tensor_ops)?
+fn load_model(args: &Args, snapshot: Snapshot) -> Result<Model> {
+    #[cfg(feature = "blackbear-validation")]
+    if args.tile_prefix {
+        return Model::metal_tile_prefix(snapshot);
+    }
+    if args.reuse_prefix {
+        Model::metal_prefix(snapshot, args.tensor_ops)
     } else if args.int8_mlp {
-        Model::metal_int8(snapshot, args.tensor_ops)?
+        Model::metal_int8(snapshot, args.tensor_ops)
     } else if args.prefetch_kv {
-        Model::metal_prefetch(snapshot, args.tensor_ops)?
+        Model::metal_prefetch(snapshot, args.tensor_ops)
     } else {
         Model::metal(
             snapshot,
@@ -286,8 +287,30 @@ fn main() -> Result<()> {
                 split_k: false,
                 tensor_ops: args.tensor_ops,
             },
-        )?
-    };
+        )
+    }
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    ensure!(
+        !args.reuse_prefix || args.trial != Trial::Whole,
+        "--reuse-prefix requires streaming"
+    );
+    #[cfg(feature = "blackbear-validation")]
+    ensure!(
+        !args.tile_prefix || args.trial == Trial::PacedOnce,
+        "--tile-prefix requires --trial paced-once"
+    );
+    let raw = fs::read(&args.reference)?;
+    let card: Value = serde_json::from_slice(&raw)?;
+    let clips = inputs(&args, &card)?;
+    let mut file = File::create_new(&args.output)?;
+    let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let start = Instant::now();
+    let snapshot = Snapshot::open(&args.model)?;
+    let verified = start.elapsed();
+    let model = load_model(&args, snapshot)?;
     let ready = start.elapsed();
     let make = |lang: &str, mode| {
         let mut session = model.session(
@@ -315,16 +338,19 @@ fn main() -> Result<()> {
     // All in-process latencies are measured with the monotonic clock.
     let clock_unix_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let clock = Instant::now();
-    writeln!(
-        file,
-        "{}",
-        json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
+    let header = json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
         "revision":card["revision"],"device":model.backend(),"tensor_ops":args.tensor_ops,
         "profile":args.profile,"prefetch_kv":args.prefetch_kv,"int8_mlp":args.int8_mlp,
         "reuse_prefix":args.reuse_prefix,
         "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
-        "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?})
-    )?;
+        "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?});
+    #[cfg(feature = "blackbear-validation")]
+    let header = {
+        let mut header = header;
+        header["tile_prefix"] = json!(args.tile_prefix);
+        header
+    };
+    writeln!(file, "{header}")?;
     let mut base_ns = 0;
     let mut mismatches = 0;
     for round in 0..args.trial.rounds() {
@@ -376,6 +402,39 @@ fn main() -> Result<()> {
     }
     ensure!(mismatches == 0, "{mismatches} final mismatches");
     Ok(())
+}
+
+#[test]
+fn tile_experiment_is_opt_in_and_tensor_only() {
+    let parse = |flags: &[&str]| {
+        Args::try_parse_from(
+            [
+                "blackbear_stream",
+                "--trial",
+                "paced-once",
+                "--model",
+                "m",
+                "--audio",
+                "a",
+                "--reference",
+                "r",
+                "--output",
+                "o",
+                "--tile-prefix",
+            ]
+            .into_iter()
+            .chain(flags.iter().copied()),
+        )
+    };
+    assert_eq!(
+        parse(&["--reuse-prefix", "--tensor-ops"]).is_ok(),
+        cfg!(feature = "blackbear-validation")
+    );
+    assert!(parse(&["--reuse-prefix"]).is_err());
+    assert!(parse(&["--tensor-ops"]).is_err());
+    for flag in ["--profile", "--int8-mlp", "--prefetch-kv"] {
+        assert!(parse(&["--reuse-prefix", "--tensor-ops", flag]).is_err());
+    }
 }
 
 #[test]

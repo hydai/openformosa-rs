@@ -7,6 +7,7 @@ description = "Native inference CLI for OpenFormosa models on Apple silicon"
 
 [features]
 ocr = ["openformosa-rs-runtime/ocr"]
+blackbear-validation = ["openformosa-rs-runtime/blackbear-validation"]
 
 [dependencies]
 anyhow.workspace = true

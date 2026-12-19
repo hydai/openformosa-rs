@@ -35,6 +35,7 @@ fn clip(session: &mut Session<'_>, pcm: &[i16]) -> Result<Vec<Value>> {
     let mut previous = Vec::new();
     let mut previous_audio = 0;
     let mut previous_prompt = 0;
+    let mut saved = false;
     for index in 0..=chunks.len() {
         let eof = index == chunks.len();
         let (prompt, answer) = if eof {
@@ -80,18 +81,21 @@ fn clip(session: &mut Session<'_>, pcm: &[i16]) -> Result<Vec<Value>> {
         );
         let prefill = &profile.calls[0];
         let reused = session.last_reused_rows();
+        let keep = !eof
+            && match session.model.prefix {
+                PrefixPolicy::Off => false,
+                PrefixPolicy::Always => true,
+                PrefixPolicy::FullTile => rows >= 64,
+            };
         ensure!(
-            reused
-                == if session.model.reuse_prefix && !eof {
-                    common
-                } else {
-                    0
-                }
+            session.last_prefill() == (rows, keep)
+                && reused == if saved && keep { common } else { 0 }
                 && prefill.rows + reused == rows,
             "wrong prefix length on event {index}"
         );
+        saved = keep;
         events.push(json!({
-            "reused":reused,
+            "reused":reused,"checkpointed":saved,
             "final":eof, "steps":event.decoder_steps, "rows":event.audio_rows,
             "prompt":prompt_rows, "suffix":last.len(), "common":common, "shared_audio":shared_audio,
             "input":digest(input, f32::to_le_bytes), "first":digest(scores, f32::to_le_bytes),
@@ -108,9 +112,11 @@ fn clip(session: &mut Session<'_>, pcm: &[i16]) -> Result<Vec<Value>> {
     Ok(events)
 }
 
-fn experiment(tensor_ops: bool, reuse: bool) -> Result<()> {
+fn experiment(tensor_ops: bool, policy: PrefixPolicy) -> Result<()> {
     let (local, card, _) = fixture()?;
-    let dir = local.join("d117");
+    let tile = policy == PrefixPolicy::FullTile;
+    let reuse = policy != PrefixPolicy::Off;
+    let dir = local.join(if tile { "d121" } else { "d117" });
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let tag = if tensor_ops { "m4" } else { "metal" };
@@ -118,7 +124,10 @@ fn experiment(tensor_ops: bool, reuse: bool) -> Result<()> {
     let mut out = fs::File::create_new(dir.join(&name))?;
     let start = Instant::now();
     let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
-    let model = if reuse {
+    let model = if tile {
+        ensure!(tensor_ops, "tile experiment requires TensorOps");
+        Model::metal_tile_prefix(snapshot)?
+    } else if reuse {
         Model::metal_prefix(snapshot, tensor_ops)?
     } else {
         Model::metal(
@@ -144,7 +153,7 @@ fn experiment(tensor_ops: bool, reuse: bool) -> Result<()> {
     let setup_ms = start.elapsed().as_secs_f64() * 1e3;
     eprintln!("{}: {name}", model.backend());
     let header = json!({"revision":card["revision"],"device":model.backend(),
-        "tensor_ops":tensor_ops,"setup_ms":setup_ms,"reuse_prefix":reuse});
+        "tensor_ops":tensor_ops,"setup_ms":setup_ms,"reuse_prefix":reuse,"tile_prefix":tile});
     writeln!(out, "{header}")?;
     let cases = card["cases"].as_object().context("missing cases")?;
     ensure!(cases.len() == 30, "need the D114 corpus");
@@ -167,25 +176,31 @@ fn experiment(tensor_ops: bool, reuse: bool) -> Result<()> {
 #[test]
 #[ignore = "D114 local speech, authorized BlackBear FP32 and Metal 4"]
 fn tensor() -> Result<()> {
-    experiment(true, false)
+    experiment(true, PrefixPolicy::Off)
 }
 
 #[test]
 #[ignore = "D114 local speech, authorized BlackBear FP32 and Metal 4"]
 fn tensor_prefix() -> Result<()> {
-    experiment(true, true)
+    experiment(true, PrefixPolicy::Always)
+}
+
+#[test]
+#[ignore = "D114 local speech, authorized BlackBear FP32 and Metal 4"]
+fn tensor_tile_prefix() -> Result<()> {
+    experiment(true, PrefixPolicy::FullTile)
 }
 
 #[test]
 #[ignore = "D114 local speech, authorized BlackBear FP32 and Metal"]
 fn metal() -> Result<()> {
-    experiment(false, false)
+    experiment(false, PrefixPolicy::Off)
 }
 
 #[test]
 #[ignore = "D114 local speech, authorized BlackBear FP32 and Metal"]
 fn metal_prefix() -> Result<()> {
-    experiment(false, true)
+    experiment(false, PrefixPolicy::Always)
 }
 
 #[test]
@@ -194,11 +209,13 @@ fn checkpoint_state() -> Result<()> {
     // Include multiple partials per push and cross the 256-row prefill chunk.
     // Do not derive a checkpoint from generated text.
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local");
-    for tensor_ops in [false, true] {
-        let model = Model::metal_prefix(
-            Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?,
-            tensor_ops,
-        )?;
+    for (tensor_ops, tile) in [(false, false), (true, false), (true, true)] {
+        let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
+        let model = if tile {
+            Model::metal_tile_prefix(snapshot)?
+        } else {
+            Model::metal_prefix(snapshot, tensor_ops)?
+        };
         let mut baseline = model.decoder.session(MAX_CONTEXT, 256)?;
         let mut session = model.session(
             Options {
@@ -222,22 +239,45 @@ fn checkpoint_state() -> Result<()> {
             Mode::Incremental,
         )?;
         let mut prior = 0;
+        let mut checkpoints = 0;
+        let first_save = if tile { 5 } else { 1 };
         for i in 1..=CAPACITY / CHUNK {
             if matches!(i, 2 | 31) {
-                neighbor.push(&[0; CHUNK])?;
+                let n = if i == 2 { first_save } else { 1 };
+                neighbor.push(&vec![0; n * CHUNK])?;
                 ensure!(
-                    neighbor.last_reused_rows() == if i == 2 { 0 } else { header + 8 },
+                    neighbor.last_prefill().1
+                        && neighbor.last_reused_rows()
+                            == if i == 2 { 0 } else { header + first_save * 8 },
                     "shared checkpoint between streams"
                 );
             }
             let e = session.push(&packet)?.pop().context("missing event")?;
             let end = header + e.audio_rows;
+            let input = &session.last_profile().unwrap().input;
+            let rows = input.len() / HIDDEN;
+            let keep = !tile || rows >= 64;
             ensure!(
-                session.last_reused_rows() == prior,
+                session.last_prefill() == (rows, keep)
+                    && session.last_reused_rows() == if keep { prior } else { 0 },
                 "unexpected resume at {i}"
             );
-            prior = end;
-            let input = &session.last_profile().unwrap().input;
+            prior = if keep { end } else { 0 };
+            if matches!(i, 1 | 2 | 4 | 5 | 6 | 29 | 30 | 31 | 46) {
+                baseline.reset();
+                let first = baseline.push_embeddings(input)?;
+                ensure!(
+                    first[..crate::TOKENS]
+                        .iter()
+                        .map(|x| x.to_bits())
+                        .eq(session.trace.0.iter().map(|x| x.to_bits())),
+                    "different score bits at update {i}"
+                );
+            }
+            if !keep {
+                continue;
+            }
+            checkpoints += 1;
             // Independently recompute all rows up to, but excluding, the assistant marker.
             baseline.reset();
             baseline.push_embeddings(&input[..end * HIDDEN])?;
@@ -255,29 +295,30 @@ fn checkpoint_state() -> Result<()> {
                     j % 2
                 );
             }
-            if matches!(i, 1 | 2 | 29 | 30 | 31 | 46) {
-                baseline.reset();
-                let first = baseline.push_embeddings(input)?;
-                ensure!(
-                    first[..crate::TOKENS]
-                        .iter()
-                        .map(|x| x.to_bits())
-                        .eq(session.trace.0.iter().map(|x| x.to_bits())),
-                    "different score bits at update {i}"
-                );
-            }
         }
         ensure!(prior > 256, "missing chunk boundary");
+        if tile {
+            // A skipped short update must invalidate the saved state even if
+            // a subsequent long prompt exactly extends the earlier prefix.
+            check_gap(&model, &session.states.audio, header)?;
+        }
         session.cancel()?;
         ensure!(session.push(&packet).is_err(), "push after cancel");
         session.reset();
-        ensure!(session.last_reused_rows() == 0, "stale reset");
         ensure!(
-            session.push(&packet.repeat(2))?.len() == 2 && session.last_reused_rows() == header + 8,
-            "two packets"
+            session.last_reused_rows() == 0 && session.last_prefill() == (0, false),
+            "stale reset"
+        );
+        ensure!(
+            session.push(&packet.repeat(first_save + 1))?.len() == first_save + 1
+                && session.last_reused_rows() == header + first_save * 8,
+            "multiple packets"
         );
         session.finish()?;
-        ensure!(session.last_reused_rows() == 0, "reused final");
+        ensure!(
+            session.last_reused_rows() == 0 && !session.last_prefill().1,
+            "reused final"
+        );
         let mut replay = model.session(
             Options {
                 limit: 1,
@@ -286,12 +327,43 @@ fn checkpoint_state() -> Result<()> {
             Mode::Replay,
         )?;
         ensure!(
-            replay.push(&packet.repeat(2))?.len() == 2 && replay.last_reused_rows() == 0,
+            replay.push(&packet.repeat(first_save + 1))?.len() == first_save + 1
+                && replay.last_reused_rows() == 0
+                && !replay.last_prefill().1,
             "replay reused a checkpoint"
         );
-        eprintln!(
-            "tensor_ops={tensor_ops}: {} prefix states verified",
-            CAPACITY / CHUNK
+        eprintln!("tensor_ops={tensor_ops}, tile={tile}: {checkpoints} prefix states verified");
+    }
+    Ok(())
+}
+
+fn check_gap(model: &Model, audio: &[f32], header: usize) -> Result<()> {
+    let mut work = model.decoder.session(MAX_CONTEXT, 256)?;
+    for (rows, keep, reused) in [
+        (40, true, 0),
+        (8, false, 0),
+        (48, true, 0),
+        (56, true, header + 48),
+    ] {
+        let prediction = objc2::rc::autoreleasepool(|_| {
+            text::decode(
+                &model.decoder,
+                &mut work,
+                &audio[..rows * HIDDEN],
+                text::Prompt {
+                    instruction: text::STREAM,
+                    answer: "",
+                    prefix: model.prefix,
+                },
+                1,
+                None,
+            )
+        })?;
+        ensure!(
+            prediction.prefill.rows == rows + 24
+                && prediction.prefill.saved == keep
+                && prediction.prefill.reused == reused,
+            "invalid checkpoint after short prompt"
         );
     }
     Ok(())
@@ -351,7 +423,11 @@ fn first_id() -> Result<()> {
                         text::Prompt {
                             instruction: text::STREAM,
                             answer,
-                            reuse_audio: reuse,
+                            prefix: if reuse {
+                                PrefixPolicy::Always
+                            } else {
+                                PrefixPolicy::Off
+                            },
                         },
                         1,
                         Some(&mut p),
@@ -365,17 +441,17 @@ fn first_id() -> Result<()> {
                         .eq(first.iter().map(|v| v.to_bits()))
                         && result.ids == [*id]
                         && p.calls.len() == 1
-                        && result.reused_rows == if reuse { previous } else { 0 }
+                        && result.prefill.reused == if reuse { previous } else { 0 }
                         && (result.timing.tensor_dispatches > 0) == tensor_ops,
                     "changed scores, ID or prefill"
                 );
                 let rows = p.input.len() / HIDDEN;
                 ensure!(
-                    rows == p.calls[0].rows + result.reused_rows,
+                    rows == p.calls[0].rows + result.prefill.reused,
                     "wrong row count"
                 );
                 previous = header + audio.len() / HIDDEN;
-                events.push(json!({"rows":rows,"reused":result.reused_rows,
+                events.push(json!({"rows":rows,"reused":result.prefill.reused,
                     "first_id_ms":p.first_id_ms,"gpu_ms":p.calls[0].gpu_ms}));
             }
             if turn >= 2 {

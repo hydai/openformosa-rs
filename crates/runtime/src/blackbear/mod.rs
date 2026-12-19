@@ -35,12 +35,32 @@ pub enum Mode {
     Replay,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrefixPolicy {
+    Off,
+    Always,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    FullTile,
+}
+
+impl PrefixPolicy {
+    fn save(self, _full_rows: usize) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Always => true,
+            // Save at equality, before the next packet crosses a 64-row tile.
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            Self::FullTile => _full_rows >= 64,
+        }
+    }
+}
+
 pub struct Model {
     net: Box<dyn Network>,
     decoder: crate::Model,
     tables: condition::Tables,
     frontend: Frontend,
-    reuse_prefix: bool,
+    prefix: PrefixPolicy,
     pub fallback: Option<String>,
 }
 
@@ -53,7 +73,7 @@ impl Model {
             tables,
             decoder,
             frontend: snapshot.acoustic.frontend()?,
-            reuse_prefix: false,
+            prefix: PrefixPolicy::Off,
             fallback: None,
         })
     }
@@ -74,6 +94,14 @@ impl Model {
             },
             DecodeKernel::AudioPrefix,
         )
+    }
+
+    /// D121 validation only. Delay checkpoints until one TensorOps tile is full.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_tile_prefix(snapshot: Snapshot) -> Result<Self> {
+        let mut model = Self::metal_prefix(snapshot, true)?;
+        model.prefix = PrefixPolicy::FullTile;
+        Ok(model)
     }
 
     /// Explicit Metal-only decoder. Read eight KV positions at a time,
@@ -128,7 +156,11 @@ impl Model {
                     decoder,
                     tables,
                     frontend: snapshot.acoustic.frontend()?,
-                    reuse_prefix: kernel == DecodeKernel::AudioPrefix,
+                    prefix: if kernel == DecodeKernel::AudioPrefix {
+                        PrefixPolicy::Always
+                    } else {
+                        PrefixPolicy::Off
+                    },
                     fallback,
                 });
             }
@@ -172,7 +204,7 @@ impl Model {
             prompt,
             state: State::Ready,
             sequence: 0,
-            reused_rows: 0,
+            prefill: Default::default(),
             profile: None,
             #[cfg(test)]
             trace: Default::default(),
@@ -207,7 +239,7 @@ pub struct Session<'a> {
     prompt: String,
     state: State,
     sequence: usize,
-    reused_rows: usize,
+    prefill: text::Prefill,
     profile: Option<Box<EventProfile>>,
     pcm: Vec<i16>,
     #[cfg(test)]
@@ -220,7 +252,13 @@ pub struct Session<'a> {
 impl Session<'_> {
     /// Number of instruction and acoustic rows skipped by the latest prefill.
     pub fn last_reused_rows(&self) -> usize {
-        self.reused_rows
+        self.prefill.reused
+    }
+
+    /// Logical rows before reuse and whether a new checkpoint was produced.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn last_prefill(&self) -> (usize, bool) {
+        (self.prefill.rows, self.prefill.saved)
     }
 
     /// Opt in before pushing audio. Profiling adds no device synchronization.
@@ -260,7 +298,7 @@ impl Session<'_> {
         self.prev.clear();
         self.committed.clear();
         self.sequence = 0;
-        self.reused_rows = 0;
+        self.prefill = Default::default();
         #[cfg(test)]
         {
             self.trace = Default::default();
@@ -310,7 +348,7 @@ impl Session<'_> {
         result.inspect_err(|_| self.state = State::Failed)
     }
     fn predict(&mut self, eof: bool) -> Result<Event> {
-        self.reused_rows = 0;
+        self.prefill = Default::default();
         let mut profile = self.profile.as_deref_mut();
         let start = profile.as_ref().map(|_| Instant::now());
         let incremental = self.mode == Mode::Incremental;
@@ -351,12 +389,16 @@ impl Session<'_> {
                 text::Prompt {
                     instruction: prompt,
                     answer,
-                    reuse_audio: self.model.reuse_prefix && incremental && !eof,
+                    prefix: if incremental && !eof {
+                        self.model.prefix
+                    } else {
+                        PrefixPolicy::Off
+                    },
                 },
                 limit,
                 profile,
             )?;
-            self.reused_rows = result.reused_rows;
+            self.prefill = result.prefill;
             #[cfg(test)]
             {
                 self.trace = (result.first, result.ids);

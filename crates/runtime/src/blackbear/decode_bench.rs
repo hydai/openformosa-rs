@@ -93,7 +93,7 @@ fn replay(
             text::Prompt {
                 instruction: &case.prompt,
                 answer: &case.answer,
-                reuse_audio: false,
+                prefix: PrefixPolicy::Off,
             },
             case.limit,
             Some(&mut profile),

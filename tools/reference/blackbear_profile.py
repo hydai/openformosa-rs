@@ -21,14 +21,20 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def check_reuse(events, enabled):
+def check_reuse(events, enabled, tile_prefix=False):
     """D114 clips all fit the prefix path. The last event always starts fresh."""
     previous = 0
     for index, event in enumerate(events):
         final = index == len(events) - 1
-        expected = previous if enabled and not final else 0
+        keep = enabled and not final
+        if tile_prefix or "full_rows" in event or "checkpointed" in event:
+            rows = event.get("full_rows", 0)
+            require(isinstance(rows, int) and event["rows"] < rows <= 256, "invalid full prefill")
+            keep = keep and (not tile_prefix or rows >= 64)
+            require(event.get("checkpointed") is keep, "wrong checkpoint decision")
+        expected = previous if keep else 0
         require(event.get("reused_rows", 0) == expected, "unexpected reused rows")
-        previous = STREAM_PROMPT_ROWS + event["rows"]
+        previous = STREAM_PROMPT_ROWS + event["rows"] if keep else 0
 
 
 def check_profile(event):
@@ -70,6 +76,11 @@ def delays(event, previous_end, isolated_end):
 def check_run(header, rows, card, signatures):
     """Cross-check order, actual audio clock, output and work against every prior pass."""
     paired = header["trial"] == "Paired"
+    tile_prefix = header.get("tile_prefix", False)
+    require(tile_prefix is False or (tile_prefix is True and header["trial"] == "PacedOnce"
+            and header["tensor_ops"] is True and header.get("reuse_prefix") is True
+            and not any(header.get(k) for k in ("profile", "prefetch_kv", "int8_mlp"))),
+            "invalid tile trial")
     require(paired or header["trial"] in ("Paced", "PacedOnce"), "expected paced or paired playback")
     rounds = 1 if header["trial"] == "PacedOnce" else 4
     cases = card["cases"]
@@ -95,7 +106,10 @@ def check_run(header, rows, card, signatures):
         require(len(events) == duration // STEP_NS + 1 and
                 events[-1]["committed"] == case["text_sha256"], "missing event or wrong final")
         isolated_end = base
-        check_reuse(events, header.get("reuse_prefix", False))
+        if "tile_prefix" in header:
+            require(all("checkpointed" in e and "full_rows" in e for e in events),
+                    "missing checkpoint measurements")
+        check_reuse(events, header.get("reuse_prefix", False), tile_prefix)
         for i, event in enumerate(events):
             require(event["due_ns"] == base + min((i + 1) * STEP_NS, duration),
                     "wrong audio deadline")

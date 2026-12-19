@@ -56,7 +56,7 @@ def padded_rows(rows, tile):
     return (rows + tile - 1) // tile * tile
 
 
-def compare_clip(base, candidate, tensor_ops):
+def compare_clip(base, candidate, tensor_ops, *, tile_prefix=False):
     check(base["name"] == candidate["name"] and base["ok"] is candidate["ok"] is True,
           "different clip or wrong final text")
     left, right = base["events"], candidate["events"]
@@ -64,6 +64,7 @@ def compare_clip(base, candidate, tensor_ops):
     tile = prefill_tile_rows(tensor_ops)
     counts = Counter(clips=1)
     previous = 0
+    saved = False
     for i, (a, b) in enumerate(zip(left, right)):
         final = i == len(left) - 1
         check(a["final"] is b["final"] is final, "incorrect final boundary")
@@ -74,7 +75,13 @@ def compare_clip(base, candidate, tensor_ops):
               "wrong backend")
         check(a["shared_audio"] == previous and a["steps"] > 0, "wrong acoustic prefix or steps")
         n = a["prompt"] + a["rows"] + a["suffix"]
-        reused = 0 if final else a["common"]
+        keep = not final and (not tile_prefix or n >= tile)
+        reused = a["common"] if saved and keep else 0
+        if tile_prefix or "checkpointed" in a or "checkpointed" in b:
+            check(a.get("checkpointed") is False and b.get("checkpointed") is keep,
+                  "wrong checkpoint decision")
+            counts.update(checkpoints=int(keep))
+        saved = keep
         check(a["reused"] == 0 and b["reused"] == reused and
               a["prefill"]["rows"] == n and b["prefill"]["rows"] == n - reused > 0,
               "invalid prefill or reuse count")
@@ -88,8 +95,8 @@ def compare_clip(base, candidate, tensor_ops):
               "wrong incremental boundary")
         before = padded_rows(n, tile)
         after = padded_rows(n - reused, tile)
-        counts.update(partials=1, hits=int(reused > 0), prompt_reused=reused-previous,
-                      audio_reused=previous, rows=n, new_rows=n-reused, reused=reused,
+        counts.update(partials=1, hits=int(reused > 0), prompt_reused=a["prompt"] if reused else 0,
+                      audio_reused=previous if reused else 0, rows=n, new_rows=n-reused, reused=reused,
                       padded_rows=before, padded_new_rows=after, smaller=int(after < before))
         previous = a["rows"]
     return counts
@@ -100,6 +107,9 @@ def compare(control, candidate, baseline=None):
     k, b = read(candidate)
     check(all(h[key] == k[key] for key in ("device", "revision", "tensor_ops"))
           and h["reuse_prefix"] is False and k["reuse_prefix"] is True, "wrong pair")
+    tile_prefix = k.get("tile_prefix", False)
+    check(h.get("tile_prefix", False) is False and isinstance(tile_prefix, bool)
+          and (not tile_prefix or h["tensor_ops"] is True), "wrong tile policy")
     check(len(a) == len(b) == len({r["name"] for r in a}) == 30, "incomplete D114 corpus")
     if baseline:
         header, paced = read(baseline)
@@ -111,7 +121,7 @@ def compare(control, candidate, baseline=None):
     total = Counter()
     groups = {}
     for base, variant in zip(a, b):
-        counts = compare_clip(base, variant, h["tensor_ops"])
+        counts = compare_clip(base, variant, h["tensor_ops"], tile_prefix=tile_prefix)
         total.update(counts)
         groups.setdefault(base["name"].rpartition("-")[0], Counter()).update(counts)
     check((total["events"], total["steps"]) == (240, 2009), "unexpected D114 workload")
