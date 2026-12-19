@@ -37,6 +37,9 @@ pub(super) struct Options {
     /// Split Barbet KV reduction during Metal decode.
     #[arg(long)]
     split_k: bool,
+    /// Read eight KV positions ahead during single-token Metal attention.
+    #[arg(long, conflicts_with = "split_k")]
+    prefetch_kv: bool,
     /// Emit cumulative partials and one replacement final as JSONL (up to 30 s).
     #[arg(long)]
     stream: bool,
@@ -66,8 +69,9 @@ fn emit(writer: &mut impl Write, event: Event, stream: bool) -> Result<()> {
 pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 2;
     ensure!(
-        !(args.tensor_ops || args.split_k) || matches!(args.device, Device::Metal),
-        "--tensor-ops and --split-k require --device metal"
+        !(args.tensor_ops || args.split_k || args.prefetch_kv)
+            || matches!(args.device, Device::Metal),
+        "--tensor-ops, --split-k and --prefetch-kv require --device metal"
     );
     ensure!(
         args.instruction
@@ -99,6 +103,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 4;
     let model = match args.device {
         Device::Cpu => Model::cpu(snapshot)?,
+        Device::Metal if args.prefetch_kv => Model::metal_prefetch(snapshot, args.tensor_ops)?,
         Device::Metal | Device::Auto => Model::metal(
             snapshot,
             matches!(args.device, Device::Auto),
@@ -145,6 +150,33 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     })?;
     *code = 5;
     emit(&mut stdout, session.finish()?, args.stream)
+}
+
+#[test]
+fn prefetch_requires_metal_and_excludes_split_k() {
+    use clap::Parser;
+    let base = [
+        "openformosa-rs",
+        "blackbear",
+        "--model",
+        "unused",
+        "--input",
+        "-",
+        "--prefetch-kv",
+    ];
+    let parse = |tail: &[&str]| {
+        super::Options::try_parse_from(base.into_iter().chain(tail.iter().copied()))
+    };
+    assert!(parse(&["--device", "metal", "--tensor-ops"]).is_ok());
+    assert!(parse(&["--device", "metal", "--split-k"]).is_err());
+    for device in ["auto", "cpu", "coreml"] {
+        let super::Command::Blackbear(args) = parse(&["--device", device]).unwrap().command else {
+            unreachable!()
+        };
+        let mut code = 0;
+        assert!(run(args, &mut code).is_err());
+        assert_eq!(code, 2);
+    }
 }
 
 #[test]

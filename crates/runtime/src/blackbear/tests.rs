@@ -190,6 +190,16 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
 #[test]
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn full_parity() -> Result<()> {
+    parity(&["cpu", "metal", "metal4"], false)
+}
+
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn prefetch_parity() -> Result<()> {
+    parity(&["metal", "metal4"], true)
+}
+
+fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
     let dir = path("BLACKBEAR_TEST_DIR", "ice-v2");
     let fixture: Value = serde_json::from_slice(&fs::read(dir.join("reference.json"))?)?;
     ensure!(
@@ -214,21 +224,24 @@ fn full_parity() -> Result<()> {
         ensure!(fixture == pinned, "unexpected fixture");
     }
     let epoch = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let path = dir.join(format!("native-{epoch}.jsonl"));
+    let tag = if prefetch { "prefetch-" } else { "" };
+    let path = dir.join(format!("{tag}native-{epoch}.jsonl"));
     let mut log = fs::File::create_new(path)?;
     let mut long = if release {
         Some(fs::File::create_new(
-            dir.join(format!("long-{epoch}.jsonl")),
+            dir.join(format!("{tag}long-{epoch}.jsonl")),
         )?)
     } else {
         None
     };
-    println!("BlackBear report native-{epoch}.jsonl");
+    println!("BlackBear report {tag}native-{epoch}.jsonl");
     let mut failed = 0;
-    for device in ["cpu", "metal", "metal4"] {
+    for &device in devices {
         let snapshot = snapshot(&dir, &fixture)?;
         let model = if device == "cpu" {
             Model::cpu(snapshot)?
+        } else if prefetch {
+            Model::metal_prefetch(snapshot, device == "metal4")?
         } else {
             Model::metal(
                 snapshot,
@@ -239,7 +252,7 @@ fn full_parity() -> Result<()> {
                 },
             )?
         };
-        if device == "metal4" {
+        if device == "metal4" && !prefetch {
             prefill_pairs(&model.decoder, &dir, &fixture, epoch)?;
         }
         let mut empty = model.session(Options::default(), Mode::Incremental)?;
@@ -349,7 +362,7 @@ fn full_parity() -> Result<()> {
     }
     ensure!(
         failed == 0,
-        "{failed} mismatches, inspect native-{epoch}.jsonl"
+        "{failed} mismatches, inspect {tag}native-{epoch}.jsonl"
     );
     Ok(())
 }

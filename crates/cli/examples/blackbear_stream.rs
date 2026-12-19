@@ -21,6 +21,8 @@ const NS_PER_SAMPLE: u64 = 62500;
 #[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
 enum Trial {
     Whole,
+    /// One complete incremental pass without waiting for audio to arrive.
+    Sweep,
     Paced,
     /// Two matched pairs of continuous and per-clip clocks, in opposite orders.
     Paired,
@@ -65,6 +67,9 @@ struct Args {
     trial: Trial,
     #[arg(long)]
     tensor_ops: bool,
+    /// Read eight KV positions ahead during Metal decode.
+    #[arg(long)]
+    prefetch_kv: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -217,6 +222,7 @@ fn run(
             }
             let mut event = json!({"due_ns":due,"start_ns":begin,"end_ns":end,
                 "steps":e.decoder_steps,"rows":e.audio_rows,
+                "prefetch_calls":e.decoder_timing.prefetch_calls,
                 "partial":sha256(e.partial.as_bytes()),"committed":sha256(e.committed.as_bytes()),
                 "decoder":e.decoder_timing,"encoder":e.encoder_timing});
             if let Some(p) = session.last_profile() {
@@ -243,14 +249,18 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let snapshot = Snapshot::open(&args.model)?;
     let verified = start.elapsed();
-    let model = Model::metal(
-        snapshot,
-        false,
-        MetalOptions {
-            split_k: false,
-            tensor_ops: args.tensor_ops,
-        },
-    )?;
+    let model = if args.prefetch_kv {
+        Model::metal_prefetch(snapshot, args.tensor_ops)?
+    } else {
+        Model::metal(
+            snapshot,
+            false,
+            MetalOptions {
+                split_k: false,
+                tensor_ops: args.tensor_ops,
+            },
+        )?
+    };
     let ready = start.elapsed();
     let make = |lang: &str, mode| {
         let mut session = model.session(
@@ -283,13 +293,13 @@ fn main() -> Result<()> {
         "{}",
         json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
         "revision":card["revision"],"device":model.backend(),"tensor_ops":args.tensor_ops,
-        "profile":args.profile,
+        "profile":args.profile,"prefetch_kv":args.prefetch_kv,
         "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
         "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?})
     )?;
     let rounds = match args.trial {
         Trial::Paced | Trial::Paired => 4,
-        Trial::Whole => 1,
+        Trial::Whole | Trial::Sweep => 1,
         Trial::Compare => 7,
     };
     let mut base_ns = 0;
@@ -373,4 +383,5 @@ fn paired_clocks_reverse_order_without_changing_the_workload() {
     );
     assert_eq!(Trial::Compare.schedule(0), None);
     assert_eq!(Trial::Whole.schedule(0), None);
+    assert_eq!(Trial::Sweep.schedule(0), None);
 }

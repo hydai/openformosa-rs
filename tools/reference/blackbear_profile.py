@@ -250,7 +250,7 @@ def analyze(reference, logs, *, concurrent=False):
             rows = [json.loads(line) for line in file]
         require(header["revision"] == card["revision"] and header["reference"] == digest,
                 "reference mismatch")
-        current = (header["device"], header["tensor_ops"])
+        current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -268,7 +268,8 @@ def analyze(reference, logs, *, concurrent=False):
             **{k: aggregate(v) for k, v in groups.items()},
         })
     summary = contention(results, card) if concurrent else {"runs": results}
-    return {"device": settings[0], "tensor_ops": settings[1], "reference": digest, **summary}
+    return {"device": settings[0], "tensor_ops": settings[1], "reference": digest,
+            "prefetch_kv": settings[2], **summary}
 
 
 if __name__ == "__main__":

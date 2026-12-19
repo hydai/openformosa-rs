@@ -10,10 +10,14 @@ use std::{collections::HashMap, ptr::NonNull, time::Instant};
 
 #[path = "counters.rs"]
 mod counters;
+#[cfg(test)]
+#[path = "decode_probe.rs"]
+pub(crate) mod decode_probe;
 
 type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
     pub(crate) split_k: bool,
+    prefetch_kv: bool,
     packed: Option<Buffer>,
     flow_output_tile: FlowOutputTile,
     small_dit: bool,
@@ -33,6 +37,7 @@ pub(crate) struct Commands<'a> {
     flow_fused_dispatches: std::cell::Cell<usize>,
     flow_output_dispatches: std::cell::Cell<usize>,
     split_attention_calls: std::cell::Cell<usize>,
+    prefetch_calls: std::cell::Cell<usize>,
 }
 
 enum Encoding {
@@ -40,7 +45,8 @@ enum Encoding {
     Sampled(counters::Counters),
 }
 
-enum Tts {
+enum Program {
+    BlackBearPrefetch,
     MixedText,
     Voice,
     V1 { small_dit: bool },
@@ -48,7 +54,7 @@ enum Tts {
 }
 impl Metal {
     pub(crate) fn voice() -> Result<Self> {
-        Self::compile(false, false, false, Some(Tts::Voice))
+        Self::compile(false, false, false, Some(Program::Voice))
     }
     pub(crate) fn speech(
         tensor_ops: bool,
@@ -56,13 +62,16 @@ impl Metal {
         output: FlowOutputTile,
     ) -> Result<Self> {
         output.validate(flow, tensor_ops)?;
-        Self::compile(tensor_ops, false, false, Some(Tts::V2(flow, output)))
+        Self::compile(tensor_ops, false, false, Some(Program::V2(flow, output)))
     }
     pub(crate) fn mixed_text(tensor_ops: bool) -> Result<Self> {
-        Self::compile(tensor_ops, false, false, Some(Tts::MixedText))
+        Self::compile(tensor_ops, false, false, Some(Program::MixedText))
     }
     pub(crate) fn new(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, false, None)
+    }
+    pub(crate) fn blackbear_prefetch(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false, false, Some(Program::BlackBearPrefetch))
     }
     pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, true, false, None)
@@ -76,9 +85,14 @@ impl Metal {
             !small_dit || tensor_ops,
             "small DiT tiles require TensorOps"
         );
-        Self::compile(tensor_ops, false, false, Some(Tts::V1 { small_dit }))
+        Self::compile(tensor_ops, false, false, Some(Program::V1 { small_dit }))
     }
-    fn compile(tensor_ops: bool, flash: bool, vision: bool, magpie: Option<Tts>) -> Result<Self> {
+    fn compile(
+        tensor_ops: bool,
+        flash: bool,
+        vision: bool,
+        program: Option<Program>,
+    ) -> Result<Self> {
         ensure!(
             objc2::available!(macos = 15.0),
             "Metal backend requires macOS 15+"
@@ -98,7 +112,7 @@ impl Metal {
         let options = MTLCompileOptions::new();
         options.setMathMode(MTLMathMode::Safe);
         options.setMathFloatingPointFunctions(MTLMathFloatingPointFunctions::Precise);
-        let mixed = matches!(magpie, Some(Tts::MixedText));
+        let mixed = matches!(program, Some(Program::MixedText));
         let mut source = String::from(include_str!("barbet.metal"));
         let mut kernels = vec![
             "embed",
@@ -116,6 +130,11 @@ impl Metal {
             "residual",
             "last_row",
         ];
+        let prefetch_kv = matches!(program, Some(Program::BlackBearPrefetch));
+        if prefetch_kv {
+            source.push_str(include_str!("kv_prefetch.metal"));
+            kernels.push("ahead_8");
+        }
         if mixed {
             source.insert_str(0, "#define MIXED_TEXT 1\n");
             source.push_str(include_str!("mixed.metal"));
@@ -157,12 +176,12 @@ impl Metal {
                 ];
             }
         }
-        if let Some(Tts::Voice) = magpie {
+        if let Some(Program::Voice) = program {
             source.push_str(include_str!("../bluemagpie_v2/voice.metal"));
             kernels = vec!["v2_voice_linear", "v2_voice_norm"];
         }
         let mut flow_output_tile = FlowOutputTile::Inherit;
-        if let Some(Tts::V2(..)) = magpie {
+        if let Some(Program::V2(..)) = program {
             source.push_str(include_str!("../bluemagpie_v2/acoustic.metal"));
             kernels = vec![
                 "gemm",
@@ -177,8 +196,8 @@ impl Metal {
                 "v2_merge",
             ];
         }
-        let small_dit = matches!(magpie, Some(Tts::V1 { small_dit: true }));
-        if let Some(Tts::V1 { .. }) = magpie {
+        let small_dit = matches!(program, Some(Program::V1 { small_dit: true }));
+        if let Some(Program::V1 { .. }) = program {
             ensure!(
                 device.recommendedMaxWorkingSetSize() >= 8_000_000_000,
                 "insufficient working set for BlueMagpie"
@@ -198,7 +217,7 @@ impl Metal {
                 source.push_str(include_str!("../bluemagpie_v2/flow.metal"));
                 kernels.push("v2_flow_gemm");
             }
-            if let Some(Tts::V2(flow, output)) = magpie
+            if let Some(Program::V2(flow, output)) = program
                 && flow.small_tiles
             {
                 flow_output_tile = output;
@@ -239,6 +258,7 @@ impl Metal {
             queue,
             pipelines,
             split_k: false,
+            prefetch_kv,
             packed: None,
             flow_output_tile,
             small_dit,
@@ -385,6 +405,7 @@ impl Metal {
             flow_fused_dispatches: Default::default(),
             flow_output_dispatches: Default::default(),
             split_attention_calls: Default::default(),
+            prefetch_calls: Default::default(),
             batch,
             encoding,
             start,
@@ -503,6 +524,11 @@ impl Encoder<Buffer> for Commands<'_> {
                 &[b[4], b[1], b[2], b[3]],
             );
             self.dispatch("attention_merge", dims, 16 * 32, &[b[0], b[4]]);
+        } else if let Op::Attention { rows: 1, past } = op
+            && self.backend.prefetch_kv
+        {
+            self.prefetch_calls.set(self.prefetch_calls.get() + 1);
+            self.dispatch("ahead_8", [1, past, 0, 0], 16 * 32, &b[..4]);
         } else {
             self.dispatch(name, params, threads, b);
         }
@@ -702,6 +728,7 @@ impl Commands<'_> {
                 flow_fused_dispatches: self.flow_fused_dispatches.get(),
                 flow_output_dispatches: self.flow_output_dispatches.get(),
                 split_attention_calls: self.split_attention_calls.get(),
+                prefetch_calls: self.prefetch_calls.get(),
             },
         })
     }

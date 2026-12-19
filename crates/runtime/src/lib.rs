@@ -93,10 +93,27 @@ impl Model {
         })
     }
     pub fn metal(artifact: Artifact, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
+        Self::metal_impl(artifact, allow_cpu, options, false)
+    }
+    fn metal_impl(
+        artifact: Artifact,
+        allow_cpu: bool,
+        options: MetalOptions,
+        prefetch: bool,
+    ) -> Result<Self> {
+        ensure!(
+            !prefetch || !options.split_k,
+            "conflicting attention kernels"
+        );
         #[cfg(target_os = "macos")]
         let error = {
             let start = std::time::Instant::now();
-            match ops::metal::Metal::new(options.tensor_ops) {
+            let engine = if prefetch {
+                ops::metal::Metal::blackbear_prefetch(options.tensor_ops)
+            } else {
+                ops::metal::Metal::new(options.tensor_ops)
+            };
+            match engine {
                 Ok(mut engine) => {
                     engine.split_k = options.split_k;
                     let compile_ms = start.elapsed().as_secs_f64() * 1000.;
@@ -202,6 +219,7 @@ impl Session<'_> {
                     self.timing.gpu_ms += t.gpu_ms;
                     self.timing.tensor_dispatches += t.tensor_dispatches;
                     self.timing.split_attention_calls += t.split_attention_calls;
+                    self.timing.prefetch_calls += t.prefetch_calls;
                 }
                 Err(e) => {
                     self.state = State::Failed;

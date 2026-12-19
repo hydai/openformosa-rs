@@ -1,11 +1,12 @@
-//! Diagnostic Metal stage timestamps. One command buffer per Euler step,
+//! Diagnostic Metal stage timestamps. One command buffer per measured step,
 //! one encoder per recorded dispatch. Never use this schedule for A/B times.
 use super::*;
 use objc2_foundation::NSRange;
 use std::{cell::RefCell, collections::BTreeMap};
 
 // 36 flow blocks * 7 dispatches plus 8 transition and output operations.
-const MAX_STAGES: usize = 260;
+// The test-only Barbet counter run needs 469 dispatches for one token.
+const MAX_STAGES: usize = if cfg!(test) { 512 } else { 260 };
 type Names = Vec<&'static str>;
 pub(super) struct Counters {
     buffer: Handle<dyn MTLCounterSampleBuffer>,
@@ -14,6 +15,8 @@ pub(super) struct Counters {
 
 fn label(name: &'static str, p: [u32; 4]) -> &'static str {
     match (name, p[1], p[2]) {
+        #[cfg(test)]
+        ("gemv", inner, cols) if p[0] == 1 => super::decode_probe::projection(inner, cols),
         ("v2_flow_silu", 1024, 4096) => "ff_in_silu",
         ("tensor_gemm" | "v2_flow_gemm" | "gemm", 1024, 4096) => "ff_in",
         ("tensor_gemm" | "v2_flow_gemm" | "v2_flow_out" | "gemm", 4096, 1024) => "ff_out",
@@ -73,7 +76,7 @@ impl Counters {
         let Ok(names) = &mut *state else { return };
         let start = names.len() * 2;
         if start + 1 >= self.buffer.sampleCount() {
-            *state = Err(anyhow!("flow stage counter capacity exceeded"));
+            *state = Err(anyhow!("Metal stage counter capacity exceeded"));
             return;
         }
         let pass = MTLComputePassDescriptor::new();

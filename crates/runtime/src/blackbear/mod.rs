@@ -2,6 +2,8 @@
 //! Experimental full BlackBear-ASR. The 18-block acoustic network produces
 //! embeddings for its own FP32 Barbet decoder. Flash has a separate CTC API.
 mod condition;
+#[cfg(all(test, target_os = "macos"))]
+mod decode_bench;
 mod encoder;
 mod profile;
 #[cfg(test)]
@@ -53,10 +55,34 @@ impl Model {
     }
 
     pub fn metal(snapshot: Snapshot, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
+        Self::metal_impl(snapshot, allow_cpu, options, false)
+    }
+
+    /// Explicit Metal-only decoder. Read eight KV positions at a time,
+    /// retaining the serial online softmax order for each generated token.
+    pub fn metal_prefetch(snapshot: Snapshot, tensor_ops: bool) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops,
+                split_k: false,
+            },
+            true,
+        )
+    }
+
+    fn metal_impl(
+        snapshot: Snapshot,
+        allow_cpu: bool,
+        options: MetalOptions,
+        prefetch: bool,
+    ) -> Result<Self> {
         #[cfg(target_os = "macos")]
         let failure = match crate::ops::metal::Metal::flash(options.tensor_ops) {
             Ok(engine) => {
-                let decoder = crate::Model::metal(snapshot.decoder, allow_cpu, options)?;
+                let decoder =
+                    crate::Model::metal_impl(snapshot.decoder, allow_cpu, options, prefetch)?;
                 let fallback = decoder.fallback.clone();
                 let (net, tables): (Box<dyn Network>, _) = if fallback.is_some() {
                     let (graph, host) = Graph::new(crate::ops::cpu::Cpu, &snapshot.acoustic)?;
@@ -76,7 +102,7 @@ impl Model {
             Err(e) => e,
         };
         #[cfg(not(target_os = "macos"))]
-        let failure = anyhow::anyhow!("Metal requires macOS ({options:?})");
+        let failure = anyhow::anyhow!("Metal requires macOS ({options:?}, prefetch={prefetch})");
         if !allow_cpu {
             return Err(failure);
         }

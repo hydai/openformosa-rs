@@ -63,6 +63,7 @@ crates/runtime/src/artifact.rs
 crates/runtime/src/blackbear/LICENSE
 crates/runtime/src/blackbear/NOTICE
 crates/runtime/src/blackbear/condition.rs
+crates/runtime/src/blackbear/decode_bench.rs
 crates/runtime/src/blackbear/encoder.rs
 crates/runtime/src/blackbear/mod.rs
 crates/runtime/src/blackbear/profile.rs
@@ -148,7 +149,10 @@ crates/runtime/src/lib.rs
 crates/runtime/src/ops/barbet.metal
 crates/runtime/src/ops/counters.rs
 crates/runtime/src/ops/cpu.rs
+crates/runtime/src/ops/decode_probe.metal
+crates/runtime/src/ops/decode_probe.rs
 crates/runtime/src/ops/interval.rs
+crates/runtime/src/ops/kv_prefetch.metal
 crates/runtime/src/ops/metal.rs
 crates/runtime/src/ops/mixed.metal
 crates/runtime/src/ops/mod.rs
@@ -216,6 +220,7 @@ docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
 docs/records/2026-12-18-shared-inference.md
 docs/records/2026-12-19-blackbear-profile.md
+docs/records/2026-12-19-blackbear-stages.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -318,6 +323,7 @@ tools/flash_coreml.swift
 tools/probe.swift
 tools/reference/barbet_case.py
 tools/reference/blackbear_profile.py
+tools/reference/blackbear_stages.py
 tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
 tools/reference/capture_blackbear.py
@@ -353,6 +359,7 @@ tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
 tools/test_blackbear_profile.py
+tools/test_blackbear_stages.py
 tools/test_check_plan.py
 tools/test_compare_demos.py
 tools/test_readme.py
