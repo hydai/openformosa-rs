@@ -229,6 +229,7 @@ docs/records/2026-12-18-agent-guidance-ci.md
 docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
 docs/records/2026-12-18-shared-inference.md
+docs/records/2026-12-19-blackbear-paced.md
 docs/records/2026-12-19-blackbear-prefix.md
 docs/records/2026-12-19-blackbear-profile.md
 docs/records/2026-12-19-blackbear-quant.md
@@ -335,6 +336,7 @@ tools/check_release.py
 tools/flash_coreml.swift
 tools/probe.swift
 tools/reference/barbet_case.py
+tools/reference/blackbear_paced.py
 tools/reference/blackbear_prefix.py
 tools/reference/blackbear_profile.py
 tools/reference/blackbear_quant.py
@@ -374,6 +376,7 @@ tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
+tools/test_blackbear_paced.py
 tools/test_blackbear_prefix.py
 tools/test_blackbear_profile.py
 tools/test_blackbear_quant.py

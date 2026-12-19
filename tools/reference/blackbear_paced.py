@@ -1,0 +1,154 @@
+"""Compare D119 paced BlackBear logs from six non-overlapping processes."""
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+if __package__:
+    from . import blackbear_profile as bp
+    from .blackbear_stages import captions, check, p95, read
+else:
+    import blackbear_profile as bp
+    from blackbear_stages import captions, check, p95, read
+
+# Both candidates share the same unmodified first and last FP32 controls.
+ORDER = ("a1", "b1", "c1", "c2", "b2", "a2")
+OPTIONS = {"b": "int8_mlp", "c": "reuse_prefix"}
+
+
+def by_event(rows):
+    partials = [e for row in rows for e in row["events"][:-1]]
+    finals = [row["events"][-1] for row in rows]
+    return {"partial": partials, "final": finals}
+
+
+def describe(header, rows):
+    report = bp.aggregate(rows)
+    groups = by_event(rows)
+    for name, events in groups.items():
+        # Use ns for thresholds. Percentiles presented by bp.aggregate are rounded to us.
+        report[name]["p95_ns"] = p95([e["delays"]["delivery"] for e in events])
+        report[name]["blocked"] = sum(e["delays"]["busy"] > 0 for e in events)
+    events = groups["partial"] + groups["final"]
+    # Keep D115's fixed 33 ms tail comparable even when it meets the deadline.
+    for row in rows:
+        if row["name"] == "mixed-03" and len(row["events"]) >= 2:
+            partial, final = row["events"][-2:]
+            report["mixed_03"] = {
+                "gap_ms": (final["due_ns"] - partial["due_ns"]) / bp.PER_MS,
+                "last_partial_ms": partial["delays"]["delivery"] / bp.PER_MS,
+                **{key + "_ms": final["delays"][key] / bp.PER_MS
+                   for key in ("busy", "wait", "service", "delivery")},
+            }
+    report.update(
+        setup_ms={k: header[k] for k in ("verify_ms", "model_ms", "sessions_ms")},
+        peak_mib=round(max(r["memory"]["peak_bytes"] for r in rows) / 2**20, 2),
+        int8_calls=sum(e["int8_mlp_calls"] for e in events),
+        reused_rows=sum(e["reused_rows"] for e in events),
+        reuse_hits=sum(e["reused_rows"] > 0 for e in events),
+    )
+    return report
+
+
+def comparison(reports, option, event):
+    a1, a2 = (reports["a" + turn][event] for turn in ("1", "2"))
+    b1, b2 = (reports[option + turn][event] for turn in ("1", "2"))
+    noise = abs(a1["p95_ns"] - a2["p95_ns"])
+    savings = [a["p95_ns"] - b["p95_ns"] for a, b in ((a1, b1), (a2, b2))]
+    late_delta = [b["late"] - a["late"] for a, b in ((a1, b1), (a2, b2))]
+    passed = min(savings) > noise and (event != "partial" or max(late_delta) <= 0)
+    return dict(repeat_delta_ms=noise / bp.PER_MS, passed=passed,
+                saved_ms=[v / bp.PER_MS for v in savings], late_delta=late_delta)
+
+
+def service_groups(runs, option):
+    """Only explain the observed work. Never substitute these groups for delivery."""
+    workloads = {}
+    for tag, rows in runs.items():
+        partials = by_event(rows)["partial"]
+        groups = {
+            "prefill_only": [e for e in partials if e["steps"] == 1],
+            "steps_2_to_8": [e for e in partials if 2 <= e["steps"] <= 8],
+            "steps_9_plus": [e for e in partials if e["steps"] > 8],
+            "first": [r["events"][0] for r in rows if len(r["events"]) > 1],
+            "later": [e for r in rows for e in r["events"][1:-1]],
+        }
+        for name, events in groups.items():
+            if events:
+                workloads.setdefault(name, {})[tag] = [e["delays"]["service"] for e in events]
+    result = {}
+    for name, times in workloads.items():
+        pairs = [(times["a" + turn], times[option + turn]) for turn in ("1", "2")]
+        result[name] = dict(events=len(times["a1"]),
+                            saved_ms=[(sum(a) - sum(b)) / bp.PER_MS for a, b in pairs],
+                            wins=[sum(x > y for x, y in zip(a, b)) for a, b in pairs])
+    return result
+
+
+def analyze(reference, directory, baseline=None):
+    card = json.loads(reference)
+    digest = hashlib.sha256(reference).hexdigest()
+    expected = None
+    if baseline is not None:
+        header, original = read(baseline)
+        check(header["trial"] == "Paced" and header["reference"] == digest
+              and header["revision"] == card["revision"]
+              and not any(header.get(k, False) for k in
+                          ("profile", "int8_mlp", "reuse_prefix", "prefetch_kv")),
+              "invalid D114 baseline")
+        bp.check_run(header, original, card, {})
+        expected = captions(original[:30])
+
+    settings = None
+    previous_end = 0
+    signatures, reports, runs = {}, {}, {}
+    for tag in ORDER:
+        header, rows = read(directory / f"{tag}.jsonl")
+        current = header["device"], header["tensor_ops"]
+        check(header["trial"] == "PacedOnce" and header["profile"] is False
+              and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
+              and (settings is None or current == settings)
+              and header["prefetch_kv"] is False
+              and header["int8_mlp"] is (tag[0] == "b")
+              and header["reuse_prefix"] is (tag[0] == "c"), "wrong backend or candidate")
+        settings = current
+        check(header["reference"] == digest and header["revision"] == card["revision"],
+              "reference mismatch")
+        # Wall-clock timestamps are only used to reject overlapping or reversed
+        # runs. All latency and deadline calculations use the process monotonic clock.
+        start = header["unix_ms"] * bp.PER_MS
+        origin = header["clock_unix_ns"]
+        check(previous_end <= start <= origin
+              and all(math.isfinite(header[k]) and header[k] >= 0
+                      for k in ("verify_ms", "model_ms", "sessions_ms")),
+              "invalid process order or setup")
+        bp.check_run(header, rows, card, signatures)
+        check(expected is None or captions(rows) == expected, "changed D114 output or work")
+        for row in rows:
+            for e in row["events"]:
+                check(e["prefetch_calls"] == 0 and e["decoder"]["split_attention_calls"] == 0
+                      and e["end_ns"] > e["start_ns"] and e["decoder"]["gpu_ms"] > 0,
+                      "unexpected dispatch or duration")
+        previous_end = origin + rows[-1]["events"][-1]["end_ns"]
+        runs[tag] = rows
+        reports[tag] = describe(header, rows)
+
+    results = {}
+    for option, name in OPTIONS.items():
+        results[name] = dict(partial=comparison(reports, option, "partial"),
+                             final=comparison(reports, option, "final"),
+                             partial_service=service_groups(runs, option))
+    return dict(reference=digest, revision=card["revision"], checked_d114=baseline is not None,
+                device=settings[0], tensor_ops=settings[1], runs=reports, candidates=results)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, help="also verify output against D114 paced logs")
+    parser.add_argument("directory", type=Path, help="a1, b1, c1, c2, b2, a2 JSONL files")
+    args = parser.parse_args()
+    print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline),
+                     indent=2, allow_nan=False))

@@ -41,4 +41,6 @@ target/release/openformosa-rs blackbear --model "$BLACKBEAR_MODEL" \
 
 在 Mac 檢查字幕延遲時，使用 [D114 的原速回放與分段計時](records/2026-12-19-blackbear-profile.md)。範例程式 `blackbear_stream` 的 `--profile` 會分開量測聲學編碼、語言模型預填與後續逐步解碼。一般 CLI 和 MCP 不啟用這項診斷。
 
+在 M5 Max 的 TensorOps 原速測試中，INT8 兩趟的暫定字幕交付 P95 降低 17.4%–20.0%，前綴重用只在其中一個次序較快。要重跑可用 [D119 的原速對照](records/2026-12-19-blackbear-paced.md#重跑方式)。`--trial paced-once` 在一個程序內按原速連續播完 30 段，保留前一段錄音造成的等待。原有 `--trial paced` 會連續跑四輪，每輪輪換起始錄音。
+
 [參考工具](../tools/reference/capture_blackbear.py)供開發者在固定版 Python 環境另建對照。需同時備妥上游 BlackBear、[Barbet](native.md) 程式與權重。正式語音驗證另讀 [Flash](flash.md) 本機產出的 `reference.json` 及三段音訊。版本見[模型清單](../references/blackbear-asr.json)。

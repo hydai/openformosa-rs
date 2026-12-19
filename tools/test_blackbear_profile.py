@@ -32,6 +32,19 @@ def fixture(paired=False):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_single_pass_has_its_own_trial_and_keeps_all_deadlines(self):
+        header, rows, card = fixture()
+        signatures = {}
+        bp.check_run(header, rows, card, signatures)
+        once = dict(header, trial="PacedOnce")
+        bp.check_run(once, rows[:30], card, signatures)
+        for trial, size in ((once, 29), (once, 31), (once, 120), (header, 30)):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "incomplete"):
+                bp.check_run(trial, rows[:size], card, {})
+        rows[1]["events"][0]["due_ns"] += 1
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            bp.check_run(once, rows[:30], card, {})
+
     def test_carry_wakeup_and_service_are_separate(self):
         event = dict(due_ns=20, start_ns=80, end_ns=130)
         d = bp.delays(event, previous_end=75, isolated_end=0)

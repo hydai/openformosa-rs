@@ -70,10 +70,11 @@ def delays(event, previous_end, isolated_end):
 def check_run(header, rows, card, signatures):
     """Cross-check order, actual audio clock, output and work against every prior pass."""
     paired = header["trial"] == "Paired"
-    require(paired or header["trial"] == "Paced", "expected paced or paired playback")
+    require(paired or header["trial"] in ("Paced", "PacedOnce"), "expected paced or paired playback")
+    rounds = 1 if header["trial"] == "PacedOnce" else 4
     cases = card["cases"]
     names = sorted(cases, key=lambda name: (name[-2:], name))
-    require(len(names) == 30 and len(rows) == 4 * len(names), "incomplete playback")
+    require(len(names) == 30 and len(rows) == rounds * len(names), "incomplete playback")
     previous_end = 0
     base = 0
     for index, row in enumerate(rows):

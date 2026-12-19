@@ -23,7 +23,10 @@ enum Trial {
     Whole,
     /// One complete incremental pass without waiting for audio to arrive.
     Sweep,
+    /// Four passes on one continuous audio clock with a rotating start clip.
     Paced,
+    /// Run the first paced pass only, for comparisons across fresh processes.
+    PacedOnce,
     /// Two matched pairs of continuous and per-clip clocks, in opposite orders.
     Paired,
     Compare,
@@ -36,9 +39,17 @@ enum Timeline {
 }
 
 impl Trial {
+    fn rounds(self) -> usize {
+        match self {
+            Self::Paced | Self::Paired => 4,
+            Self::Whole | Self::Sweep | Self::PacedOnce => 1,
+            Self::Compare => 7,
+        }
+    }
+
     fn schedule(self, round: usize) -> Option<(Timeline, usize)> {
         match self {
-            Self::Paced => Some((Timeline::Continuous, round)),
+            Self::Paced | Self::PacedOnce => Some((Timeline::Continuous, round)),
             Self::Paired => {
                 let timeline = if matches!(round, 1 | 2) {
                     Timeline::Isolated
@@ -314,14 +325,9 @@ fn main() -> Result<()> {
         "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
         "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?})
     )?;
-    let rounds = match args.trial {
-        Trial::Paced | Trial::Paired => 4,
-        Trial::Whole | Trial::Sweep => 1,
-        Trial::Compare => 7,
-    };
     let mut base_ns = 0;
     let mut mismatches = 0;
-    for round in 0..rounds {
+    for round in 0..args.trial.rounds() {
         let schedule = args.trial.schedule(round);
         // Paced keeps the original unbroken clock across all four rounds.
         // Paired must not inherit any backlog from the preceding condition.
@@ -375,6 +381,10 @@ fn main() -> Result<()> {
 #[test]
 fn paired_clocks_reverse_order_without_changing_the_workload() {
     use Timeline::{Continuous, Isolated};
+    assert_eq!(Trial::PacedOnce.rounds(), 1);
+    assert_eq!(Trial::PacedOnce.schedule(0), Trial::Paced.schedule(0));
+    assert_eq!(Trial::Paced.rounds(), 4);
+    assert_eq!(Trial::Paired.rounds(), 4);
     let rounds = |trial: Trial| {
         (0..4)
             .map(|i| trial.schedule(i).unwrap())
