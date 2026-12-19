@@ -102,6 +102,15 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INT8 MLP count"):
             bp.check_run(header, rows, card, {})
 
+    def test_profile_accepts_only_the_computed_rows_after_reuse(self):
+        call = dict(rows=14, gpu_ms=2, encode_ms=1, wait_ms=3, wall_ms=5)
+        event = dict(steps=1, rows=80, reused_rows=90, start_ns=0, end_ns=10_000_000,
+                     decoder=call, profile=dict(encoder_ms=2, decoder_ms=6, first_id_ms=5, calls=[call]))
+        bp.check_profile(event)
+        event["reused_rows"] = 0
+        with self.assertRaisesRegex(ValueError, "wrong prefill"):
+            bp.check_profile(event)
+
     def test_isolated_must_wait_for_previous_final(self):
         header, rows, card = fixture(True)
         rows[31]["base_ns"] = rows[30]["events"][-1]["end_ns"] - 1

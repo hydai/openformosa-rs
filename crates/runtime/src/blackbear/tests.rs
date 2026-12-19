@@ -206,6 +206,12 @@ fn int8_mlp_parity() -> Result<()> {
     parity(&["metal", "metal4"], DecodeKernel::Int8Mlp)
 }
 
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn audio_prefix_parity() -> Result<()> {
+    parity(&["metal", "metal4"], DecodeKernel::AudioPrefix)
+}
+
 fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
     let dir = path("BLACKBEAR_TEST_DIR", "ice-v2");
     let fixture: Value = serde_json::from_slice(&fs::read(dir.join("reference.json"))?)?;
@@ -235,6 +241,7 @@ fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
         DecodeKernel::Standard => "",
         DecodeKernel::Prefetch => "prefetch-",
         DecodeKernel::Int8Mlp => "int8-mlp-",
+        DecodeKernel::AudioPrefix => "prefix-",
     };
     let path = dir.join(format!("{tag}native-{epoch}.jsonl"));
     let mut log = fs::File::create_new(path)?;
@@ -251,6 +258,8 @@ fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
         let snapshot = snapshot(&dir, &fixture)?;
         let model = if device == "cpu" {
             Model::cpu(snapshot)?
+        } else if kernel == DecodeKernel::AudioPrefix {
+            Model::metal_prefix(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Int8Mlp {
             Model::metal_int8(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Prefetch {

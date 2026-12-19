@@ -125,23 +125,7 @@ fn corpus(
     let cases = card["cases"].as_object().context("missing corpus")?;
     ensure!(cases.len() == 30, "need the D114 corpus");
     for (slot, (name, row)) in cases.iter().enumerate() {
-        let bytes = fs::read(
-            local
-                .join("ice-speech/audio-check")
-                .join(format!("{name}.s16le")),
-        )?;
-        ensure!(
-            row["pcm_sha256"] == sha256(&bytes)
-                && row["samples"] == bytes.len() / 2
-                && bytes.len().is_multiple_of(2),
-            "wrong audio"
-        );
-        let pcm: Vec<_> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|v| i16::from_le_bytes(*v))
-            .collect();
+        let pcm = recording(local, name, row)?;
         let session = match row["language"].as_str() {
             Some("zh") => &mut zh,
             Some("nan") => &mut nan,

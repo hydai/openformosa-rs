@@ -43,6 +43,9 @@ pub(super) struct Options {
     /// Experimental INT8 decode MLP. Adds 734 MiB. Transcripts can change.
     #[arg(long, conflicts_with_all=["prefetch_kv","split_k"])]
     int8_mlp: bool,
+    /// Reuse exact instruction and audio rows between incremental Metal partials.
+    #[arg(long, requires = "stream", conflicts_with_all = ["replay", "int8_mlp", "prefetch_kv", "split_k"])]
+    reuse_prefix: bool,
     /// Emit cumulative partials and one replacement final as JSONL (up to 30 s).
     #[arg(long)]
     stream: bool,
@@ -72,9 +75,13 @@ fn emit(writer: &mut impl Write, event: Event, stream: bool) -> Result<()> {
 pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 2;
     ensure!(
-        !(args.tensor_ops || args.split_k || args.prefetch_kv || args.int8_mlp)
+        !(args.tensor_ops
+            || args.split_k
+            || args.prefetch_kv
+            || args.int8_mlp
+            || args.reuse_prefix)
             || matches!(args.device, Device::Metal),
-        "--tensor-ops, --split-k, --prefetch-kv and --int8-mlp require --device metal"
+        "--tensor-ops, --split-k, --prefetch-kv, --int8-mlp and --reuse-prefix require --device metal"
     );
     ensure!(
         args.instruction
@@ -106,6 +113,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 4;
     let model = match args.device {
         Device::Cpu => Model::cpu(snapshot)?,
+        Device::Metal if args.reuse_prefix => Model::metal_prefix(snapshot, args.tensor_ops)?,
         Device::Metal if args.int8_mlp => Model::metal_int8(snapshot, args.tensor_ops)?,
         Device::Metal if args.prefetch_kv => Model::metal_prefetch(snapshot, args.tensor_ops)?,
         Device::Metal | Device::Auto => Model::metal(
@@ -129,6 +137,9 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     );
     if args.int8_mlp {
         eprintln!("decode_mlp=int8 group=32 prefill=fp32");
+    }
+    if args.reuse_prefix {
+        eprintln!("reuse_prefix=audio final=full");
     }
     *code = 5;
     if mode == Mode::Whole {
@@ -162,7 +173,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 #[test]
 fn experimental_decode_kernels_require_metal_and_are_mutually_exclusive() {
     use clap::Parser;
-    for option in ["--prefetch-kv", "--int8-mlp"] {
+    for option in ["--prefetch-kv", "--int8-mlp", "--reuse-prefix"] {
         let base = [
             "openformosa-rs",
             "blackbear",
@@ -171,16 +182,21 @@ fn experimental_decode_kernels_require_metal_and_are_mutually_exclusive() {
             "--input",
             "-",
             option,
+            "--stream",
         ];
         let parse = |tail: &[&str]| {
             super::Options::try_parse_from(base.into_iter().chain(tail.iter().copied()))
         };
         assert!(parse(&["--device", "metal"]).is_ok());
         assert!(parse(&["--device", "metal", "--tensor-ops"]).is_ok());
-        for other in ["--split-k", "--prefetch-kv", "--int8-mlp"] {
+        for other in ["--split-k", "--prefetch-kv", "--int8-mlp", "--reuse-prefix"] {
             if other != option {
                 assert!(parse(&["--device", "metal", other]).is_err());
             }
+        }
+        if option == "--reuse-prefix" {
+            assert!(parse(&["--device", "metal", "--replay"]).is_err());
+            assert!(super::Options::try_parse_from(&base[..base.len() - 1]).is_err());
         }
         for device in ["auto", "cpu", "coreml"] {
             let super::Command::Blackbear(args) = parse(&["--device", device]).unwrap().command

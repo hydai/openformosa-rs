@@ -61,10 +61,12 @@ class StageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             paths = [Path(directory) / str(i) for i in range(4)]
 
-            def write(i, *, text="same", count=None, times=(100, 90, 92, 101), tensor=45, int8=False):
+            def write(i, *, text="same", count=None, times=(100, 90, 92, 101), tensor=45,
+                      int8=False, prefix=False):
                 enabled = i in (1, 2)
                 header = dict(device="gpu", tensor_ops=True, trial="Sweep", profile=False,
-                              prefetch_kv=enabled and not int8, int8_mlp=enabled and int8,
+                              prefetch_kv=enabled and not int8 and not prefix, int8_mlp=enabled and int8,
+                              reuse_prefix=enabled and prefix,
                               reference="card", revision="pin",
                               verify_ms=1, model_ms=2, sessions_ms=3)
                 event = dict(steps=2, rows=8,
@@ -79,6 +81,9 @@ class StageTests(unittest.TestCase):
                     for slot in range(30):
                         events = [dict(event, start_ns=t, end_ns=t+times[i])
                                   for t in range(8000*slot, 8000*(slot+1), 1000)]
+                        if enabled and prefix:
+                            for item in events[1:-1]:
+                                item["reused_rows"] = 26
                         print(json.dumps(dict(name=str(slot), slot=slot, ok=True, mode="Incremental",
                                               memory=dict(peak_bytes=0), events=events)), file=log)
 
@@ -122,3 +127,13 @@ class StageTests(unittest.TestCase):
                                                              '"int8_mlp_calls": 86', 1))
             with self.assertRaisesRegex(ValueError, "INT8 MLP count"):
                 stages.sweep(paths, int8_mlp=True)
+            for i in range(4):
+                write(i, prefix=True)
+            report = stages.sweep(paths, baseline, reuse_prefix=True)
+            self.assertEqual([r["reused_rows"] for r in report["runs"]], [0, 4680, 4680, 0])
+            with self.assertRaisesRegex(ValueError, "wrong run"):
+                stages.sweep(paths)
+            paths[1].write_text(paths[1].read_text().replace('"reused_rows": 26',
+                                                             '"reused_rows": 0', 1))
+            with self.assertRaisesRegex(ValueError, "reused rows"):
+                stages.sweep(paths, reuse_prefix=True)

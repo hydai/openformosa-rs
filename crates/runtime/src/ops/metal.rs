@@ -449,6 +449,48 @@ fn size(width: usize, height: usize) -> MTLSize {
 }
 
 impl Encoder<Buffer> for Commands<'_> {
+    fn branch(&self, op: Op, b: &[&Buffer], saved: &Buffer, cut: usize) -> Result<()> {
+        // The persistent state advances only over prompt/audio. The existing
+        // buffers receive a copy at the fork for suffix and generated tokens.
+        let (name, mut p, threads, offset, count) = match op {
+            Op::Conv {
+                rows,
+                width,
+                channel,
+            } => (
+                "conv",
+                [rows, width, channel, 0],
+                width,
+                channel * 4,
+                width * 4,
+            ),
+            Op::Scan { rows } => ("scan", [rows, 0, 0, 0], 3072 * 32, 0, 3072 * 64),
+            _ => anyhow::bail!("expected a recurrent operation"),
+        };
+        ensure!(
+            self.backend.packed.is_none() && cut > 0 && cut < p[0],
+            "invalid caption split"
+        );
+        let mut prefix = [b[0]; 9];
+        prefix[..b.len()].copy_from_slice(b);
+        prefix[1] = saved;
+        let end = p[0];
+        p[0] = cut;
+        self.dispatch(name, p, threads, &prefix[..b.len()]);
+        self.op(
+            Op::CopyRange {
+                src: offset,
+                dst: offset,
+                count,
+            },
+            &[b[1], saved],
+        );
+        p[0] = end;
+        p[3] = cut;
+        self.dispatch(name, p, threads, b);
+        Ok(())
+    }
+
     fn op(&self, op: Op, b: &[&Buffer]) {
         // All non-matrix grids are exact multiples of 128 threads except for
         // small norms and paired Q/K, for which one SIMD group is sufficient.

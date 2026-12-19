@@ -38,6 +38,7 @@ pub struct Model {
     decoder: crate::Model,
     tables: condition::Tables,
     frontend: Frontend,
+    reuse_prefix: bool,
     pub fallback: Option<String>,
 }
 
@@ -50,12 +51,27 @@ impl Model {
             tables,
             decoder,
             frontend: snapshot.acoustic.frontend()?,
+            reuse_prefix: false,
             fallback: None,
         })
     }
 
     pub fn metal(snapshot: Snapshot, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
         Self::metal_impl(snapshot, allow_cpu, options, DecodeKernel::Standard)
+    }
+
+    /// Experimental FP32 Metal checkpoint at the end of each incremental
+    /// audio prefix. Replacement finals always decode from the beginning.
+    pub fn metal_prefix(snapshot: Snapshot, tensor_ops: bool) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops,
+                split_k: false,
+            },
+            DecodeKernel::AudioPrefix,
+        )
     }
 
     /// Explicit Metal-only decoder. Read eight KV positions at a time,
@@ -110,6 +126,7 @@ impl Model {
                     decoder,
                     tables,
                     frontend: snapshot.acoustic.frontend()?,
+                    reuse_prefix: kernel == DecodeKernel::AudioPrefix,
                     fallback,
                 });
             }
@@ -153,6 +170,7 @@ impl Model {
             prompt,
             state: State::Ready,
             sequence: 0,
+            reused_rows: 0,
             profile: None,
             #[cfg(test)]
             trace: Default::default(),
@@ -187,6 +205,7 @@ pub struct Session<'a> {
     prompt: String,
     state: State,
     sequence: usize,
+    reused_rows: usize,
     profile: Option<Box<EventProfile>>,
     pcm: Vec<i16>,
     #[cfg(test)]
@@ -197,6 +216,11 @@ pub struct Session<'a> {
 }
 
 impl Session<'_> {
+    /// Number of instruction and acoustic rows skipped by the latest prefill.
+    pub fn last_reused_rows(&self) -> usize {
+        self.reused_rows
+    }
+
     /// Opt in before pushing audio. Profiling adds no device synchronization.
     pub fn set_profiling(&mut self, enabled: bool) {
         self.profile = enabled.then(Box::default);
@@ -234,6 +258,7 @@ impl Session<'_> {
         self.prev.clear();
         self.committed.clear();
         self.sequence = 0;
+        self.reused_rows = 0;
         #[cfg(test)]
         {
             self.trace = Default::default();
@@ -283,6 +308,7 @@ impl Session<'_> {
         result.inspect_err(|_| self.state = State::Failed)
     }
     fn predict(&mut self, eof: bool) -> Result<Event> {
+        self.reused_rows = 0;
         let mut profile = self.profile.as_deref_mut();
         let start = profile.as_ref().map(|_| Instant::now());
         let incremental = self.mode == Mode::Incremental;
@@ -320,11 +346,15 @@ impl Session<'_> {
                 &self.model.decoder,
                 &mut self.lm,
                 &self.states.audio,
-                prompt,
-                answer,
+                text::Prompt {
+                    instruction: prompt,
+                    answer,
+                    reuse_audio: self.model.reuse_prefix && incremental && !eof,
+                },
                 limit,
                 profile,
             )?;
+            self.reused_rows = result.reused_rows;
             #[cfg(test)]
             {
                 self.trace = (result.first, result.ids);

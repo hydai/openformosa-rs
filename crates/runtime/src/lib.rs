@@ -25,6 +25,7 @@ enum DecodeKernel {
     Standard,
     Prefetch,
     Int8Mlp,
+    AudioPrefix,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -118,7 +119,9 @@ impl Model {
             let start = std::time::Instant::now();
             use ops::metal::Metal;
             let engine = match kernel {
-                DecodeKernel::Standard => Metal::new(options.tensor_ops),
+                DecodeKernel::Standard | DecodeKernel::AudioPrefix => {
+                    Metal::new(options.tensor_ops)
+                }
                 DecodeKernel::Prefetch => Metal::blackbear_prefetch(options.tensor_ops),
                 DecodeKernel::Int8Mlp => Metal::blackbear_int8(options.tensor_ops),
             };
@@ -195,6 +198,24 @@ impl Session<'_> {
         self.feed(ids.chunks(self.chunk).map(Input::Ids))
     }
 
+    // The BlackBear caller owns the complete input and guards the logical
+    // context limit before skipping rows. No generated ID is ever reusable.
+    fn begin_caption(&mut self, prefix: &[f32], suffix: usize) -> Result<()> {
+        ensure!(
+            matches!(self.state, State::Ready | State::Finished)
+                && prefix.len().is_multiple_of(HIDDEN)
+                && prefix.len() / HIDDEN + suffix <= self.capacity,
+            "invalid caption state or capacity"
+        );
+        if let Some(past) = self.work.audio_prefix(prefix, suffix)? {
+            self.position = past;
+            self.timing = Timing::default();
+            self.state = State::Ready;
+        } else {
+            self.reset();
+        }
+        Ok(())
+    }
     fn push_embeddings(&mut self, data: &[f32]) -> Result<Vec<f32>> {
         self.active()?;
         ensure!(

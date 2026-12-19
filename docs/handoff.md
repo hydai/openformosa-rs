@@ -10,7 +10,9 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 [D116 單步 MLP 量化](records/2026-12-19-blackbear-quant.md)保留每組 32 個權重的 `--device metal --int8-mlp`，可加 `--tensor-ops`。FP32 預填保留原權重，多用約 734 MiB。30 段連送核對 240 次字幕和 2,009 步。首輪兩種 Metal 設定都達標，TensorOps 獨立複測省下的時間小於 FP32 重跑差 8.563 秒。另兩個候選讓最終文字改變，僅供實驗。預設值及 MCP 不變。
 
-接續時用 D116 的重跑命令建立 FP32 與 INT8 對照。連送的總處理時間和原速字幕交付須分開看。優先核對長輸出和短句，再測原速與其他機型。接下來的 P3 從 [D114](records/2026-12-19-blackbear-profile.md) 的逐事件前綴開始，先證明有多少完全相同的輸入可以重用，再評估 KV 與 Mamba 狀態。保留最後一次暫定字幕。P4 非同步選字另案測試。
+[D117 增量字幕的前綴重用](records/2026-12-19-blackbear-prefix.md)完成 P3。30 段資料的 210 次暫定中有 180 次能重用指令及舊聲學向量，少算 10,640／14,984 列。22 層 K/V 和 7 層 Mamba 的邊界狀態已逐位核對。結尾的指令從第二列就不同，一律完整重算。一般 Metal 連送省 8.12%／4.85%，TensorOps 的節省小於原版波動。僅以 `--device metal --stream --reuse-prefix` 手動選用，不與前述核心合併。
+
+接下來 P4 以 [D115](records/2026-12-19-blackbear-stages.md) 的混講末包為對照，關閉重用、預取、Split-K 與量化，拆開 logits 回讀、CPU 選字、提交及等待，再決定非同步選字的實作。D116、D117 還需分別驗證原速交付與跨裝置效能。保留全部暫定字幕，不要將無等待連送的處理成本當作原速交付延遲。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 

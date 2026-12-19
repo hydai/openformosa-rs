@@ -13,6 +13,7 @@ STEP_NS = 640_000_000
 SAMPLE_NS = 62_500
 PER_MS = 1_000_000
 PAIRS = ("Continuous", "Isolated", "Isolated", "Continuous")
+STREAM_PROMPT_ROWS = 18  # D114 pinned tokenizer and incremental instruction
 
 
 def require(ok, reason):
@@ -20,11 +21,21 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def check_reuse(events, enabled):
+    """D114 clips all fit the prefix path. The last event always starts fresh."""
+    previous = 0
+    for index, event in enumerate(events):
+        final = index == len(events) - 1
+        expected = previous if enabled and not final else 0
+        require(event.get("reused_rows", 0) == expected, "unexpected reused rows")
+        previous = STREAM_PROMPT_ROWS + event["rows"]
+
+
 def check_profile(event):
     profile = event["profile"]
     calls = profile["calls"]
     require(len(calls) == event["steps"] and calls, "wrong decoder call count")
-    require(calls[0]["rows"] > event["rows"] and
+    require(calls[0]["rows"] > 0 and calls[0]["rows"] + event.get("reused_rows", 0) > event["rows"] and
             all(call["rows"] == 1 for call in calls[1:]), "wrong prefill/token shape")
     for field in ("gpu_ms", "encode_ms", "wait_ms", "wall_ms"):
         values = [call[field] for call in calls]
@@ -83,6 +94,7 @@ def check_run(header, rows, card, signatures):
         require(len(events) == duration // STEP_NS + 1 and
                 events[-1]["committed"] == case["text_sha256"], "missing event or wrong final")
         isolated_end = base
+        check_reuse(events, header.get("reuse_prefix", False))
         for i, event in enumerate(events):
             require(event["due_ns"] == base + min((i + 1) * STEP_NS, duration),
                     "wrong audio deadline")
@@ -202,6 +214,7 @@ def contention(runs, card):
                     len(row["events"]) == case["samples"] // 10240 + 1 and
                     row["events"][-1]["committed"] == case["text_sha256"],
                     "mismatched Compare workload")
+            check_reuse(row["events"], mode == "Incremental" and header.get("reuse_prefix", False))
             for event in row["events"]:
                 require(event["due_ns"] is None, "unexpected audio clock")
                 check_profile(event)
@@ -254,7 +267,7 @@ def analyze(reference, logs, *, concurrent=False):
         require(header["revision"] == card["revision"] and header["reference"] == digest,
                 "reference mismatch")
         current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
-                   header.get("int8_mlp", False))
+                   header.get("int8_mlp", False), header.get("reuse_prefix", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -273,7 +286,8 @@ def analyze(reference, logs, *, concurrent=False):
         })
     summary = contention(results, card) if concurrent else {"runs": results}
     return {"device": settings[0], "tensor_ops": settings[1], "reference": digest,
-            "prefetch_kv": settings[2], "int8_mlp": settings[3], **summary}
+            "prefetch_kv": settings[2], "int8_mlp": settings[3], "reuse_prefix": settings[4],
+            **summary}
 
 
 if __name__ == "__main__":

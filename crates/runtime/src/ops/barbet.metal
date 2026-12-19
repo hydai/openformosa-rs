@@ -127,7 +127,8 @@ inline float silu(float x) { return x / (1.0f+exp(-x)); }
 kernel void conv(device float *x, device float4 *state, device const float4 *w,
                  device const float *bias, PARAMS, INDEX) {
     float4 history = state[i+p.z];
-    for (uint t = 0; t < p.x; ++t) {
+    // Normally p.w is zero. A caption suffix continues at the saved boundary.
+    for (uint t = p.w; t < p.x; ++t) {
         uint j = t*p.y + i;
         history = float4(history.yzw, x[j]);
         x[j] = silu(dot(history,w[i])+bias[i]);
@@ -143,7 +144,7 @@ kernel void scan(device float *x, device float2 *state,
     uint channel = i/32, head = channel/128;
     float2 s = state[i];
     float rate = -exp(a[head]);
-    for (uint t = 0; t < p.x; ++t) {
+    for (uint t = p.w; t < p.x; ++t) {
         uint j = t*3072 + channel;
         uint group = t*64 + (head/12)*32 + lane;
         float raw = dt[t*24 + head] + bias[head];

@@ -73,6 +73,9 @@ struct Args {
     /// Quantize single-token MLP projections in groups of 32.
     #[arg(long, conflicts_with = "prefetch_kv")]
     int8_mlp: bool,
+    /// Keep the exact instruction and audio prefix between incremental events.
+    #[arg(long, conflicts_with_all = ["int8_mlp", "prefetch_kv"])]
+    reuse_prefix: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -227,6 +230,7 @@ fn run(
                 "steps":e.decoder_steps,"rows":e.audio_rows,
                 "prefetch_calls":e.decoder_timing.prefetch_calls,
                 "int8_mlp_calls":e.decoder_timing.int8_mlp_calls,
+                "reused_rows":session.last_reused_rows(),
                 "partial":sha256(e.partial.as_bytes()),"committed":sha256(e.committed.as_bytes()),
                 "decoder":e.decoder_timing,"encoder":e.encoder_timing});
             if let Some(p) = session.last_profile() {
@@ -253,7 +257,13 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let snapshot = Snapshot::open(&args.model)?;
     let verified = start.elapsed();
-    let model = if args.int8_mlp {
+    ensure!(
+        !args.reuse_prefix || args.trial != Trial::Whole,
+        "--reuse-prefix requires streaming"
+    );
+    let model = if args.reuse_prefix {
+        Model::metal_prefix(snapshot, args.tensor_ops)?
+    } else if args.int8_mlp {
         Model::metal_int8(snapshot, args.tensor_ops)?
     } else if args.prefetch_kv {
         Model::metal_prefetch(snapshot, args.tensor_ops)?
@@ -300,6 +310,7 @@ fn main() -> Result<()> {
         json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
         "revision":card["revision"],"device":model.backend(),"tensor_ops":args.tensor_ops,
         "profile":args.profile,"prefetch_kv":args.prefetch_kv,"int8_mlp":args.int8_mlp,
+        "reuse_prefix":args.reuse_prefix,
         "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
         "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?})
     )?;

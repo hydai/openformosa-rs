@@ -30,6 +30,15 @@ target/release/openformosa-rs blackbear --model "$BLACKBEAR_MODEL" \
 
 `--int8-mlp` 必須明確指定 `--device metal`，可加 `--tensor-ops`，不能合用 `--prefetch-kv` 或 `--split-k`。不需另行轉檔，省略選項就能回到 FP32。CLI 的字幕格式和 MCP 預設不變。
 
+增量字幕可用 `--reuse-prefix` 試驗跨更新的狀態重用。以連續兩次字幕為例，解碼器能跳過指令和已經處理過、內容完全相同的聲學向量。新音訊與文字後綴仍會重算。結尾一律重新轉錄整段錄音。每條串流另需約 5.61 MiB 的 Mamba 狀態及一份前綴輸入。適用範圍與計時見 [D117](records/2026-12-19-blackbear-prefix.md)。
+
+```sh
+target/release/openformosa-rs blackbear --model "$BLACKBEAR_MODEL" \
+  --input docs/demos/bluemagpie-v2.wav --device metal --stream --reuse-prefix
+```
+
+此選項需要 `--device metal --stream`，可加 `--tensor-ops`。與 `--replay`、`--int8-mlp`、`--prefetch-kv`、`--split-k` 互斥。省略時每次字幕都完整預填。
+
 在 Mac 檢查字幕延遲時，使用 [D114 的原速回放與分段計時](records/2026-12-19-blackbear-profile.md)。範例程式 `blackbear_stream` 的 `--profile` 會分開量測聲學編碼、語言模型預填與後續逐步解碼。一般 CLI 和 MCP 不啟用這項診斷。
 
 [參考工具](../tools/reference/capture_blackbear.py)供開發者在固定版 Python 環境另建對照。需同時備妥上游 BlackBear、[Barbet](native.md) 程式與權重。正式語音驗證另讀 [Flash](flash.md) 本機產出的 `reference.json` 及三段音訊。版本見[模型清單](../references/blackbear-asr.json)。

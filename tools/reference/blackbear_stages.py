@@ -6,6 +6,11 @@ import math
 from pathlib import Path
 from statistics import median
 
+if __package__:
+    from .blackbear_profile import check_reuse
+else:
+    from blackbear_profile import check_reuse
+
 GROUPS = {
     "mlp": ("mlp_gate_up", "mlp_down"),
     "attention_projection": ("attn_q", "attn_kv", "attn_out"),
@@ -119,12 +124,15 @@ def captions(rows):
                           for e in row["events"]] for row in rows}
 
 
-def sweep(paths, baseline=None, *, int8_mlp=False):
+def sweep(paths, baseline=None, *, int8_mlp=False, reuse_prefix=False):
+    check(not (int8_mlp and reuse_prefix), "select one optimization")
+    option = "reuse_prefix" if reuse_prefix else "int8_mlp" if int8_mlp else "prefetch_kv"
     check(len(paths) == 4, "need baseline, candidate, candidate, baseline")
     if baseline:
         original, paced = read(baseline)
         check(original["trial"] == "Paced" and not original.get("prefetch_kv", False)
               and not original.get("int8_mlp", False)
+              and not original.get("reuse_prefix", False)
               and len(paced) == 120 and all(r["ok"] for r in paced), "invalid paced baseline")
         expected = captions(paced[:30])
         check(len(expected) == 30 and all(captions(paced[i:i+30]) == expected
@@ -135,8 +143,9 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
         header, rows = read(path)
         current = tuple(header[k] for k in ("device", "tensor_ops", "reference", "revision"))
         check((settings is None or current == settings) and header["trial"] == "Sweep"
-              and header["prefetch_kv"] is (enabled and not int8_mlp)
+              and header["prefetch_kv"] is (enabled and option == "prefetch_kv")
               and header.get("int8_mlp", False) is (enabled and int8_mlp)
+              and header.get("reuse_prefix", False) is (enabled and reuse_prefix)
               and not header["profile"], "wrong run")
         settings = current
         check(len(rows) == len({row["name"] for row in rows}) == 30, "incomplete speech set")
@@ -144,12 +153,14 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
             check(all(original[k] == header[k] for k in ("reference", "revision"))
                   and captions(rows) == expected, "different paced output or work")
         work, clips, partials, finals = [], [], [], []
-        calls = steps = previous_end = 0
+        initial_ms = 0
+        calls = steps = reused_rows = previous_end = 0
         prefill_only = []
         for slot, row in enumerate(rows):
             check(row["mode"] == "Incremental" and row["ok"] is True and row["slot"] == slot,
                   "wrong order or final")
             clip = []
+            check_reuse(row["events"], enabled and reuse_prefix)
             for event in row["events"]:
                 check(event["due_ns"] is None and "profile" not in event, "unexpected pacing")
                 check(previous_end <= event["start_ns"] < event["end_ns"], "invalid event clock")
@@ -165,6 +176,7 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
                       and event["decoder"]["split_attention_calls"] == 0, "wrong backend")
                 steps += event["steps"]
                 calls += event["int8_mlp_calls" if int8_mlp else "prefetch_calls"]
+                reused_rows += event.get("reused_rows", 0)
                 work.append((row["name"], *(event[k] for k in ("steps", "rows", "partial", "committed")),
                              event["encoder"]["tensor_dispatches"], event["decoder"]["tensor_dispatches"]))
                 clip.append((event["end_ns"] - event["start_ns"]) / 1e6)
@@ -172,6 +184,8 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
                     prefill_only.append(clip[-1])
             check(clip, "missing final")
             partials.extend(clip[:-1])
+            if len(clip) > 1:
+                initial_ms += clip[0]
             finals.append(clip[-1])
             clips.append(sum(clip))
         check(len(work) == 240 and (not signatures or signatures == work), "different work")
@@ -179,9 +193,11 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
         runs.append(clips)
         results.append({
             "setup_ms": sum(header[k] for k in ("verify_ms", "model_ms", "sessions_ms")),
-            "total_ms": sum(clips), "steps": steps, "calls": calls,
+            "total_ms": sum(clips), "steps": steps, "calls": calls, "reused_rows": reused_rows,
             "prefill_only_events": len(prefill_only), "prefill_only_ms": sum(prefill_only),
             "partial_p95_ms": p95(partials), "final_p95_ms": p95(finals),
+            "first_partial_ms": initial_ms, "later_partials_ms": sum(partials) - initial_ms,
+            "final_total_ms": sum(finals),
             "peak_mib": max(r["memory"]["peak_bytes"] for r in rows) / 2**20,
             "gpu_ms": {k: sum(e[k]["gpu_ms"] for row in rows for e in row["events"])
                        for k in ("encoder", "decoder")},
@@ -210,7 +226,7 @@ def sweep(paths, baseline=None, *, int8_mlp=False):
             group[f"{direction}_percent"] = (100 * group[f"{direction}_saved_ms"]
                                             / group[f"{direction}_base_ms"])
     return dict(device=header["device"], tensor_ops=header["tensor_ops"], runs=results,
-                candidate="int8_mlp" if int8_mlp else "prefetch_kv",
+                candidate=option,
                 repeat_delta_ms=delta, pairs=pairs, slower_in_both=slower, groups=groups,
                 checked_paced=baseline is not None, passed=all(pair["passed"] for pair in pairs))
 
@@ -219,12 +235,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path, nargs="+", help="one probe or four sweep logs in ABBA order")
     parser.add_argument("--baseline", type=Path, help="also compare work against D114 paced run")
-    parser.add_argument("--int8-mlp", action="store_true", help="check D116 INT8 instead of KV prefetch")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--int8-mlp", action="store_true", help="check D116 INT8")
+    options.add_argument("--reuse-prefix", action="store_true", help="check D117 incremental prefix reuse")
     args = parser.parse_args()
-    if len(args.logs) == 1 and not args.baseline and not args.int8_mlp:
+    if len(args.logs) == 1 and not args.baseline and not (args.int8_mlp or args.reuse_prefix):
         report = probe(args.logs[0])
     elif len(args.logs) == 4:
-        report = sweep(args.logs, args.baseline, int8_mlp=args.int8_mlp)
+        report = sweep(args.logs, args.baseline, int8_mlp=args.int8_mlp, reuse_prefix=args.reuse_prefix)
     else:
         parser.error("provide one probe or four sweep logs (optional --baseline)")
     print(json.dumps(report, indent=2, allow_nan=False))

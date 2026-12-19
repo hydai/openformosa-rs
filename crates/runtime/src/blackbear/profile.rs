@@ -7,16 +7,21 @@ use std::time::Instant;
 pub struct EventProfile {
     /// Frontend, acoustic model and bridge, measured on the host.
     pub encoder_ms: f64,
-    /// From decoder reset to the first greedy choice (possibly EOS).
+    /// From input construction through reset or prefix validation to the first greedy choice.
     pub first_id_ms: f64,
     /// Includes every call below, input construction, selection and text decoding.
     pub decoder_ms: f64,
     /// One multimodal prefill followed by zero or more single-token calls.
     pub calls: Vec<DecoderCall>,
+    // Test-only snapshot of the actual decoder input. Never write embeddings to disk.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(super) input: Vec<f32>,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub struct DecoderCall {
+    /// Rows actually evaluated, excluding any reused prefix.
     pub rows: usize,
     pub wall_ms: f64,
     pub encode_ms: f64,

@@ -1,5 +1,7 @@
 //! Replay the two adjacent D114 decoder inputs. Keep all speech and logits local.
 use super::*;
+#[path = "prefix_bench.rs"]
+mod prefix_bench;
 #[path = "quant_bench.rs"]
 mod quant_bench;
 use crate::{
@@ -86,8 +88,11 @@ fn replay(
             model,
             work,
             &case.audio,
-            &case.prompt,
-            &case.answer,
+            text::Prompt {
+                instruction: &case.prompt,
+                answer: &case.answer,
+                reuse_audio: false,
+            },
             case.limit,
             Some(&mut profile),
         )
@@ -165,21 +170,29 @@ fn fixture() -> Result<(PathBuf, Value, Vec<i16>)> {
     );
     let card: Value = serde_json::from_slice(&raw)?;
     let row = &card["cases"]["mixed-03"];
-    let pcm = fs::read(speech.join("audio-check/mixed-03.s16le"))?;
+    ensure!(row["language"] == "zh", "wrong language");
+    let pcm = recording(&local, "mixed-03", row)?;
+    Ok((local, card, pcm))
+}
+
+fn recording(local: &std::path::Path, name: &str, row: &Value) -> Result<Vec<i16>> {
+    let pcm = fs::read(
+        local
+            .join("ice-speech/audio-check")
+            .join(format!("{name}.s16le")),
+    )?;
     ensure!(
-        row["language"] == "zh"
-            && row["samples"] == pcm.len() / 2
+        row["samples"] == pcm.len() / 2
             && pcm.len().is_multiple_of(2)
             && row["pcm_sha256"] == sha256(&pcm),
         "wrong speech input"
     );
-    let pcm: Vec<_> = pcm
+    Ok(pcm
         .as_chunks::<2>()
         .0
         .iter()
         .map(|v| i16::from_le_bytes(*v))
-        .collect();
-    Ok((local, card, pcm))
+        .collect())
 }
 
 fn benchmark(tag: &str, order: &[Variant], rounds: usize) -> Result<()> {

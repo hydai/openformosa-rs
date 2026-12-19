@@ -1,6 +1,7 @@
 // Adapts OpenFormosa Barbet to a shared Rust graph with CPU and Metal dispatch. See NOTICE.
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
 mod batch;
+mod prefix;
 use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;
 pub use batch::DecodeBatch;
@@ -75,6 +76,7 @@ enum Cache<B> {
 struct Work<'a, E: Engine> {
     model: &'a Graph<E>,
     layers: Vec<Cache<E::Buffer>>,
+    prefix: Option<prefix::Prefix<E::Buffer>>,
     capacity: usize,
     chunk: usize,
     watch: BTreeMap<usize, E::Buffer>,
@@ -114,6 +116,9 @@ pub(crate) trait Forward {
         window: WindowSink<'_>,
     ) -> Result<(Vec<f32>, Timing)>;
     fn checkpoint(&self, seen: usize) -> Checkpoint;
+    fn audio_prefix(&mut self, input: &[f32], suffix: usize) -> Result<Option<usize>>;
+    #[cfg(all(test, target_os = "macos"))]
+    fn state_bits(&self, rows: usize, saved: bool) -> Vec<Vec<u32>>;
     #[cfg(test)]
     fn inspect_blocks(&mut self);
     fn reset(&mut self);
@@ -261,6 +266,7 @@ impl<E: Engine> Graph<E> {
             capacity,
             chunk,
             layers,
+            prefix: None,
             watch,
             #[cfg(test)]
             inspect: false,
@@ -298,6 +304,42 @@ fn angles(past: usize, rows: usize) -> Vec<f32> {
 }
 
 impl<E: Engine> Forward for Work<'_, E> {
+    #[cfg(all(test, target_os = "macos"))]
+    fn state_bits(&self, rows: usize, saved: bool) -> Vec<Vec<u32>> {
+        let bits = |b: &E::Buffer, len| b.read(0..len).into_iter().map(f32::to_bits).collect();
+        let mut out = Vec::new();
+        for (i, layer) in self.layers.iter().enumerate() {
+            match layer {
+                Cache::Attention { key, value } => {
+                    out.push(bits(key, rows * 256));
+                    out.push(bits(value, rows * 256));
+                }
+                Cache::Mamba { conv, ssm } => {
+                    let (conv, ssm) = if saved {
+                        let cache = self.prefix.as_ref().unwrap();
+                        (&cache.states[i / 4].0, &cache.states[i / 4].1)
+                    } else {
+                        (conv, ssm)
+                    };
+                    out.push(bits(conv, 3328 * 4));
+                    out.push(bits(ssm, 3072 * 64));
+                }
+            }
+        }
+        out
+    }
+
+    fn audio_prefix(&mut self, input: &[f32], suffix: usize) -> Result<Option<usize>> {
+        if self.prefix.is_none() {
+            self.prefix = Some(prefix::Prefix::new(&self.model.engine)?);
+        }
+        Ok(self
+            .prefix
+            .as_mut()
+            .unwrap()
+            .prepare(input, suffix, self.chunk))
+    }
+
     #[cfg(test)]
     fn inspect_blocks(&mut self) {
         self.inspect = true;
@@ -344,6 +386,9 @@ impl<E: Engine> Forward for Work<'_, E> {
     }
 
     fn reset(&mut self) {
+        if let Some(prefix) = &mut self.prefix {
+            prefix.clear();
+        }
         // Old KV is unreachable after position resets to zero. Each new row is overwritten.
         for cache in &mut self.layers {
             if let Cache::Mamba { conv, ssm } = cache {
@@ -386,6 +431,16 @@ impl<E: Engine> Work<'_, E> {
             );
         } else {
             self.angles.write(&angles(past, rows));
+        }
+        let from_ids = matches!(input, Input::Ids(_));
+        // Consume this instruction once. Token decoding must never advance
+        // the checkpoint, even on the first token following a prefill.
+        let fork = self.prefix.as_mut().and_then(|prefix| {
+            let cut = std::mem::take(&mut prefix.cut);
+            (cut > 0).then_some((cut, &prefix.states))
+        });
+        if let Some((cut, _)) = fork {
+            anyhow::ensure!(!packed && !from_ids && cut < rows, "invalid caption prefix");
         }
         let dense = |rows, inner, cols, offset| {
             if packed {
@@ -541,13 +596,28 @@ impl<E: Engine> Work<'_, E> {
                     let recurrent = |[gate, up, b, c, dt]: [&E::Buffer; 5],
                                      conv: &E::Buffer,
                                      ssm: &E::Buffer,
-                                     rows| {
+                                     rows|
+                     -> Result<()> {
+                        let emit = |op: Op, buffers: &[&E::Buffer]| -> Result<()> {
+                            if let Some((cut, states)) = fork {
+                                let (conv, ssm) = &states[i / 4];
+                                let saved = if matches!(op, Op::Scan { .. }) {
+                                    ssm
+                                } else {
+                                    conv
+                                };
+                                cmd.branch(op, buffers, saved, cut)
+                            } else {
+                                cmd.op(op, buffers);
+                                Ok(())
+                            }
+                        };
                         for (name, dest, width, channel) in [
                             ("x", gate, 3072, 0),
                             ("b", b, 128, 3072),
                             ("c", c, 128, 3200),
                         ] {
-                            cmd.op(
+                            emit(
                                 Op::Conv {
                                     rows,
                                     width,
@@ -559,9 +629,9 @@ impl<E: Engine> Work<'_, E> {
                                     mix(&format!("conv_{name}.weight")),
                                     mix(&format!("conv_{name}.bias")),
                                 ],
-                            );
+                            )?;
                         }
-                        cmd.op(
+                        emit(
                             Op::Scan { rows },
                             &[
                                 gate,
@@ -574,7 +644,7 @@ impl<E: Engine> Work<'_, E> {
                                 mix("D"),
                                 mix("dt_bias"),
                             ],
-                        );
+                        )
                     };
                     if packed {
                         for (row, lane) in lanes.iter().enumerate() {
@@ -597,7 +667,7 @@ impl<E: Engine> Work<'_, E> {
                                     &[dst, src],
                                 );
                             }
-                            recurrent([&w.gate, &w.up, &w.b, &w.c, &w.dt], conv, ssm, 1);
+                            recurrent([&w.gate, &w.up, &w.b, &w.c, &w.dt], conv, ssm, 1)?;
                             cmd.op(
                                 Op::CopyRange {
                                     src: 0,
@@ -608,7 +678,7 @@ impl<E: Engine> Work<'_, E> {
                             );
                         }
                     } else {
-                        recurrent([x, z, &self.b, &self.c, &self.dt], conv, ssm, rows);
+                        recurrent([x, z, &self.b, &self.c, &self.dt], conv, ssm, rows)?;
                     }
                     cmd.op(
                         Op::Norm {

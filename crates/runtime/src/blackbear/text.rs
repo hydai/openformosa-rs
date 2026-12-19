@@ -171,6 +171,7 @@ fn trim_loop(ids: &mut Vec<u32>) -> bool {
 
 pub(super) struct Prediction {
     pub text: String,
+    pub reused_rows: usize,
     pub timing: Timing,
     pub steps: usize,
     #[cfg(test)]
@@ -179,28 +180,45 @@ pub(super) struct Prediction {
     pub ids: Vec<u32>,
 }
 
+pub(super) struct Prompt<'a> {
+    pub instruction: &'a str,
+    pub answer: &'a str,
+    pub reuse_audio: bool,
+}
+
 pub(super) fn decode(
     model: &crate::Model,
     work: &mut crate::Session<'_>,
     audio: &[f32],
-    prompt: &str,
-    answer: &str,
+    prompt: Prompt<'_>,
     limit: usize,
     mut profile: Option<&mut EventProfile>,
 ) -> Result<Prediction> {
     let start = profile.as_ref().map(|_| Instant::now());
-    // Every prefix sees different audio. An old KV or Mamba state would be invalid.
-    work.reset();
-    let (first, last) = token_parts(&model.artifact, prompt, answer)?;
+    let Prompt {
+        instruction,
+        answer,
+        reuse_audio,
+    } = prompt;
+    let (first, last) = token_parts(&model.artifact, instruction, answer)?;
     let mut input = model.artifact.embeddings(&first)?;
     ensure!(audio.len().is_multiple_of(HIDDEN), "invalid bridge width");
     input.extend_from_slice(audio);
+    let boundary = input.len();
     input.extend(model.artifact.embeddings(&last)?);
     ensure!(
         input.len() / HIDDEN + limit - 1 <= work.capacity,
         "BlackBear decoder context exceeded"
     );
-    let mut logits = measure_call(work, profile.as_deref_mut(), |w| w.push_embeddings(&input))?;
+    if reuse_audio {
+        work.begin_caption(&input[..boundary], last.len())?;
+    } else {
+        work.reset();
+    }
+    let reused_rows = work.position();
+    let mut logits = measure_call(work, profile.as_deref_mut(), |w| {
+        w.push_embeddings(&input[reused_rows * HIDDEN..])
+    })?;
     #[cfg(test)]
     let first = logits[..TOKENS].to_owned();
     #[cfg(test)]
@@ -239,9 +257,14 @@ pub(super) fn decode(
         .to_string();
     if let (Some(p), Some(start)) = (profile, start) {
         p.decoder_ms = start.elapsed().as_secs_f64() * 1000.;
+        #[cfg(test)]
+        {
+            p.input = input;
+        }
     }
     Ok(Prediction {
         text,
+        reused_rows,
         steps,
         timing: work.timing(),
         #[cfg(test)]

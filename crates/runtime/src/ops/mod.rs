@@ -215,6 +215,11 @@ pub struct CommandProfile {
 
 pub(crate) trait Encoder<B> {
     fn op(&self, op: Op, buffers: &[&B]);
+    /// Advance a saved recurrent state through the leading rows, then run
+    /// the caption suffix on a separate copy in the same command buffer.
+    fn branch(&self, _op: Op, _buffers: &[&B], _saved: &B, _cut: usize) -> Result<()> {
+        anyhow::bail!("caption prefix requires FP32 Metal")
+    }
     fn finish(self) -> Result<Timing>;
     fn finish_with_window(self, _sink: WindowSink<'_>) -> Result<Timing>
     where
