@@ -2,6 +2,8 @@
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
 mod batch;
 mod prefix;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) mod selection;
 use crate::{Artifact, HIDDEN, LAYERS, VOCAB, ops::*};
 use anyhow::Result;
 pub use batch::DecodeBatch;
@@ -399,7 +401,7 @@ impl<E: Engine> Forward for Work<'_, E> {
     }
 }
 
-impl<E: Engine> Work<'_, E> {
+impl<'m, E: Engine> Work<'m, E> {
     // Normal input rows are positions of one sequence. In decode mode each
     // row is one token from a separate sequence with its own position/state.
     fn run(
@@ -432,7 +434,44 @@ impl<E: Engine> Work<'_, E> {
         } else {
             self.angles.write(&angles(past, rows));
         }
-        let from_ids = matches!(input, Input::Ids(_));
+        let cmd = self.encode(rows, matches!(input, Input::Ids(_)), past, output, lanes)?;
+        if self.model.mode != Mode::CausalLm {
+            let timing = cmd.finish_with_window(window)?;
+            return Ok((self.norm.read(0..rows * HIDDEN), timing));
+        }
+        let heads = if packed { rows } else { 1 };
+        let read = || {
+            if output {
+                self.logits.read(0..heads * VOCAB)
+            } else {
+                Vec::new()
+            }
+        };
+        #[cfg(test)]
+        if let Some(slot) = window {
+            let timing = cmd.finish_with_window(Some(slot))?;
+            let start = Instant::now();
+            let scores = read();
+            if let Some(window) = slot {
+                window.read_ms = start.elapsed().as_secs_f64() * 1e3;
+            }
+            return Ok((scores, timing));
+        }
+        let timing = cmd.finish()?;
+        Ok((read(), timing))
+    }
+
+    // Encoding binds buffers only. Host writes to the input and angle
+    // buffers must be complete before submission, never while in flight.
+    fn encode(
+        &mut self,
+        rows: usize,
+        from_ids: bool,
+        past: usize,
+        output: bool,
+        lanes: &[&batch::Lane<'_, E>],
+    ) -> Result<E::Commands<'m>> {
+        let packed = !lanes.is_empty();
         // Consume this instruction once. Token decoding must never advance
         // the checkpoint, even on the first token following a prefill.
         let fork = self.prefix.as_mut().and_then(|prefix| {
@@ -478,7 +517,7 @@ impl<E: Engine> Work<'_, E> {
             self.snapshots.insert(name.to_owned(), (dst, count));
             Ok(())
         };
-        if matches!(input, Input::Ids(_)) {
+        if from_ids {
             cmd.op(
                 Op::Embed { rows },
                 &[h, &weights["model.embed_tokens.weight"], &self.ids],
@@ -491,8 +530,7 @@ impl<E: Engine> Work<'_, E> {
         // Pad *only* independent dense projections. Cache entries above the
         // true end are invisible to attention and overwritten on the next step.
         let padded = rows.next_multiple_of(self.model.engine.prefill_tile());
-        let matrix_rows = if (matches!(input, Input::Embeddings(_))
-            || self.model.mode == Mode::V2Encoder)
+        let matrix_rows = if (!from_ids || self.model.mode == Mode::V2Encoder)
             && (self.model.mode != Mode::V1 || rows > 1)
             && padded <= self.chunk
             && past + padded <= self.capacity
@@ -760,8 +798,7 @@ impl<E: Engine> Work<'_, E> {
                 },
                 &[n, h, &weights["model.norm.weight"]],
             );
-            let timing = cmd.finish_with_window(window)?;
-            return Ok((n.read(0..rows * HIDDEN), timing));
+            return Ok(cmd);
         }
         let heads = if packed { rows } else { 1 };
         if output {
@@ -778,14 +815,6 @@ impl<E: Engine> Work<'_, E> {
                 &[&self.logits, n, &weights["model.embed_tokens.weight"]],
             );
         }
-        let timing = cmd.finish()?;
-        Ok((
-            if output {
-                self.logits.read(0..heads * VOCAB)
-            } else {
-                Vec::new()
-            },
-            timing,
-        ))
+        Ok(cmd)
     }
 }

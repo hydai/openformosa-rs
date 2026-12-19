@@ -186,6 +186,26 @@ pub(super) struct Prompt<'a> {
     pub reuse_audio: bool,
 }
 
+/// Call after checking finite scores. Only real tokens participate and the
+/// first ID wins a tie.
+pub(crate) fn select(logits: &[f32]) -> u32 {
+    let mut best = 0;
+    for j in 1..TOKENS {
+        if logits[j] > logits[best] {
+            best = j
+        }
+    }
+    best as u32
+}
+
+pub(super) fn stop(generated: &mut Vec<u32>, id: u32) -> bool {
+    if id == EOS {
+        return true;
+    }
+    generated.push(id);
+    trim_loop(generated)
+}
+
 pub(super) fn decode(
     model: &crate::Model,
     work: &mut crate::Session<'_>,
@@ -226,14 +246,7 @@ pub(super) fn decode(
     let mut generated = Vec::new();
     let mut steps = 0;
     for i in 0..limit {
-        // Mask padded vocabulary rows, resolving ties in favour of the first ID.
-        let mut best = 0;
-        for j in 1..TOKENS {
-            if logits[j] > logits[best] {
-                best = j
-            }
-        }
-        let id = best as u32;
+        let id = select(&logits);
         if steps == 0
             && let (Some(p), Some(start)) = (profile.as_deref_mut(), start)
         {
@@ -242,11 +255,7 @@ pub(super) fn decode(
         steps += 1;
         #[cfg(test)]
         ids.push(id);
-        if id == EOS {
-            break;
-        }
-        generated.push(id);
-        if trim_loop(&mut generated) || i + 1 == limit {
+        if stop(&mut generated, id) || i + 1 == limit {
             break;
         }
         logits = measure_call(work, profile.as_deref_mut(), |w| w.push(&[id]))?;
@@ -291,13 +300,25 @@ fn stable_captions() {
     assert!(!drift("en", "English only!"));
 }
 #[test]
+fn greedy_boundaries() {
+    let mut logits = vec![-1.; crate::VOCAB];
+    logits[TOKENS..].fill(2.);
+    assert_eq!(select(&logits), 0);
+    logits[TOKENS - 1] = 0.;
+    logits[EOS as usize] = -0.;
+    assert_eq!(select(&logits), EOS);
+    let mut ids = vec![7];
+    assert!(stop(&mut ids, EOS));
+    assert_eq!(ids, [7]);
+}
+
+#[test]
 fn repetition_boundaries() {
     for (p, k) in [(1, 16), (2, 8), (3, 8), (4, 5), (64, 5)] {
         let mut input = (0..p).cycle().take(p as usize * k).collect::<Vec<u32>>();
         let last = input.pop().unwrap();
         assert!(!trim_loop(&mut input));
-        input.push(last);
-        assert!(trim_loop(&mut input));
+        assert!(stop(&mut input, last));
         assert_eq!(input.len(), p as usize);
     }
 }

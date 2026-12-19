@@ -9,6 +9,8 @@ mod profile;
 #[cfg(test)]
 mod tests;
 mod text;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use text::select;
 mod weights;
 mod windows;
 

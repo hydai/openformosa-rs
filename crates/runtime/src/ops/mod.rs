@@ -172,6 +172,9 @@ pub struct Timing {
 /// GPU execution can start before commit() returns.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct CommandWindow {
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(crate) read_ms: f64,
     pub submit_end_ms: f64,
     pub gpu_start_ms: f64,
     pub gpu_end_ms: f64,

@@ -15,6 +15,9 @@ mod counters;
 pub(crate) mod decode_probe;
 #[path = "mlp_int8.rs"]
 mod mlp_int8;
+#[cfg(test)]
+#[path = "selection.rs"]
+pub(crate) mod selection;
 
 type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
@@ -51,11 +54,15 @@ enum Encoding {
 }
 
 enum Program {
+    #[cfg(test)]
+    BlackBearSelection,
     BlackBearPrefetch,
     BlackBearInt8,
     MixedText,
     Voice,
-    V1 { small_dit: bool },
+    V1 {
+        small_dit: bool,
+    },
     V2(FlowOptions, FlowOutputTile),
 }
 impl Metal {
@@ -145,6 +152,11 @@ impl Metal {
             "last_row",
         ];
         let prefetch_kv = matches!(program, Some(Program::BlackBearPrefetch));
+        #[cfg(test)]
+        if matches!(program, Some(Program::BlackBearSelection)) {
+            source.push_str(include_str!("selection.metal"));
+            kernels.extend(["bb_scores", "bb_select"]);
+        }
         if int8 {
             #[cfg(test)]
             {
@@ -680,6 +692,8 @@ fn command_window(
         Scheduling::Invalid
     };
     Ok(CommandWindow {
+        #[cfg(test)]
+        read_ms: 0.,
         scheduling,
         submit_end_ms: (submitted - start) * 1000.,
         gpu_start_ms: (gpu_start - start) * 1000.,

@@ -69,6 +69,7 @@ crates/runtime/src/blackbear/mod.rs
 crates/runtime/src/blackbear/prefix_bench.rs
 crates/runtime/src/blackbear/profile.rs
 crates/runtime/src/blackbear/quant_bench.rs
+crates/runtime/src/blackbear/selection_bench.rs
 crates/runtime/src/blackbear/tests.rs
 crates/runtime/src/blackbear/text.rs
 crates/runtime/src/blackbear/weights.rs
@@ -148,6 +149,7 @@ crates/runtime/src/flash/weights.rs
 crates/runtime/src/graph.rs
 crates/runtime/src/graph/batch.rs
 crates/runtime/src/graph/prefix.rs
+crates/runtime/src/graph/selection.rs
 crates/runtime/src/lib.rs
 crates/runtime/src/ops/barbet.metal
 crates/runtime/src/ops/counters.rs
@@ -162,6 +164,8 @@ crates/runtime/src/ops/mlp_int4.metal
 crates/runtime/src/ops/mlp_int8.metal
 crates/runtime/src/ops/mlp_int8.rs
 crates/runtime/src/ops/mod.rs
+crates/runtime/src/ops/selection.metal
+crates/runtime/src/ops/selection.rs
 crates/runtime/src/ops/tensor.metal
 crates/runtime/src/sikadeer/LICENSE
 crates/runtime/src/sikadeer/NOTICE
@@ -228,6 +232,7 @@ docs/records/2026-12-18-shared-inference.md
 docs/records/2026-12-19-blackbear-prefix.md
 docs/records/2026-12-19-blackbear-profile.md
 docs/records/2026-12-19-blackbear-quant.md
+docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
 docs/records/milestones.md
 docs/records/template.md
@@ -333,6 +338,7 @@ tools/reference/barbet_case.py
 tools/reference/blackbear_prefix.py
 tools/reference/blackbear_profile.py
 tools/reference/blackbear_quant.py
+tools/reference/blackbear_selection.py
 tools/reference/blackbear_stages.py
 tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
@@ -371,6 +377,7 @@ tools/release-files.txt
 tools/test_blackbear_prefix.py
 tools/test_blackbear_profile.py
 tools/test_blackbear_quant.py
+tools/test_blackbear_selection.py
 tools/test_blackbear_stages.py
 tools/test_check_plan.py
 tools/test_compare_demos.py

@@ -4,6 +4,8 @@ use super::*;
 mod prefix_bench;
 #[path = "quant_bench.rs"]
 mod quant_bench;
+#[path = "selection_bench.rs"]
+mod selection_bench;
 use crate::{
     ops::metal::decode_probe::{Probe, Variant},
     sha256,
