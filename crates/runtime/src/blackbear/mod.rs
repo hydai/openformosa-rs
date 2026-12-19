@@ -3,6 +3,7 @@
 //! embeddings for its own FP32 Barbet decoder. Flash has a separate CTC API.
 mod condition;
 mod encoder;
+mod profile;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -15,6 +16,8 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use encoder::{Forward, Graph, Network, States};
+pub use profile::{DecoderCall, EventProfile};
+use std::time::Instant;
 pub use text::{NO_SPEECH, Options};
 pub use weights::{REFERENCE, Snapshot};
 
@@ -110,6 +113,7 @@ impl Model {
             prompt,
             state: State::Ready,
             sequence: 0,
+            profile: None,
             #[cfg(test)]
             trace: Default::default(),
             pcm: Vec::new(),
@@ -143,6 +147,7 @@ pub struct Session<'a> {
     prompt: String,
     state: State,
     sequence: usize,
+    profile: Option<Box<EventProfile>>,
     pcm: Vec<i16>,
     #[cfg(test)]
     trace: (Vec<f32>, Vec<u32>),
@@ -152,6 +157,19 @@ pub struct Session<'a> {
 }
 
 impl Session<'_> {
+    /// Opt in before pushing audio. Profiling adds no device synchronization.
+    pub fn set_profiling(&mut self, enabled: bool) {
+        self.profile = enabled.then(Box::default);
+    }
+
+    /// Only the most recent event is retained. Feed at most one complete
+    /// 640 ms block per push to inspect every partial, then inspect finish().
+    pub fn last_profile(&self) -> Option<&EventProfile> {
+        self.profile.as_deref().filter(|p| {
+            !p.calls.is_empty() && matches!(self.state, State::Running | State::Finished)
+        })
+    }
+
     pub fn state(&self) -> State {
         self.state
     }
@@ -167,6 +185,9 @@ impl Session<'_> {
     /// when the per-stage prefix lengths are zero, and are overwritten on use.
     pub fn reset(&mut self) {
         self.lm.reset();
+        if let Some(p) = self.profile.as_mut() {
+            p.calls.clear();
+        }
         self.pcm.clear();
         self.states = States::default();
         self.state = State::Ready;
@@ -222,6 +243,8 @@ impl Session<'_> {
         result.inspect_err(|_| self.state = State::Failed)
     }
     fn predict(&mut self, eof: bool) -> Result<Event> {
+        let mut profile = self.profile.as_deref_mut();
+        let start = profile.as_ref().map(|_| Instant::now());
         let incremental = self.mode == Mode::Incremental;
         if !incremental {
             self.states = States::default();
@@ -233,6 +256,10 @@ impl Session<'_> {
             &self.pcm,
             eof || !incremental,
         )?;
+        if let (Some(p), Some(start)) = (profile.as_deref_mut(), start) {
+            p.encoder_ms = start.elapsed().as_secs_f64() * 1000.;
+            p.calls.clear();
+        }
         let (result, decoder_timing, steps) = if self.pcm.is_empty() {
             (NO_SPEECH.to_string(), Timing::default(), 0)
         } else {
@@ -256,6 +283,7 @@ impl Session<'_> {
                 prompt,
                 answer,
                 limit,
+                profile,
             )?;
             #[cfg(test)]
             {

@@ -1,7 +1,9 @@
 //! The acoustic task uses structured language controls. Only the language model
 //! sees natural-language instructions, hotwords and the caption prefix.
+use super::profile::{EventProfile, measure_call};
 use crate::{Artifact, EOS, HIDDEN, TOKENS, Timing};
 use anyhow::{Result, ensure};
+use std::time::Instant;
 use unicode_general_category::{GeneralCategory as Category, get_general_category};
 use unicode_normalization::UnicodeNormalization;
 
@@ -184,7 +186,9 @@ pub(super) fn decode(
     prompt: &str,
     answer: &str,
     limit: usize,
+    mut profile: Option<&mut EventProfile>,
 ) -> Result<Prediction> {
+    let start = profile.as_ref().map(|_| Instant::now());
     // Every prefix sees different audio. An old KV or Mamba state would be invalid.
     work.reset();
     let (first, last) = token_parts(&model.artifact, prompt, answer)?;
@@ -196,7 +200,7 @@ pub(super) fn decode(
         input.len() / HIDDEN + limit - 1 <= work.capacity,
         "BlackBear decoder context exceeded"
     );
-    let mut logits = work.push_embeddings(&input)?;
+    let mut logits = measure_call(work, profile.as_deref_mut(), |w| w.push_embeddings(&input))?;
     #[cfg(test)]
     let first = logits[..TOKENS].to_owned();
     #[cfg(test)]
@@ -212,6 +216,11 @@ pub(super) fn decode(
             }
         }
         let id = best as u32;
+        if steps == 0
+            && let (Some(p), Some(start)) = (profile.as_deref_mut(), start)
+        {
+            p.first_id_ms = start.elapsed().as_secs_f64() * 1000.;
+        }
         steps += 1;
         #[cfg(test)]
         ids.push(id);
@@ -222,12 +231,15 @@ pub(super) fn decode(
         if trim_loop(&mut generated) || i + 1 == limit {
             break;
         }
-        logits = work.push(&[id])?;
+        logits = measure_call(work, profile.as_deref_mut(), |w| w.push(&[id]))?;
     }
     work.finish()?;
     let text = format!("{answer}{}", model.artifact.decode(&generated, true)?)
         .trim()
         .to_string();
+    if let (Some(p), Some(start)) = (profile, start) {
+        p.decoder_ms = start.elapsed().as_secs_f64() * 1000.;
+    }
     Ok(Prediction {
         text,
         steps,

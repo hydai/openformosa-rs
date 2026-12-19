@@ -1,8 +1,12 @@
 # openformosa-rs 交接
 
-2026-12-18。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-19。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 目前重點
+
+I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-profile.md)已完成第一輪診斷。原速重跑四輪的 840 次暫定字幕沒有超過 640 ms，交付 P95 為 264.1 ms。D17 曾有 605 次逾時，當時的 395 次可歸因於前一筆尚未結束。兩次的字幕、步數和派送均相符，歷史 GPU 變慢的原因仍未確認。兩程序同時連送能造成部分減速。
+
+接續時先依 D114 重跑 `blackbear_stream`，保留上次暫定字幕到檔尾只差 33 ms 的案例。分段計時顯示後續單一 token 前向運算占暫定處理的 49.4%、結尾的 68.3%。先測 [Metal 單列投影](../crates/runtime/src/ops/barbet.metal)占比與權重讀取，再依 V09 決定是否優化。不得把變動的音訊或回答前綴當作可重用狀態，亦須保留最後一次暫定字幕。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 

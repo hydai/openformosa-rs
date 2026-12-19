@@ -194,3 +194,9 @@
 依 [AAIF 的撰寫建議](https://aaif.io/blog/writing-an-effective-agents-md)，根目錄維持一份 [AGENTS.md](../AGENTS.md)，指出會改變開發方式的限制。例如一般 Cargo 測試預設漏掉 MCP，只有特定實驗要求 Metal，公開檔案還要檢查實際 Git 索引。歷史決策與逐步重跑方式留在[交接文件](handoff.md)。
 
 [兩份工作流程](records/2026-12-18-agent-guidance-ci.md)沿用現有檢查工具。每次 PR 和推送至 `main` 都核對文件、授權、格式和發行清單。純 Markdown 和清單變更可略過 macOS 編譯。macOS 先測預設功能再安裝 OpenCV，以便發現一般建置意外依賴 OCR 的問題。CI 不接觸本機權重或私人輸入，效能與硬體相容性仍需實機驗證。
+
+## D114　2026-12-19，先量完整版 BlackBear 的逐步解碼
+
+[D17](history/recognition.md#d17) 的 605 次暫定字幕逾時中，有 395 次單次處理能趕上期限，前一事件的積壓已足以造成遲到。[原速回放與分段計時](records/2026-12-19-blackbear-profile.md)核對了相同工作量，本次四輪基準的 840 次暫定字幕都在 640 ms 內交付。雙程序對照能量到 GPU 變慢，但缺少舊環境的同時負載與頻率紀錄，保留兩次結果。
+
+最慢的 5% 暫定事件中，連續和隔離組都有七成以上的處理時間用於預填之後的單一 token 前向運算。下一步先拆解這條路徑。保留 [D14](history/recognition.md#d14) 的解碼狀態重設，跨事件重用 KV 和 Mamba 狀態須先證明輸入前綴完全相同。這次沒有跳過字幕更新、改變裝置選擇或啟用新的快取策略。

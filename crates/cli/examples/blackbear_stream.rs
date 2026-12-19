@@ -22,7 +22,32 @@ const NS_PER_SAMPLE: u64 = 62500;
 enum Trial {
     Whole,
     Paced,
+    /// Two matched pairs of continuous and per-clip clocks, in opposite orders.
+    Paired,
     Compare,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Timeline {
+    Continuous,
+    Isolated,
+}
+
+impl Trial {
+    fn schedule(self, round: usize) -> Option<(Timeline, usize)> {
+        match self {
+            Self::Paced => Some((Timeline::Continuous, round)),
+            Self::Paired => {
+                let timeline = if matches!(round, 1 | 2) {
+                    Timeline::Isolated
+                } else {
+                    Timeline::Continuous
+                };
+                Some((timeline, round / 2))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -40,6 +65,9 @@ struct Args {
     trial: Trial,
     #[arg(long)]
     tensor_ops: bool,
+    /// Collect per-event and per-decoder-call timings without additional GPU waits.
+    #[arg(long)]
+    profile: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -120,7 +148,7 @@ fn run(
     clip: &Clip,
     mode: Mode,
     clock: Instant,
-    base: Option<u64>,
+    base_ns: Option<u64>,
 ) -> Result<Value> {
     session.reset();
     let mut events = Vec::new();
@@ -134,7 +162,7 @@ fn run(
     let mut final_hash = None;
     for packet in clip.pcm.chunks(stride) {
         pos += packet.len();
-        let due = base.map(|start| (start + pos as u64) * NS_PER_SAMPLE);
+        let due = base_ns.map(|start| start + pos as u64 * NS_PER_SAMPLE);
         if let Some(ns) = due {
             thread::sleep(
                 (clock + Duration::from_nanos(ns)).saturating_duration_since(Instant::now()),
@@ -187,10 +215,15 @@ fn run(
                 );
                 committed.clone_from(&e.committed);
             }
-            events.push(json!({"due_ns":due,"start_ns":begin,"end_ns":end,
+            let mut event = json!({"due_ns":due,"start_ns":begin,"end_ns":end,
                 "steps":e.decoder_steps,"rows":e.audio_rows,
                 "partial":sha256(e.partial.as_bytes()),"committed":sha256(e.committed.as_bytes()),
-                "decoder":e.decoder_timing,"encoder":e.encoder_timing}));
+                "decoder":e.decoder_timing,"encoder":e.encoder_timing});
+            if let Some(p) = session.last_profile() {
+                ensure!(p.calls.len() == e.decoder_steps, "decoder profile mismatch");
+                event["profile"] = json!(p);
+            }
+            events.push(event);
         }
     }
     let output = final_hash.context("no final")?;
@@ -220,13 +253,15 @@ fn main() -> Result<()> {
     )?;
     let ready = start.elapsed();
     let make = |lang: &str, mode| {
-        model.session(
+        let mut session = model.session(
             Options {
                 language: lang.into(),
                 ..Options::default()
             },
             mode,
-        )
+        )?;
+        session.set_profiling(args.profile);
+        Ok::<_, anyhow::Error>(session)
     };
     let mode = if args.trial == Trial::Whole {
         Mode::Whole
@@ -238,23 +273,34 @@ fn main() -> Result<()> {
     let mut replay = (args.trial == Trial::Compare)
         .then(|| make("zh", Mode::Replay))
         .transpose()?;
+    let sessions_ms = (start.elapsed() - ready).as_secs_f64() * 1000.;
+    // Used only to match the active intervals of independent processes.
+    // All in-process latencies are measured with the monotonic clock.
+    let clock_unix_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let clock = Instant::now();
     writeln!(
         file,
         "{}",
         json!({"unix_ms":unix,"trial":format!("{:?}",args.trial),"reference":sha256(&raw),
         "revision":card["revision"],"device":model.backend(),"tensor_ops":args.tensor_ops,
+        "profile":args.profile,
         "verify_ms":verified.as_secs_f64()*1000.,"model_ms":(ready-verified).as_secs_f64()*1000.,
-        "sessions_ms":(start.elapsed()-ready).as_secs_f64()*1000.,"memory":memory()?})
+        "sessions_ms":sessions_ms,"clock_unix_ns":clock_unix_ns,"memory":memory()?})
     )?;
     let rounds = match args.trial {
-        Trial::Paced => 4,
+        Trial::Paced | Trial::Paired => 4,
         Trial::Whole => 1,
         Trial::Compare => 7,
     };
-    let clock = Instant::now();
-    let mut base = 0;
+    let mut base_ns = 0;
     let mut mismatches = 0;
     for round in 0..rounds {
+        let schedule = args.trial.schedule(round);
+        // Paced keeps the original unbroken clock across all four rounds.
+        // Paired must not inherit any backlog from the preceding condition.
+        if args.trial == Trial::Paired {
+            base_ns = clock.elapsed().as_nanos() as u64;
+        }
         let mut order: Vec<_> = clips.iter().collect();
         if args.trial == Trial::Compare {
             let item = clips
@@ -262,11 +308,12 @@ fn main() -> Result<()> {
                 .find(|c| c.name == "zh-00" && !c.nan)
                 .context("missing zh-00")?;
             order = vec![item, item];
-        } else if args.trial == Trial::Paced {
+        } else if let Some((_, rotation)) = schedule {
             ensure!(clips.len() == 30, "expected 30 speech inputs");
+            ensure!(clips.iter().all(|c| c.name.len() >= 2), "short case name");
             // Interleave groups and rotate the first clip across passes.
             order.sort_by_key(|c| (&c.name[c.name.len().saturating_sub(2)..], &c.name));
-            order.rotate_left(7 * round);
+            order.rotate_left(7 * rotation);
         }
         for (slot, clip) in order.into_iter().enumerate() {
             let (session, method) = if let Some(other) = replay.as_mut()
@@ -278,16 +325,17 @@ fn main() -> Result<()> {
             } else {
                 (&mut zh, mode)
             };
-            let mut row = run(
-                session,
-                clip,
-                method,
-                clock,
-                (args.trial == Trial::Paced).then_some(base),
-            )?;
+            if matches!(schedule, Some((Timeline::Isolated, _))) {
+                base_ns = clock.elapsed().as_nanos() as u64;
+            }
+            let mut row = run(session, clip, method, clock, schedule.map(|_| base_ns))?;
             row["round"] = json!(round);
             row["slot"] = json!(slot);
-            base += clip.pcm.len() as u64;
+            if let Some((timeline, _)) = schedule {
+                row["timeline"] = json!(format!("{timeline:?}"));
+                row["base_ns"] = json!(base_ns);
+            }
+            base_ns += clip.pcm.len() as u64 * NS_PER_SAMPLE;
             mismatches += usize::from(row["ok"] != true);
             writeln!(file, "{row}")?;
         }
@@ -295,4 +343,34 @@ fn main() -> Result<()> {
     }
     ensure!(mismatches == 0, "{mismatches} final mismatches");
     Ok(())
+}
+
+#[test]
+fn paired_clocks_reverse_order_without_changing_the_workload() {
+    use Timeline::{Continuous, Isolated};
+    let rounds = |trial: Trial| {
+        (0..4)
+            .map(|i| trial.schedule(i).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rounds(Trial::Paired),
+        [
+            (Continuous, 0),
+            (Isolated, 0),
+            (Isolated, 1),
+            (Continuous, 1),
+        ]
+    );
+    assert_eq!(
+        rounds(Trial::Paced),
+        [
+            (Continuous, 0),
+            (Continuous, 1),
+            (Continuous, 2),
+            (Continuous, 3),
+        ]
+    );
+    assert_eq!(Trial::Compare.schedule(0), None);
+    assert_eq!(Trial::Whole.schedule(0), None);
 }

@@ -267,9 +267,32 @@ fn full_parity() -> Result<()> {
         )?;
         let before = recycled.push(&vec![0; CHUNK])?;
         let first = recycled.finish()?;
+        ensure!(
+            recycled.last_profile().is_none(),
+            "profiling must be opt-in"
+        );
+        recycled.set_profiling(true);
         recycled.reset();
         let after = recycled.push(&vec![0; CHUNK])?;
+        let profile = recycled.last_profile().context("missing partial profile")?;
+        ensure!(
+            profile.calls.len() == after[0].decoder_steps
+                && profile.calls[0].rows > after[0].audio_rows
+                && profile.calls[1..].iter().all(|c| c.rows == 1),
+            "profile shape"
+        );
         let second = recycled.finish()?;
+        let profile = recycled.last_profile().context("missing final profile")?;
+        let gpu_ms: f64 = profile.calls.iter().map(|c| c.gpu_ms).sum();
+        ensure!(
+            profile.calls.len() == second.decoder_steps
+                && (gpu_ms - second.decoder_timing.gpu_ms).abs() < 1e-6,
+            "profile counters"
+        );
+        recycled.reset();
+        ensure!(recycled.last_profile().is_none(), "stale profile");
+        recycled.finish()?;
+        ensure!(recycled.last_profile().is_none(), "empty decode");
         ensure!(
             before[0].sequence == after[0].sequence
                 && before[0].partial == after[0].partial

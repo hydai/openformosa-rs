@@ -65,6 +65,7 @@ crates/runtime/src/blackbear/NOTICE
 crates/runtime/src/blackbear/condition.rs
 crates/runtime/src/blackbear/encoder.rs
 crates/runtime/src/blackbear/mod.rs
+crates/runtime/src/blackbear/profile.rs
 crates/runtime/src/blackbear/tests.rs
 crates/runtime/src/blackbear/text.rs
 crates/runtime/src/blackbear/weights.rs
@@ -214,6 +215,7 @@ docs/records/2026-12-18-agent-guidance-ci.md
 docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
 docs/records/2026-12-18-shared-inference.md
+docs/records/2026-12-19-blackbear-profile.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -315,6 +317,7 @@ tools/check_release.py
 tools/flash_coreml.swift
 tools/probe.swift
 tools/reference/barbet_case.py
+tools/reference/blackbear_profile.py
 tools/reference/bluemagpie_v1.py
 tools/reference/bluemagpie_v2.py
 tools/reference/capture_blackbear.py
@@ -349,6 +352,7 @@ tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
+tools/test_blackbear_profile.py
 tools/test_check_plan.py
 tools/test_compare_demos.py
 tools/test_readme.py
