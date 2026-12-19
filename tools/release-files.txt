@@ -229,6 +229,7 @@ docs/records/2026-12-18-agent-guidance-ci.md
 docs/records/2026-12-18-native-mcp.md
 docs/records/2026-12-18-readme.md
 docs/records/2026-12-18-shared-inference.md
+docs/records/2026-12-19-blackbear-metal-paced.md
 docs/records/2026-12-19-blackbear-paced.md
 docs/records/2026-12-19-blackbear-prefix.md
 docs/records/2026-12-19-blackbear-profile.md

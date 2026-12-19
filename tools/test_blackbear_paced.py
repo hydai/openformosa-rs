@@ -96,6 +96,110 @@ class PacedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "D114 output"):
             paced.analyze(self.reference, self.root, self.baseline)
 
+    def prefix_pair(self, tensor=True):
+        paths = []
+        for reuse in (False, True):
+            header = dict(device="metal:test", revision="pin", tensor_ops=tensor, reuse_prefix=reuse)
+            diagnostics = []
+            for slot, clip in enumerate(self.files["a1"][1:]):
+                events = []
+                for i, e in enumerate(clip["events"]):
+                    prompt = 17 if i == 2 else 18
+                    # The last 15 clips grow from exactly 64 to 65 prefill rows.
+                    suffix = (38, 31, 6)[i] if slot >= 15 else 6
+                    saved = 26 if i == 1 and reuse else 0
+                    events.append(dict(
+                        final=i == 2, prompt=prompt, rows=e["rows"], suffix=suffix, reused=saved,
+                        common=(0, 26, 1)[i], shared_audio=i * 8, input="x", first="y", ids="z",
+                        steps=e["steps"], partial=e["partial"], committed=e["committed"],
+                        encoder_tensor=int(tensor), decoder_tensor=int(tensor),
+                        prefill=dict(rows=prompt + e["rows"] + suffix - saved, wall_ms=9999)))
+                diagnostics.append(dict(name=clip["name"], ok=True, events=events))
+            path = self.root / f"prefix-{reuse}.jsonl"
+            save(path, [header, *reversed(diagnostics)])
+            paths.append(path)
+        return paths
+
+    def test_prefix_groups_use_clip_names_and_paced_times_only(self):
+        candidate = self.files["c1"]
+        candidate[1]["events"][1]["end_ns"] -= 2 * PER_MS
+        save(self.root / "c1.jsonl", candidate)
+        reverse = self.files["c2"]
+        event = reverse[-1]["events"][1]
+        event["decoder"] = dict(event["decoder"], gpu_ms=0.25)
+        save(self.root / "c2.jsonl", reverse)
+        report = paced.analyze(self.reference, self.root, prefix_pair=self.prefix_pair())
+        tiles = report["candidates"]["reuse_prefix"]["tiles"]
+        self.assertEqual(tiles["tile_rows"], 64)
+        groups = tiles["groups"]
+        self.assertEqual(set(groups), {"0", "1"})
+        self.assertEqual(groups["0"]["events"], 15)
+        self.assertEqual(groups["0"]["service"]["saved_ms"], [17, 195])
+        self.assertEqual(groups["1"]["service"]["saved_ms"], [15, 195])
+        self.assertEqual(groups["1"]["padded_rows_saved"], 15 * 64)
+        self.assertEqual(groups["1"]["service"]["repeat_delta_ms"], 45)
+        self.assertEqual(groups["0"]["decoder_gpu"]["saved_ms"], [0, 0])
+        self.assertEqual(groups["1"]["decoder_gpu"]["saved_ms"], [0, 0.75])
+
+    def test_metal_prefill_uses_sixteen_rows_per_tile(self):
+        for tag, data in self.files.items():
+            data[0]["tensor_ops"] = False
+            for clip in data[1:]:
+                for e in clip["events"]:
+                    e["encoder"]["tensor_dispatches"] = e["decoder"]["tensor_dispatches"] = 0
+            save(self.root / f"{tag}.jsonl", data)
+        report = paced.analyze(self.reference, self.root, prefix_pair=self.prefix_pair(False))
+        tiles = report["candidates"]["reuse_prefix"]["tiles"]
+        self.assertEqual(tiles["tile_rows"], 16)
+        self.assertEqual(tiles["groups"]["2"]["padded_rows_saved"], 30 * 32)
+
+    def test_simulated_threshold_needs_the_previous_checkpoint(self):
+        report = paced.analyze(self.reference, self.root, prefix_pair=self.prefix_pair())
+        policies = report["candidates"]["reuse_prefix"]["tiles"]["simulated_min_rows"]
+        self.assertEqual(policies["1"], dict(checkpoints=60, reuse_hits=30, smaller=15,
+                                             padded_rows_saved=15 * 64))
+        self.assertEqual(policies["64"], dict(checkpoints=30, reuse_hits=15, smaller=15,
+                                              padded_rows_saved=15 * 64))
+        self.assertEqual(policies["65"], dict(checkpoints=15, reuse_hits=0, smaller=0,
+                                              padded_rows_saved=0))
+
+    def test_skipping_an_update_and_changing_clips_both_clear_the_checkpoint(self):
+        clips = [[(64, 0), (56, 0), (72, 1), (80, 1)], [(64, 0)]]
+        self.assertEqual(paced.checkpoint_counts(clips, 64, 64),
+                         dict(checkpoints=4, reuse_hits=1, smaller=1, padded_rows_saved=64))
+
+    def test_reject_multi_chunk_before_simulating_checkpoint_choices(self):
+        paths = self.prefix_pair()
+        for path in paths:
+            header, rows = paced.read(path)
+            first = rows[0]["events"][0]
+            first["suffix"] += 256
+            first["prefill"]["rows"] += 256
+            save(path, [header, *rows])
+        with self.assertRaisesRegex(ValueError, "single prefill chunk"):
+            paced.analyze(self.reference, self.root, prefix_pair=paths)
+
+    def test_reject_mismatched_prefix_logs(self):
+        with self.assertRaisesRegex(ValueError, "wrong prefix backend"):
+            paced.analyze(self.reference, self.root, prefix_pair=self.prefix_pair(False))
+        paths = self.prefix_pair()
+        header, rows = paced.read(paths[1])
+        rows[0]["events"][1]["ids"] = "changed"
+        save(paths[1], [header, *rows])
+        with self.assertRaisesRegex(ValueError, "changed ids"):
+            paced.analyze(self.reference, self.root, prefix_pair=paths)
+
+    def test_matching_prefix_pair_must_also_match_the_paced_run(self):
+        for field, value, reason in (("partial", "0"*64, "captions"),
+                                     ("decoder_tensor", 2, "dispatch")):
+            paths = self.prefix_pair()
+            for path in paths:
+                header, rows = paced.read(path)
+                rows[0]["events"][1][field] = value
+                save(path, [header, *rows])
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
+                paced.analyze(self.reference, self.root, prefix_pair=paths)
+
     def test_header_and_process_order(self):
         for field, value in (("int8_mlp", True), ("reuse_prefix", False), ("tensor_ops", False),
                              ("trial", "Paced"), ("prefetch_kv", True), ("profile", True),

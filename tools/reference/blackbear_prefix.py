@@ -48,12 +48,20 @@ def first_id(path):
     return result
 
 
+def prefill_tile_rows(tensor_ops):
+    return 64 if tensor_ops else 16
+
+
+def padded_rows(rows, tile):
+    return (rows + tile - 1) // tile * tile
+
+
 def compare_clip(base, candidate, tensor_ops):
     check(base["name"] == candidate["name"] and base["ok"] is candidate["ok"] is True,
           "different clip or wrong final text")
     left, right = base["events"], candidate["events"]
     check(len(left) == len(right) >= 2, "missing events")
-    tile = 64 if tensor_ops else 16
+    tile = prefill_tile_rows(tensor_ops)
     counts = Counter(clips=1)
     previous = 0
     for i, (a, b) in enumerate(zip(left, right)):
@@ -78,8 +86,8 @@ def compare_clip(base, candidate, tensor_ops):
         check(a["prompt"] == STREAM_PROMPT_ROWS and a["rows"] == previous + 8
               and a["common"] == (a["prompt"] + previous if i else 0),
               "wrong incremental boundary")
-        before = (n + tile - 1) // tile * tile
-        after = (n - reused + tile - 1) // tile * tile
+        before = padded_rows(n, tile)
+        after = padded_rows(n - reused, tile)
         counts.update(partials=1, hits=int(reused > 0), prompt_reused=reused-previous,
                       audio_reused=previous, rows=n, new_rows=n-reused, reused=reused,
                       padded_rows=before, padded_new_rows=after, smaller=int(after < before))
