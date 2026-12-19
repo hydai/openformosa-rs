@@ -96,6 +96,12 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clock changed"):
             bp.check_run(header, rows, card, {})
 
+    def test_paced_rejects_unrequested_int8_dispatch(self):
+        header, rows, card = fixture()
+        rows[0]["events"][0]["int8_mlp_calls"] = 87
+        with self.assertRaisesRegex(ValueError, "INT8 MLP count"):
+            bp.check_run(header, rows, card, {})
+
     def test_isolated_must_wait_for_previous_final(self):
         header, rows, card = fixture(True)
         rows[31]["base_ns"] = rows[30]["events"][-1]["end_ns"] - 1

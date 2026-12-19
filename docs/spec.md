@@ -32,6 +32,8 @@ Rust 管理工作階段、緩衝區與狀態。區分 CPU／Accelerate、一般 
 
 [D115 單列注意力](records/2026-12-19-blackbear-stages.md)限完整版 BlackBear 明示 Metal。啟用 `--prefetch-kv` 時每次預讀八個位置的鍵和值，保持原有 FP32 分數、線上 softmax 更新順序與剩餘位置處理。可與 `--tensor-ops` 合用，和 `--split-k` 互斥。保留跨字幕狀態重設及全部更新。預設仍使用原路徑。
 
+[D116 單步 MLP](records/2026-12-19-blackbear-quant.md)只在完整版明示 Metal 並指定 `--int8-mlp` 時啟用。從已驗證的 FP32 權重建立 29 層 gate、up、down 的額外副本，每個輸出欄以連續 32 個權重為一組，尺度為該組最大絕對值除以 127，量化至 −127 至 127。全零組用零碼。從單一文字 ID 進入時才用壓縮權重，讀取後展開至 FP32 再做點積，音訊預填與其他運算保持原精度。可合用 TensorOps，排除 K/V 預取及 Split-K。明示裝置初始化失敗須回報，不能自動降級。
+
 ## S07 SikaDeer 文件辨識
 
 選用 OpenCV 5 讀圖及處理影像。整頁保留原圖座標、行序、文字生成和 CTC 結果。欄位核對需標示兩路分歧，缺少文字依據時不得當作確認。

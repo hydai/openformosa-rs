@@ -21,6 +21,15 @@ target/release/openformosa-rs blackbear --model "$BLACKBEAR_MODEL" \
   --input docs/demos/bluemagpie-v2.wav --device metal --stream --prefetch-kv
 ```
 
+若有額外約 734 MiB 的記憶體，可試用 `--int8-mlp`。完整版仍載入原版 FP32 權重，在記憶體裡另建一份供逐 token 解碼用的 INT8 MLP。預填保留 FP32。這個選項能減少解碼時讀取的資料量，但會增加常駐空間。量化可能改變選字，重要逐字稿請用預設模式核對。[D116 實驗](records/2026-12-19-blackbear-quant.md)列出測試範圍、記憶體與限制。
+
+```sh
+target/release/openformosa-rs blackbear --model "$BLACKBEAR_MODEL" \
+  --input docs/demos/bluemagpie-v2.wav --device metal --stream --int8-mlp
+```
+
+`--int8-mlp` 必須明確指定 `--device metal`，可加 `--tensor-ops`，不能合用 `--prefetch-kv` 或 `--split-k`。不需另行轉檔，省略選項就能回到 FP32。CLI 的字幕格式和 MCP 預設不變。
+
 在 Mac 檢查字幕延遲時，使用 [D114 的原速回放與分段計時](records/2026-12-19-blackbear-profile.md)。範例程式 `blackbear_stream` 的 `--profile` 會分開量測聲學編碼、語言模型預填與後續逐步解碼。一般 CLI 和 MCP 不啟用這項診斷。
 
 [參考工具](../tools/reference/capture_blackbear.py)供開發者在固定版 Python 環境另建對照。需同時備妥上游 BlackBear、[Barbet](native.md) 程式與權重。正式語音驗證另讀 [Flash](flash.md) 本機產出的 `reference.json` 及三段音訊。版本見[模型清單](../references/blackbear-asr.json)。

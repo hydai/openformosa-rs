@@ -1,6 +1,7 @@
 //! Test-only wrapper around the real FP32 Metal engine. Per-instance selection
 //! lets one resident graph run control and sampled passes on the same buffers.
 use super::*;
+use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -32,9 +33,15 @@ pub(crate) enum Variant {
     Ahead4,
     Ahead8,
     Ahead16,
+    Int8,
+    Int4,
 }
 
 impl Variant {
+    pub(crate) fn quantized(self) -> bool {
+        matches!(self, Self::Int8 | Self::Int4)
+    }
+
     fn attention(self) -> Option<&'static str> {
         match self {
             Self::Ahead4 => Some("ahead_4"),
@@ -58,6 +65,7 @@ pub(crate) struct Probe {
     variant: Cell<Variant>,
     calls: Cell<usize>,
     samples: RefCell<Vec<CommandProfile>>,
+    quantized: std::cell::OnceCell<mlp_int8::Packed>,
 }
 
 impl Probe {
@@ -94,12 +102,51 @@ impl Probe {
                 metal.pipelines.insert(name, state);
             }
         }
-        Ok(Rc::new(Self {
+        Ok(Self::wrap(metal))
+    }
+
+    pub(crate) fn quant_probe() -> Result<Rc<Self>> {
+        Ok(Self::wrap(Metal::blackbear_int8(true)?))
+    }
+
+    pub(crate) fn pack_mlp<'a>(
+        &self,
+        weights: impl Iterator<Item = &'a Buffer>,
+        group: usize,
+        variant: Variant,
+    ) -> Result<Value> {
+        let format = match (variant, group) {
+            (Variant::Int8, 32) => mlp_int8::Format::Int8,
+            (Variant::Int8, 128) => mlp_int8::Format::WideInt8,
+            (Variant::Int4, 32) => mlp_int8::Format::Int4,
+            _ => anyhow::bail!("unsupported MLP experiment"),
+        };
+        let start = Instant::now();
+        let (packed, timing) = mlp_int8::Packed::build(&self.metal, weights, format)?;
+        let elapsed = start.elapsed().as_secs_f64() * 1e3;
+        let bytes = packed.bytes();
+        ensure!(self.quantized.set(packed).is_ok(), "already compressed");
+        Ok(
+            json!({"group":group,"variant":variant,"original_mlp_bytes":87_u64*1536*5120*4,
+            "extra_bytes":bytes,"host_ms":elapsed,"gpu_ms":timing.gpu_ms}),
+        )
+    }
+
+    pub(crate) fn expansion_times(&self) -> Result<Vec<f64>> {
+        self.quantized
+            .get()
+            .context("pack before expanding")?
+            .expansion_times(&self.metal)
+    }
+
+    fn wrap(metal: Metal) -> Rc<Self> {
+        Rc::new(Self {
             metal,
             variant: Cell::new(Variant::Control),
             calls: Cell::new(0),
             samples: RefCell::default(),
-        }))
+            quantized: Default::default(),
+        })
     }
 
     pub(crate) fn start(&self, variant: Variant) {
@@ -165,6 +212,7 @@ pub(crate) struct Batch<'a> {
     cmd: Commands<'a>,
     variant: Variant,
     switched: Cell<usize>,
+    token: Cell<bool>,
 }
 
 impl Engine for Rc<Probe> {
@@ -199,13 +247,34 @@ impl Engine for Rc<Probe> {
             cmd,
             variant,
             switched: Cell::new(0),
+            token: Cell::new(false),
         })
     }
 }
 
 impl Encoder<Buffer> for Batch<'_> {
     fn op(&self, op: Op, b: &[&Buffer]) {
+        // Audio prefills enter via Input::Embeddings, even when chunked.
+        if let Op::Embed { rows: 1 } = op {
+            self.token.set(true);
+        }
         if let Op::Linear {
+            rows: 1,
+            inner,
+            cols,
+            offset,
+        } = op
+            && self.variant.quantized()
+            && self.token.get()
+            && matches!((inner, cols), (1536, 5120) | (5120, 1536))
+        {
+            self.probe
+                .quantized
+                .get()
+                .expect("quantized matrices")
+                .dispatch(&self.cmd, inner, cols, offset, b);
+            self.switched.set(self.switched.get() + 1);
+        } else if let Op::Linear {
             rows: 1,
             inner,
             cols,
@@ -230,9 +299,17 @@ impl Encoder<Buffer> for Batch<'_> {
         // Candidates are dispatched explicitly above. Merely loading their
         // pipelines must never activate the production path in a control.
         ensure!(
-            self.cmd.prefetch_calls.get() == 0 && self.cmd.split_attention_calls.get() == 0,
-            "unexpected automatic attention replacement during replay"
+            self.cmd.prefetch_calls.get() == 0
+                && self.cmd.split_attention_calls.get() == 0
+                && self.cmd.int8_mlp_calls.get() == 0,
+            "unexpected automatic kernel replacement during replay"
         );
+        if self.variant.quantized() {
+            ensure!(
+                self.token.get() && self.switched.get() == 87,
+                "expected exactly 87 quantized MLP projections"
+            );
+        }
         if self.variant.kernel().is_some() {
             ensure!(
                 self.switched.get() == 218,

@@ -142,6 +142,14 @@ impl<E: Engine> Graph<E> {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn mlp_weights(&self) -> impl Iterator<Item = &E::Buffer> {
+        (0..LAYERS).flat_map(|layer| {
+            ["gate", "up", "down"]
+                .map(|name| &self.weights[&format!("model.layers.{layer}.mlp.{name}_proj.weight")])
+        })
+    }
+
     pub(crate) fn frozen_text(
         engine: E,
         artifact: &Artifact,
@@ -206,6 +214,13 @@ impl<E: Engine> Graph<E> {
             weights,
             mode: Mode::V1,
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Graph<metal::Metal> {
+    pub(crate) fn pack_int8(&self) -> Result<()> {
+        self.engine.pack_int8(self.mlp_weights())
     }
 }
 

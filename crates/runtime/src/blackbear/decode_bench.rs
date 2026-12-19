@@ -1,5 +1,7 @@
 //! Replay the two adjacent D114 decoder inputs. Keep all speech and logits local.
 use super::*;
+#[path = "quant_bench.rs"]
+mod quant_bench;
 use crate::{
     ops::metal::decode_probe::{Probe, Variant},
     sha256,
@@ -91,9 +93,8 @@ fn replay(
         )
     })?;
     ensure!(
-        pred.steps == case.steps
-            && pred.ids == case.ids
-            && pred.text == case.text
+        (variant.quantized()
+            || (pred.steps == case.steps && pred.ids == case.ids && pred.text == case.text))
             && pred
                 .first
                 .iter()
@@ -103,14 +104,14 @@ fn replay(
         case.kind
     );
     ensure!(
-        profile.calls.len() == case.steps
+        profile.calls.len() == pred.steps
             && (2..=256).contains(&profile.calls[0].rows)
             && profile.calls[1..].iter().all(|c| c.rows == 1),
         "unexpected decoder layout"
     );
-    let samples = probe.finish(case.steps)?;
+    let samples = probe.finish(pred.steps)?;
     Ok(
-        json!({"event":case.kind,"variant":variant,"steps":case.steps,
+        json!({"event":case.kind,"variant":variant,"steps":pred.steps,
         "ids":sha256(&pred.ids.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>()),
         "text":sha256(pred.text.as_bytes()),"profile":profile,"samples":samples}),
     )
@@ -154,7 +155,7 @@ fn attention() -> Result<()> {
     )
 }
 
-fn benchmark(tag: &str, order: &[Variant], rounds: usize) -> Result<()> {
+fn fixture() -> Result<(PathBuf, Value, Vec<i16>)> {
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local");
     let speech = local.join("ice-speech");
     let raw = fs::read(speech.join("reference.json"))?;
@@ -178,6 +179,12 @@ fn benchmark(tag: &str, order: &[Variant], rounds: usize) -> Result<()> {
         .iter()
         .map(|v| i16::from_le_bytes(*v))
         .collect();
+    Ok((local, card, pcm))
+}
+
+fn benchmark(tag: &str, order: &[Variant], rounds: usize) -> Result<()> {
+    let (local, card, pcm) = fixture()?;
+    let row = &card["cases"]["mixed-03"];
     let dir = local.join("d115");
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();

@@ -13,7 +13,7 @@ mod weights;
 mod windows;
 
 use crate::{
-    MAX_CONTEXT, MetalOptions, State, Timing,
+    DecodeKernel, MAX_CONTEXT, MetalOptions, State, Timing,
     flash::{CHUNK, Frontend},
 };
 use anyhow::{Result, ensure};
@@ -55,7 +55,7 @@ impl Model {
     }
 
     pub fn metal(snapshot: Snapshot, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
-        Self::metal_impl(snapshot, allow_cpu, options, false)
+        Self::metal_impl(snapshot, allow_cpu, options, DecodeKernel::Standard)
     }
 
     /// Explicit Metal-only decoder. Read eight KV positions at a time,
@@ -68,7 +68,21 @@ impl Model {
                 tensor_ops,
                 split_k: false,
             },
-            true,
+            DecodeKernel::Prefetch,
+        )
+    }
+
+    /// Experimental INT8 MLP weights, with one FP32 scale per 32 entries.
+    /// Retains FP32 prefills and adds about 734 MiB. Token choices may differ.
+    pub fn metal_int8(snapshot: Snapshot, tensor_ops: bool) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops,
+                split_k: false,
+            },
+            DecodeKernel::Int8Mlp,
         )
     }
 
@@ -76,13 +90,13 @@ impl Model {
         snapshot: Snapshot,
         allow_cpu: bool,
         options: MetalOptions,
-        prefetch: bool,
+        kernel: DecodeKernel,
     ) -> Result<Self> {
         #[cfg(target_os = "macos")]
         let failure = match crate::ops::metal::Metal::flash(options.tensor_ops) {
             Ok(engine) => {
                 let decoder =
-                    crate::Model::metal_impl(snapshot.decoder, allow_cpu, options, prefetch)?;
+                    crate::Model::metal_impl(snapshot.decoder, allow_cpu, options, kernel)?;
                 let fallback = decoder.fallback.clone();
                 let (net, tables): (Box<dyn Network>, _) = if fallback.is_some() {
                     let (graph, host) = Graph::new(crate::ops::cpu::Cpu, &snapshot.acoustic)?;
@@ -102,7 +116,7 @@ impl Model {
             Err(e) => e,
         };
         #[cfg(not(target_os = "macos"))]
-        let failure = anyhow::anyhow!("Metal requires macOS ({options:?}, prefetch={prefetch})");
+        let failure = anyhow::anyhow!("Metal requires macOS ({options:?}, {kernel:?})");
         if !allow_cpu {
             return Err(failure);
         }

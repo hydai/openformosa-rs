@@ -164,6 +164,8 @@ pub struct Timing {
     pub split_attention_calls: usize,
     #[serde(skip)]
     pub prefetch_calls: usize,
+    #[serde(skip)]
+    pub int8_mlp_calls: usize,
 }
 
 /// Milliseconds from entry to commit(), all on the Mach uptime clock.

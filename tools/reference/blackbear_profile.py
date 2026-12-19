@@ -89,6 +89,9 @@ def check_run(header, rows, card, signatures):
             require(event["steps"] > 0 and event["rows"] > 0 and
                     all(re.fullmatch("[0-9a-f]{64}", event[k]) for k in ("partial", "committed")),
                     "bad work or output hash")
+            require(event.get("int8_mlp_calls", 0) ==
+                    (event["steps"] - 1) * 87 * header.get("int8_mlp", False),
+                    "wrong INT8 MLP count")
             require(("profile" in event) == header.get("profile", False), "missing profile")
             signature = tuple(event[k] for k in ("partial", "committed", "steps", "rows"))
             if "profile" in event:
@@ -250,7 +253,8 @@ def analyze(reference, logs, *, concurrent=False):
             rows = [json.loads(line) for line in file]
         require(header["revision"] == card["revision"] and header["reference"] == digest,
                 "reference mismatch")
-        current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False))
+        current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
+                   header.get("int8_mlp", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -269,7 +273,7 @@ def analyze(reference, logs, *, concurrent=False):
         })
     summary = contention(results, card) if concurrent else {"runs": results}
     return {"device": settings[0], "tensor_ops": settings[1], "reference": digest,
-            "prefetch_kv": settings[2], **summary}
+            "prefetch_kv": settings[2], "int8_mlp": settings[3], **summary}
 
 
 if __name__ == "__main__":

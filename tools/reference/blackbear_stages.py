@@ -119,11 +119,12 @@ def captions(rows):
                           for e in row["events"]] for row in rows}
 
 
-def sweep(paths, baseline=None):
-    check(len(paths) == 4, "need baseline, prefetch, prefetch, baseline")
+def sweep(paths, baseline=None, *, int8_mlp=False):
+    check(len(paths) == 4, "need baseline, candidate, candidate, baseline")
     if baseline:
         original, paced = read(baseline)
         check(original["trial"] == "Paced" and not original.get("prefetch_kv", False)
+              and not original.get("int8_mlp", False)
               and len(paced) == 120 and all(r["ok"] for r in paced), "invalid paced baseline")
         expected = captions(paced[:30])
         check(len(expected) == 30 and all(captions(paced[i:i+30]) == expected
@@ -134,7 +135,9 @@ def sweep(paths, baseline=None):
         header, rows = read(path)
         current = tuple(header[k] for k in ("device", "tensor_ops", "reference", "revision"))
         check((settings is None or current == settings) and header["trial"] == "Sweep"
-              and header["prefetch_kv"] is enabled and not header["profile"], "wrong run")
+              and header["prefetch_kv"] is (enabled and not int8_mlp)
+              and header.get("int8_mlp", False) is (enabled and int8_mlp)
+              and not header["profile"], "wrong run")
         settings = current
         check(len(rows) == len({row["name"] for row in rows}) == 30, "incomplete speech set")
         if baseline:
@@ -142,6 +145,7 @@ def sweep(paths, baseline=None):
                   and captions(rows) == expected, "different paced output or work")
         work, clips, partials, finals = [], [], [], []
         calls = steps = previous_end = 0
+        prefill_only = []
         for slot, row in enumerate(rows):
             check(row["mode"] == "Incremental" and row["ok"] is True and row["slot"] == slot,
                   "wrong order or final")
@@ -151,16 +155,21 @@ def sweep(paths, baseline=None):
                 check(previous_end <= event["start_ns"] < event["end_ns"], "invalid event clock")
                 previous_end = event["end_ns"]
                 check(event["steps"] > 0 and event["rows"] > 0, "empty decode")
-                check(event["prefetch_calls"] == (event["steps"] - 1) * 22 * enabled,
+                tokens = event["steps"] - 1
+                check(event["prefetch_calls"] == tokens * 22 * header["prefetch_kv"],
                       "wrong prefetch count")
+                check(event.get("int8_mlp_calls", 0) == tokens * 87 * header.get("int8_mlp", False),
+                      "wrong INT8 MLP count")
                 check(all((event[k]["tensor_dispatches"] > 0) == header["tensor_ops"]
                           for k in ("encoder", "decoder"))
                       and event["decoder"]["split_attention_calls"] == 0, "wrong backend")
                 steps += event["steps"]
-                calls += event["prefetch_calls"]
+                calls += event["int8_mlp_calls" if int8_mlp else "prefetch_calls"]
                 work.append((row["name"], *(event[k] for k in ("steps", "rows", "partial", "committed")),
                              event["encoder"]["tensor_dispatches"], event["decoder"]["tensor_dispatches"]))
                 clip.append((event["end_ns"] - event["start_ns"]) / 1e6)
+                if tokens == 0:
+                    prefill_only.append(clip[-1])
             check(clip, "missing final")
             partials.extend(clip[:-1])
             finals.append(clip[-1])
@@ -171,6 +180,7 @@ def sweep(paths, baseline=None):
         results.append({
             "setup_ms": sum(header[k] for k in ("verify_ms", "model_ms", "sessions_ms")),
             "total_ms": sum(clips), "steps": steps, "calls": calls,
+            "prefill_only_events": len(prefill_only), "prefill_only_ms": sum(prefill_only),
             "partial_p95_ms": p95(partials), "final_p95_ms": p95(finals),
             "peak_mib": max(r["memory"]["peak_bytes"] for r in rows) / 2**20,
             "gpu_ms": {k: sum(e[k]["gpu_ms"] for row in rows for e in row["events"])
@@ -193,8 +203,14 @@ def sweep(paths, baseline=None):
         group = groups.setdefault(name, Counter())
         group.update(clips=1, events=len(row["events"]),
                      single_tokens=sum(e["steps"] - 1 for e in row["events"]),
+                     forward_base_ms=a1, reverse_base_ms=a2,
                      forward_saved_ms=a1-b1, reverse_saved_ms=a2-b2)
+    for group in groups.values():
+        for direction in ("forward", "reverse"):
+            group[f"{direction}_percent"] = (100 * group[f"{direction}_saved_ms"]
+                                            / group[f"{direction}_base_ms"])
     return dict(device=header["device"], tensor_ops=header["tensor_ops"], runs=results,
+                candidate="int8_mlp" if int8_mlp else "prefetch_kv",
                 repeat_delta_ms=delta, pairs=pairs, slower_in_both=slower, groups=groups,
                 checked_paced=baseline is not None, passed=all(pair["passed"] for pair in pairs))
 
@@ -203,11 +219,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path, nargs="+", help="one probe or four sweep logs in ABBA order")
     parser.add_argument("--baseline", type=Path, help="also compare work against D114 paced run")
+    parser.add_argument("--int8-mlp", action="store_true", help="check D116 INT8 instead of KV prefetch")
     args = parser.parse_args()
-    if len(args.logs) == 1 and not args.baseline:
+    if len(args.logs) == 1 and not args.baseline and not args.int8_mlp:
         report = probe(args.logs[0])
     elif len(args.logs) == 4:
-        report = sweep(args.logs, args.baseline)
+        report = sweep(args.logs, args.baseline, int8_mlp=args.int8_mlp)
     else:
         parser.error("provide one probe or four sweep logs (optional --baseline)")
     print(json.dumps(report, indent=2, allow_nan=False))

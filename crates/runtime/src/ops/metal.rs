@@ -13,11 +13,14 @@ mod counters;
 #[cfg(test)]
 #[path = "decode_probe.rs"]
 pub(crate) mod decode_probe;
+#[path = "mlp_int8.rs"]
+mod mlp_int8;
 
 type Handle<T> = Retained<ProtocolObject<T>>;
 pub(crate) struct Metal {
     pub(crate) split_k: bool,
     prefetch_kv: bool,
+    int8: std::cell::OnceCell<mlp_int8::Packed>,
     packed: Option<Buffer>,
     flow_output_tile: FlowOutputTile,
     small_dit: bool,
@@ -38,6 +41,8 @@ pub(crate) struct Commands<'a> {
     flow_output_dispatches: std::cell::Cell<usize>,
     split_attention_calls: std::cell::Cell<usize>,
     prefetch_calls: std::cell::Cell<usize>,
+    int8_token: std::cell::Cell<bool>,
+    int8_mlp_calls: std::cell::Cell<usize>,
 }
 
 enum Encoding {
@@ -47,6 +52,7 @@ enum Encoding {
 
 enum Program {
     BlackBearPrefetch,
+    BlackBearInt8,
     MixedText,
     Voice,
     V1 { small_dit: bool },
@@ -72,6 +78,9 @@ impl Metal {
     }
     pub(crate) fn blackbear_prefetch(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, false, Some(Program::BlackBearPrefetch))
+    }
+    pub(crate) fn blackbear_int8(tensor_ops: bool) -> Result<Self> {
+        Self::compile(tensor_ops, false, false, Some(Program::BlackBearInt8))
     }
     pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, true, false, None)
@@ -102,8 +111,13 @@ impl Metal {
             device.hasUnifiedMemory() && device.supportsFamily(MTLGPUFamily::Apple7),
             "need Apple7 or newer unified memory GPU"
         );
+        let int8 = matches!(program, Some(Program::BlackBearInt8));
+        let mut required: usize = if flash { 512 << 20 } else { 4_475_196_384 };
+        if int8 {
+            required += mlp_int8::EXTRA_BYTES;
+        }
         ensure!(
-            device.recommendedMaxWorkingSetSize() >= if flash { 512 << 20 } else { 4_475_196_384 },
+            device.recommendedMaxWorkingSetSize() >= required as u64,
             "insufficient Metal working set"
         );
         let queue = device
@@ -131,6 +145,16 @@ impl Metal {
             "last_row",
         ];
         let prefetch_kv = matches!(program, Some(Program::BlackBearPrefetch));
+        if int8 {
+            #[cfg(test)]
+            {
+                source.push_str("\n#define DIAGNOSTIC_Q8 1\n");
+                source.push_str(include_str!("mlp_int4.metal"));
+                kernels.extend(["expand_q8", "pack_q4", "expand_q4", "gemv_q4"]);
+            }
+            source.push_str(include_str!("mlp_int8.metal"));
+            kernels.extend(["pack_q8", "gemv_q8"]);
+        }
         if prefetch_kv {
             source.push_str(include_str!("kv_prefetch.metal"));
             kernels.push("ahead_8");
@@ -259,6 +283,7 @@ impl Metal {
             pipelines,
             split_k: false,
             prefetch_kv,
+            int8: Default::default(),
             packed: None,
             flow_output_tile,
             small_dit,
@@ -406,6 +431,8 @@ impl Metal {
             flow_output_dispatches: Default::default(),
             split_attention_calls: Default::default(),
             prefetch_calls: Default::default(),
+            int8_token: Default::default(),
+            int8_mlp_calls: Default::default(),
             batch,
             encoding,
             start,
@@ -431,7 +458,27 @@ impl Encoder<Buffer> for Commands<'_> {
             Op::Speech(op) => op.dispatch(),
             #[cfg(feature = "ocr")]
             Op::Vision(op) => op.dispatch(),
-            Op::Embed { rows } => ("embed", [0; 4], rows * 1536),
+            Op::Embed { rows } => {
+                // BlackBear prefills supply embeddings directly. An ID is the
+                // only valid entry to the quantized one-token path.
+                self.int8_token
+                    .set(rows == 1 && self.backend.int8.get().is_some());
+                ("embed", [0; 4], rows * 1536)
+            }
+            Op::Linear {
+                rows: 1,
+                inner,
+                cols,
+                offset,
+            } if self.int8_token.get() && matches!((inner, cols), (1536, 5120) | (5120, 1536)) => {
+                self.backend
+                    .int8
+                    .get()
+                    .expect("active INT8 graph")
+                    .dispatch(self, inner, cols, offset, b);
+                self.int8_mlp_calls.set(self.int8_mlp_calls.get() + 1);
+                return;
+            }
             Op::DecodeLinear { rows, inner, cols } => {
                 assert!((2..=4).contains(&rows) && inner.is_multiple_of(4));
                 ("decode_rows", [rows, inner, cols, 0], cols * 32)
@@ -729,6 +776,7 @@ impl Commands<'_> {
                 flow_output_dispatches: self.flow_output_dispatches.get(),
                 split_attention_calls: self.split_attention_calls.get(),
                 prefetch_calls: self.prefetch_calls.get(),
+                int8_mlp_calls: self.int8_mlp_calls.get(),
             },
         })
     }

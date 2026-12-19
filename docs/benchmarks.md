@@ -121,3 +121,4 @@ python3 -B tools/reference/compare_demos.py \
 - [Flash 優化](records/2026-12-17-flash-optimizations.md)提供 Flash 兩列及首段延遲。另測 144 對，MPS 與 Rust 的中位耗時為 33.1 與 25.0 ms。
 - [常駐優化](records/2026-12-17-resident-optimizations.md)提供 OCR CPU、V1 CPU 及兩款合成模型的預設亂數 GPU 對照。
 - [MPS 取樣實測](records/2026-12-17-mps-rng.md)提供兩款合成模型在 GPU 使用相同隨機輸入的自然長度與耗時。
+- 完整版 BlackBear 另以 30 段語音量測[原速字幕積壓](records/2026-12-19-blackbear-profile.md)、[單步派送與 K/V 預取](records/2026-12-19-blackbear-stages.md)和 [INT8 解碼](records/2026-12-19-blackbear-quant.md)。量化數據只比較同一份 Rust 程式的兩種設定。上表的上游對照仍使用 FP32。

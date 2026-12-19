@@ -19,6 +19,14 @@ pub use ops::Timing;
 use std::path::Path;
 
 pub struct Runtime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DecodeKernel {
+    Standard,
+    Prefetch,
+    Int8Mlp,
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 pub struct MetalOptions {
     pub split_k: bool,
@@ -93,25 +101,26 @@ impl Model {
         })
     }
     pub fn metal(artifact: Artifact, allow_cpu: bool, options: MetalOptions) -> Result<Self> {
-        Self::metal_impl(artifact, allow_cpu, options, false)
+        Self::metal_impl(artifact, allow_cpu, options, DecodeKernel::Standard)
     }
     fn metal_impl(
         artifact: Artifact,
         allow_cpu: bool,
         options: MetalOptions,
-        prefetch: bool,
+        kernel: DecodeKernel,
     ) -> Result<Self> {
         ensure!(
-            !prefetch || !options.split_k,
-            "conflicting attention kernels"
+            kernel == DecodeKernel::Standard || !options.split_k,
+            "conflicting decode kernels"
         );
         #[cfg(target_os = "macos")]
         let error = {
             let start = std::time::Instant::now();
-            let engine = if prefetch {
-                ops::metal::Metal::blackbear_prefetch(options.tensor_ops)
-            } else {
-                ops::metal::Metal::new(options.tensor_ops)
+            use ops::metal::Metal;
+            let engine = match kernel {
+                DecodeKernel::Standard => Metal::new(options.tensor_ops),
+                DecodeKernel::Prefetch => Metal::blackbear_prefetch(options.tensor_ops),
+                DecodeKernel::Int8Mlp => Metal::blackbear_int8(options.tensor_ops),
             };
             match engine {
                 Ok(mut engine) => {
@@ -119,6 +128,9 @@ impl Model {
                     let compile_ms = start.elapsed().as_secs_f64() * 1000.;
                     let backend = format!("metal:{}", engine.name());
                     let network = Box::new(Graph::new(engine, &artifact)?);
+                    if kernel == DecodeKernel::Int8Mlp {
+                        network.pack_int8()?;
+                    }
                     return Ok(Self {
                         artifact,
                         network,
@@ -220,6 +232,7 @@ impl Session<'_> {
                     self.timing.tensor_dispatches += t.tensor_dispatches;
                     self.timing.split_attention_calls += t.split_attention_calls;
                     self.timing.prefetch_calls += t.prefetch_calls;
+                    self.timing.int8_mlp_calls += t.int8_mlp_calls;
                 }
                 Err(e) => {
                     self.state = State::Failed;

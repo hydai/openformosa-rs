@@ -40,6 +40,9 @@ pub(super) struct Options {
     /// Read eight KV positions ahead during single-token Metal attention.
     #[arg(long, conflicts_with = "split_k")]
     prefetch_kv: bool,
+    /// Experimental INT8 decode MLP. Adds 734 MiB. Transcripts can change.
+    #[arg(long, conflicts_with_all=["prefetch_kv","split_k"])]
+    int8_mlp: bool,
     /// Emit cumulative partials and one replacement final as JSONL (up to 30 s).
     #[arg(long)]
     stream: bool,
@@ -69,9 +72,9 @@ fn emit(writer: &mut impl Write, event: Event, stream: bool) -> Result<()> {
 pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 2;
     ensure!(
-        !(args.tensor_ops || args.split_k || args.prefetch_kv)
+        !(args.tensor_ops || args.split_k || args.prefetch_kv || args.int8_mlp)
             || matches!(args.device, Device::Metal),
-        "--tensor-ops, --split-k and --prefetch-kv require --device metal"
+        "--tensor-ops, --split-k, --prefetch-kv and --int8-mlp require --device metal"
     );
     ensure!(
         args.instruction
@@ -103,6 +106,7 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
     *code = 4;
     let model = match args.device {
         Device::Cpu => Model::cpu(snapshot)?,
+        Device::Metal if args.int8_mlp => Model::metal_int8(snapshot, args.tensor_ops)?,
         Device::Metal if args.prefetch_kv => Model::metal_prefetch(snapshot, args.tensor_ops)?,
         Device::Metal | Device::Auto => Model::metal(
             snapshot,
@@ -123,6 +127,9 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
         model.backend(),
         options.language
     );
+    if args.int8_mlp {
+        eprintln!("decode_mlp=int8 group=32 prefill=fp32");
+    }
     *code = 5;
     if mode == Mode::Whole {
         *code = 2;
@@ -153,29 +160,37 @@ pub(super) fn run(args: Options, code: &mut u8) -> Result<()> {
 }
 
 #[test]
-fn prefetch_requires_metal_and_excludes_split_k() {
+fn experimental_decode_kernels_require_metal_and_are_mutually_exclusive() {
     use clap::Parser;
-    let base = [
-        "openformosa-rs",
-        "blackbear",
-        "--model",
-        "unused",
-        "--input",
-        "-",
-        "--prefetch-kv",
-    ];
-    let parse = |tail: &[&str]| {
-        super::Options::try_parse_from(base.into_iter().chain(tail.iter().copied()))
-    };
-    assert!(parse(&["--device", "metal", "--tensor-ops"]).is_ok());
-    assert!(parse(&["--device", "metal", "--split-k"]).is_err());
-    for device in ["auto", "cpu", "coreml"] {
-        let super::Command::Blackbear(args) = parse(&["--device", device]).unwrap().command else {
-            unreachable!()
+    for option in ["--prefetch-kv", "--int8-mlp"] {
+        let base = [
+            "openformosa-rs",
+            "blackbear",
+            "--model",
+            "unused",
+            "--input",
+            "-",
+            option,
+        ];
+        let parse = |tail: &[&str]| {
+            super::Options::try_parse_from(base.into_iter().chain(tail.iter().copied()))
         };
-        let mut code = 0;
-        assert!(run(args, &mut code).is_err());
-        assert_eq!(code, 2);
+        assert!(parse(&["--device", "metal"]).is_ok());
+        assert!(parse(&["--device", "metal", "--tensor-ops"]).is_ok());
+        for other in ["--split-k", "--prefetch-kv", "--int8-mlp"] {
+            if other != option {
+                assert!(parse(&["--device", "metal", other]).is_err());
+            }
+        }
+        for device in ["auto", "cpu", "coreml"] {
+            let super::Command::Blackbear(args) = parse(&["--device", device]).unwrap().command
+            else {
+                unreachable!()
+            };
+            let mut code = 0;
+            assert!(run(args, &mut code).is_err());
+            assert_eq!(code, 2);
+        }
     }
 }
 

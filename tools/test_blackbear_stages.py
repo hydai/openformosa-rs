@@ -61,16 +61,19 @@ class StageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             paths = [Path(directory) / str(i) for i in range(4)]
 
-            def write(i, *, text="same", count=None, times=(100, 90, 92, 101), tensor=45):
+            def write(i, *, text="same", count=None, times=(100, 90, 92, 101), tensor=45, int8=False):
                 enabled = i in (1, 2)
                 header = dict(device="gpu", tensor_ops=True, trial="Sweep", profile=False,
-                              prefetch_kv=enabled, reference="card", revision="pin",
+                              prefetch_kv=enabled and not int8, int8_mlp=enabled and int8,
+                              reference="card", revision="pin",
                               verify_ms=1, model_ms=2, sessions_ms=3)
                 event = dict(steps=2, rows=8,
                              partial=text, committed="stable", due_ns=None,
                              decoder=dict(tensor_dispatches=210, split_attention_calls=0, gpu_ms=1),
                              encoder=dict(tensor_dispatches=tensor, gpu_ms=1),
-                             prefetch_calls=22 * enabled if count is None else count)
+                             prefetch_calls=22 * header["prefetch_kv"] if count is None else count)
+                if int8:
+                    event["int8_mlp_calls"] = 87 * enabled
                 with paths[i].open("w", encoding="utf-8") as log:
                     print(json.dumps(header), file=log)
                     for slot in range(30):
@@ -86,6 +89,8 @@ class StageTests(unittest.TestCase):
             self.assertTrue(all(p["passed"] for p in report["pairs"]))
             self.assertTrue(report["passed"])
             self.assertEqual(report["groups"]["other"]["single_tokens"], 240)
+            self.assertAlmostEqual(report["groups"]["other"]["forward_percent"], 10)
+            self.assertEqual(report["runs"][1]["prefill_only_events"], 0)
             self.assertAlmostEqual(report["groups"]["other"]["reverse_saved_ms"],
                                    report["pairs"][1]["saved_ms"])
             baseline = Path(directory) / "baseline"
@@ -106,3 +111,14 @@ class StageTests(unittest.TestCase):
                 stages.sweep(paths)
             with self.assertRaisesRegex(ValueError, "paced output"):
                 stages.sweep(paths, baseline)
+            for i in range(4):
+                write(i, int8=True)
+            with self.assertRaisesRegex(ValueError, "wrong run"):
+                stages.sweep(paths)
+            report = stages.sweep(paths, baseline, int8_mlp=True)
+            self.assertTrue(report["passed"])
+            self.assertEqual([r["calls"] for r in report["runs"]], [0, 20880, 20880, 0])
+            paths[1].write_text(paths[1].read_text().replace('"int8_mlp_calls": 87',
+                                                             '"int8_mlp_calls": 86', 1))
+            with self.assertRaisesRegex(ValueError, "INT8 MLP count"):
+                stages.sweep(paths, int8_mlp=True)

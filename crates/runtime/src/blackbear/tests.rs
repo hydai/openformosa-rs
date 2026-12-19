@@ -176,6 +176,7 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
         .map(|e| {
             json!({
                 "encoder":e.encoder_timing,"decoder":e.decoder_timing,"steps":e.decoder_steps,
+                "int8_mlp_calls":e.decoder_timing.int8_mlp_calls,
                 "committed":sha256(e.committed.as_bytes()),"partial":sha256(e.partial.as_bytes())
             })
         })
@@ -190,16 +191,22 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
 #[test]
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn full_parity() -> Result<()> {
-    parity(&["cpu", "metal", "metal4"], false)
+    parity(&["cpu", "metal", "metal4"], DecodeKernel::Standard)
 }
 
 #[test]
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn prefetch_parity() -> Result<()> {
-    parity(&["metal", "metal4"], true)
+    parity(&["metal", "metal4"], DecodeKernel::Prefetch)
 }
 
-fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn int8_mlp_parity() -> Result<()> {
+    parity(&["metal", "metal4"], DecodeKernel::Int8Mlp)
+}
+
+fn parity(devices: &[&str], kernel: DecodeKernel) -> Result<()> {
     let dir = path("BLACKBEAR_TEST_DIR", "ice-v2");
     let fixture: Value = serde_json::from_slice(&fs::read(dir.join("reference.json"))?)?;
     ensure!(
@@ -224,7 +231,11 @@ fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
         ensure!(fixture == pinned, "unexpected fixture");
     }
     let epoch = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let tag = if prefetch { "prefetch-" } else { "" };
+    let tag = match kernel {
+        DecodeKernel::Standard => "",
+        DecodeKernel::Prefetch => "prefetch-",
+        DecodeKernel::Int8Mlp => "int8-mlp-",
+    };
     let path = dir.join(format!("{tag}native-{epoch}.jsonl"));
     let mut log = fs::File::create_new(path)?;
     let mut long = if release {
@@ -240,7 +251,9 @@ fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
         let snapshot = snapshot(&dir, &fixture)?;
         let model = if device == "cpu" {
             Model::cpu(snapshot)?
-        } else if prefetch {
+        } else if kernel == DecodeKernel::Int8Mlp {
+            Model::metal_int8(snapshot, device == "metal4")?
+        } else if kernel == DecodeKernel::Prefetch {
             Model::metal_prefetch(snapshot, device == "metal4")?
         } else {
             Model::metal(
@@ -252,7 +265,7 @@ fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
                 },
             )?
         };
-        if device == "metal4" && !prefetch {
+        if device == "metal4" && kernel == DecodeKernel::Standard {
             prefill_pairs(&model.decoder, &dir, &fixture, epoch)?;
         }
         let mut empty = model.session(Options::default(), Mode::Incremental)?;
@@ -317,6 +330,18 @@ fn parity(devices: &[&str], prefetch: bool) -> Result<()> {
         for row in fixture["cases"].as_array().unwrap() {
             for mode in [Mode::Whole, Mode::Incremental, Mode::Replay] {
                 let (mut result, ok) = check(&model, &dir, row, mode)?;
+                for event in result["events"].as_array().unwrap() {
+                    let steps = event["steps"].as_u64().unwrap();
+                    let expected = if kernel == DecodeKernel::Int8Mlp {
+                        steps.saturating_sub(1) * 87
+                    } else {
+                        0
+                    };
+                    ensure!(
+                        event["int8_mlp_calls"] == expected,
+                        "unexpected INT8 MLP count"
+                    );
+                }
                 result["device"] = json!(device);
                 result["observed"] = json!(model.backend());
                 result["kind"] = fixture["kind"].clone();

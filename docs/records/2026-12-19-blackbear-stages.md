@@ -111,7 +111,7 @@ cargo build --release --locked --offline --example blackbear_stream --bin openfo
 cargo test --release --locked --offline -p openformosa-rs-runtime --lib \
   ops::metal::decode_probe::prefetch_matches_online_softmax -- --ignored --exact --nocapture
 cargo test --release --locked --offline -p openformosa-rs-runtime --lib \
-  blackbear::decode_bench:: -- --ignored --test-threads=1 --nocapture
+  blackbear::decode_bench:: -- --ignored --skip quant_bench:: --test-threads=1 --nocapture
 python3 -B tools/reference/blackbear_stages.py .local/d115/decode-1797684118376.jsonl
 python3 -B tools/reference/blackbear_stages.py .local/d115/gemv-1797684132046.jsonl
 python3 -B tools/reference/blackbear_stages.py .local/d115/attn-1797684084262.jsonl
