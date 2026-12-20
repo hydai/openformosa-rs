@@ -37,7 +37,7 @@ pub(super) fn signature(
             && p.calls[0].rows * crate::HIDDEN == p.input.len()
             && reused == 0
             && t.prefetch_calls
-                == usize::from(candidate == Some(Candidate::Prefetch)) * (steps - 1) * 22
+                == usize::from(candidate.is_some_and(Candidate::prefetch)) * (steps - 1) * 22
             && t.split_attention_calls == 0
             && event.encoder_timing.tensor_dispatches == 45
             && t.tensor_dispatches == 210
@@ -86,12 +86,33 @@ pub(super) fn baseline(card: &Value) -> Result<(Value, BTreeMap<String, Value>, 
     Ok((header, reference, sha256(raw.as_bytes())))
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
 pub(super) enum Candidate {
     Head,
     Attention,
     FusedMlp,
     Prefetch,
+    AttentionPrefetch,
+}
+
+impl Candidate {
+    fn prefetch(self) -> bool {
+        matches!(self, Self::Prefetch | Self::AttentionPrefetch)
+    }
+
+    fn order(self, partials_only: bool) -> Vec<Option<Self>> {
+        let mut order = vec![None];
+        if self == Self::AttentionPrefetch {
+            order.extend([Some(Self::Attention), Some(Self::Prefetch)]);
+        }
+        order.push(Some(self));
+        if partials_only {
+            for i in (0..order.len()).rev() {
+                order.push(order[i]);
+            }
+        }
+        order
+    }
 }
 
 fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
@@ -113,36 +134,45 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
         Candidate::Attention => ("d126", "attention"),
         Candidate::FusedMlp => ("d128", "fused-mlp"),
         Candidate::Prefetch => ("d129", "int8-prefetch"),
+        Candidate::AttentionPrefetch => ("d130", "attention-matrix"),
     };
     let dir = local.join(folder);
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let file = format!("{label}-{tag}-{stamp}.jsonl");
     let mut out = fs::File::create_new(dir.join(&file))?;
-    let order: &[bool] = if partials_only {
-        &[false, true, true, false]
+    let order = candidate.order(partials_only);
+    // Earlier two-arm reports used booleans. Identify all four D130 arms.
+    let labels = if candidate == Candidate::AttentionPrefetch {
+        json!(order)
     } else {
-        &[false, true]
+        json!(order.iter().map(Option::is_some).collect::<Vec<_>>())
     };
     let meta = json!({"device":header["device"],"source":card["source"],"revision":card["revision"],
-        "positions":positions,"order":order,"tensor_ops":true,"int8_mlp":true,"baseline":checksum});
+        "positions":positions,"order":labels,"tensor_ops":true,"int8_mlp":true,"baseline":checksum});
     writeln!(out, "{meta}")?;
     eprintln!("{file}");
     let mut control: Vec<Vec<u32>> = Vec::new();
     // Drop the first model before loading the second. The separate paced
     // experiment measures peak memory in independent processes.
-    for (slot, &enabled) in order.iter().enumerate() {
+    for (slot, active) in order.into_iter().enumerate() {
         let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
-        let head = enabled && candidate == Candidate::Head;
-        let attention = enabled && candidate == Candidate::Attention;
-        let fused = enabled && candidate == Candidate::FusedMlp;
-        let prefetch = enabled && candidate == Candidate::Prefetch;
-        let model = match (enabled, candidate) {
-            (false, _) => Model::metal_int8(snapshot, true)?,
-            (true, Candidate::Head) => Model::metal_int8_half_head(snapshot)?,
-            (true, Candidate::Attention) => Model::metal_int8_half_attention(snapshot)?,
-            (true, Candidate::FusedMlp) => Model::metal_int8_fused_mlp(snapshot)?,
-            (true, Candidate::Prefetch) => Model::metal_int8_prefetch(snapshot)?,
+        let head = active == Some(Candidate::Head);
+        let attention = matches!(
+            active,
+            Some(Candidate::Attention | Candidate::AttentionPrefetch)
+        );
+        let fused = active == Some(Candidate::FusedMlp);
+        let prefetch = active.is_some_and(Candidate::prefetch);
+        let model = match active {
+            None => Model::metal_int8(snapshot, true)?,
+            Some(Candidate::Head) => Model::metal_int8_half_head(snapshot)?,
+            Some(Candidate::Attention) => Model::metal_int8_half_attention(snapshot)?,
+            Some(Candidate::FusedMlp) => Model::metal_int8_fused_mlp(snapshot)?,
+            Some(Candidate::Prefetch) => Model::metal_int8_prefetch(snapshot)?,
+            Some(Candidate::AttentionPrefetch) => {
+                Model::metal_int8_half_attention_prefetch(snapshot)?
+            }
         };
         ensure!(
             model.fallback.is_none() && header["device"] == model.backend(),
@@ -190,7 +220,7 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                     session.last_profile().context("missing decoder trace")?,
                     &session.trace,
                     session.last_reused_rows(),
-                    enabled.then_some(candidate),
+                    active,
                 )?;
                 ensure!(
                     event.decoder_timing.half_attention_calls
@@ -225,12 +255,12 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                     record["half_attention"] = json!(attention);
                     record["attention_calls"] = json!(event.decoder_timing.half_attention_calls);
                 }
-                if matches!(candidate, Candidate::FusedMlp | Candidate::Prefetch) {
+                if candidate == Candidate::FusedMlp || candidate.prefetch() {
                     record["fused_mlp"] = json!(fused);
                     record["fused_mlp_calls"] = json!(event.decoder_timing.fused_mlp_calls);
                     record["token_dispatches"] = json!(event.decoder_timing.int8_token_dispatches);
                 }
-                if candidate == Candidate::Prefetch {
+                if candidate.prefetch() {
                     record["prefetch_kv"] = json!(prefetch);
                     record["prefetch_calls"] = json!(event.decoder_timing.prefetch_calls);
                 }
@@ -249,13 +279,17 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                 writeln!(out, "{record}")?;
                 ensure!(
                     different.is_empty() && changed.is_none(),
-                    "{label}={enabled}, {name} packet {i}: changed {different:?}, first ID difference {changed:?}"
+                    "{label}={}, {name} packet {i}: changed {different:?}, first ID difference {changed:?}",
+                    labels[slot]
                 );
                 checked += 1;
             }
         }
         ensure!(checked == control.len() && checked > 0, "missing events");
-        eprintln!("{tag}: slot={slot}, {label}={enabled}, {checked} matched");
+        eprintln!(
+            "{tag}: slot={slot}, {label}={}, {checked} matched",
+            labels[slot]
+        );
     }
     Ok(())
 }
@@ -306,4 +340,16 @@ fn int8_prefetch_partials() -> Result<()> {
 #[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn int8_prefetch_corpus() -> Result<()> {
     experiment(false, Candidate::Prefetch)
+}
+
+#[test]
+#[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn attention_matrix_partials() -> Result<()> {
+    experiment(true, Candidate::AttentionPrefetch)
+}
+
+#[test]
+#[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn attention_matrix_corpus() -> Result<()> {
+    experiment(false, Candidate::AttentionPrefetch)
 }

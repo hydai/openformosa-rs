@@ -135,48 +135,35 @@ impl Model {
     /// D123 validation only. INT8 MLP plus a separate FP16 output matrix.
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub fn metal_int8_half_head(snapshot: Snapshot) -> Result<Self> {
-        Self::metal_impl(
-            snapshot,
-            false,
-            MetalOptions {
-                tensor_ops: true,
-                split_k: false,
-            },
-            DecodeKernel::Int8HalfHead,
-        )
+        Self::metal_validation(snapshot, DecodeKernel::Int8HalfHead)
     }
 
     /// D126 validation only. FP16 Q/K/V/O reads on the INT8 token path.
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub fn metal_int8_half_attention(snapshot: Snapshot) -> Result<Self> {
-        Self::metal_impl(
-            snapshot,
-            false,
-            MetalOptions {
-                tensor_ops: true,
-                split_k: false,
-            },
-            DecodeKernel::Int8HalfAttention,
-        )
+        Self::metal_validation(snapshot, DecodeKernel::Int8HalfAttention)
     }
 
     /// D128 validation only. Fuse the two INT8 inputs of SwiGLU for single IDs.
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub fn metal_int8_fused_mlp(snapshot: Snapshot) -> Result<Self> {
-        Self::metal_impl(
-            snapshot,
-            false,
-            MetalOptions {
-                tensor_ops: true,
-                split_k: false,
-            },
-            DecodeKernel::Int8FusedMlp,
-        )
+        Self::metal_validation(snapshot, DecodeKernel::Int8FusedMlp)
     }
 
     /// D129 validation only. Preserve FP32 prefill and prefetch K/V on INT8 token steps.
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub fn metal_int8_prefetch(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_validation(snapshot, DecodeKernel::Int8Prefetch)
+    }
+
+    /// D130 validation only. Combine D126 projections and D129 prefetch on single IDs.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_int8_half_attention_prefetch(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_validation(snapshot, DecodeKernel::Int8HalfAttentionPrefetch)
+    }
+
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    fn metal_validation(snapshot: Snapshot, kernel: DecodeKernel) -> Result<Self> {
         Self::metal_impl(
             snapshot,
             false,
@@ -184,7 +171,7 @@ impl Model {
                 tensor_ops: true,
                 split_k: false,
             },
-            DecodeKernel::Int8Prefetch,
+            kernel,
         )
     }
 

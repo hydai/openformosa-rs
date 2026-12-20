@@ -245,6 +245,7 @@ docs/records/2026-12-19-blackbear-quant.md
 docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
 docs/records/2026-12-19-blackbear-tile-prefix.md
+docs/records/2026-12-20-blackbear-attention-prefetch.md
 docs/records/2026-12-20-blackbear-fused-mlp.md
 docs/records/2026-12-20-blackbear-half-attention.md
 docs/records/2026-12-20-blackbear-half-head.md

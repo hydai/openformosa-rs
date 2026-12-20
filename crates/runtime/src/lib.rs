@@ -33,6 +33,8 @@ enum DecodeKernel {
     Int8FusedMlp,
     #[cfg(any(test, feature = "blackbear-validation"))]
     Int8Prefetch,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8HalfAttentionPrefetch,
     AudioPrefix,
 }
 
@@ -133,7 +135,9 @@ impl Model {
                 DecodeKernel::Prefetch => (Metal::blackbear_prefetch(options.tensor_ops), false),
                 DecodeKernel::Int8Mlp => (Metal::blackbear_int8(options.tensor_ops), true),
                 #[cfg(any(test, feature = "blackbear-validation"))]
-                DecodeKernel::Int8Prefetch => (Metal::blackbear_int8_prefetch(), true),
+                DecodeKernel::Int8Prefetch | DecodeKernel::Int8HalfAttentionPrefetch => {
+                    (Metal::blackbear_int8_prefetch(), true)
+                }
                 #[cfg(any(test, feature = "blackbear-validation"))]
                 DecodeKernel::Int8HalfHead
                 | DecodeKernel::Int8HalfAttention
@@ -157,7 +161,10 @@ impl Model {
                         network.pack_half_head()?;
                     }
                     #[cfg(any(test, feature = "blackbear-validation"))]
-                    if kernel == DecodeKernel::Int8HalfAttention {
+                    if matches!(
+                        kernel,
+                        DecodeKernel::Int8HalfAttention | DecodeKernel::Int8HalfAttentionPrefetch
+                    ) {
                         network.pack_half_attention()?;
                     }
                     return Ok(Self {

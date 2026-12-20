@@ -103,9 +103,9 @@ struct Args {
     #[cfg(feature = "blackbear-validation")]
     #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "half_attention"])]
     fused_mlp: bool,
-    /// D129. Prefetch eight KV positions only on single-token INT8 steps.
+    /// D129. Prefetch eight KV positions on INT8 steps. Add --half-attention for D130.
     #[cfg(feature = "blackbear-validation")]
-    #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "half_attention", "fused_mlp"])]
+    #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "fused_mlp"])]
     int8_prefetch: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
@@ -297,6 +297,10 @@ fn load_model(args: &Args, snapshot: Snapshot) -> Result<Model> {
         return Model::metal_int8_half_head(snapshot);
     }
     #[cfg(feature = "blackbear-validation")]
+    if args.half_attention && args.int8_prefetch {
+        return Model::metal_int8_half_attention_prefetch(snapshot);
+    }
+    #[cfg(feature = "blackbear-validation")]
     if args.half_attention {
         return Model::metal_int8_half_attention(snapshot);
     }
@@ -392,6 +396,7 @@ fn main() -> Result<()> {
         header["half_attention"] = json!(args.half_attention);
         header["fused_mlp"] = json!(args.fused_mlp);
         header["prefetch_kv"] = json!(args.prefetch_kv || args.int8_prefetch);
+        header["attention_prefetch"] = json!(args.half_attention && args.int8_prefetch);
         header
     };
     writeln!(file, "{header}")?;
@@ -492,10 +497,25 @@ fn validation_experiments_require_the_matching_tensor_backend() {
         ("--fused-mlp", "--half-head"),
         ("--fused-mlp", "--half-attention"),
         ("--int8-prefetch", "--half-head"),
-        ("--int8-prefetch", "--half-attention"),
         ("--int8-prefetch", "--fused-mlp"),
     ] {
         assert!(parse(first, &["--int8-mlp", "--tensor-ops", second]).is_err());
+    }
+    let both = ["--int8-mlp", "--tensor-ops", "--half-attention"];
+    assert_eq!(
+        parse("--int8-prefetch", &both).is_ok(),
+        cfg!(feature = "blackbear-validation")
+    );
+    for conflict in [
+        "--profile",
+        "--reuse-prefix",
+        "--half-head",
+        "--fused-mlp",
+        "--prefetch-kv",
+    ] {
+        let mut flags = both.to_vec();
+        flags.push(conflict);
+        assert!(parse("--int8-prefetch", &flags).is_err());
     }
 }
 

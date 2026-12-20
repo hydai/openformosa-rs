@@ -85,10 +85,14 @@ def check_run(header, rows, card, signatures):
     half_attention = header.get("half_attention", False)
     fused_mlp = header.get("fused_mlp", False)
     int8_prefetch = header.get("int8_mlp", False) and header.get("prefetch_kv", False)
+    # D130 explicitly records the combination. Do not accept a mixed D126/D129 log.
+    combined = header.get("attention_prefetch", False)
+    require(combined is (int8_prefetch is True and half_attention is True),
+            "invalid INT8 prefetch combination")
     if int8_prefetch:
         require(header["int8_mlp"] is True and header["prefetch_kv"] is True
                 and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
-                and not any((half_head, half_attention, fused_mlp, header.get("profile"),
+                and not any((half_head, fused_mlp, header.get("profile"),
                              header.get("reuse_prefix"))), "invalid INT8 prefetch trial")
     require(fused_mlp is False or (fused_mlp is True and half_head is False and half_attention is False
             and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
@@ -98,7 +102,7 @@ def check_run(header, rows, card, signatures):
     require(half_attention is False or (half_attention is True and half_head is False
             and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
             and header.get("int8_mlp") is True
-            and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
+            and not any(header.get(k) for k in ("profile", "reuse_prefix"))),
             "invalid half attention trial")
     require(half_head is False or (half_head is True and header["trial"] == "PacedOnce"
             and header["tensor_ops"] is True and header.get("int8_mlp") is True

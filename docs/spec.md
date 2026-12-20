@@ -54,6 +54,8 @@ Rust 管理工作階段、緩衝區與狀態。區分 CPU／Accelerate、一般 
 
 [D129 單列 INT8 與 K/V 預取](records/2026-12-20-blackbear-int8-prefetch.md)限測試與 `blackbear-validation`。固定 TensorOps、分開派送的 INT8 MLP、完整 FP32 預填、注意力投影與詞表。只有單一 ID 解碼時改用 D115 的 `ahead_8`，每組先取得八個位置的分數和值，依原順序更新線上 softmax，尾組逐個處理。關閉 FP16、合併派送、Split-K 與前綴重用。正式 CLI 與 MCP 不變。
 
+[D130 注意力交叉實驗](records/2026-12-20-blackbear-attention-prefetch.md)只在測試和 `blackbear-validation` 建置組合 D126 的 FP16 注意力投影與 D129 的八位置 K/V 預取。四組固定 TensorOps、完整 FP32 預填、FP32 詞表與分開派送的 INT8 MLP。單列 Q、K、V、O 改讀 FP16 副本後仍使用 FP32 累加。預取不改變注意力更新順序。關閉前綴重用、Split-K、FP16 詞表、合併與 CPU 回退。正式 CLI 和 MCP 不變。
+
 ## S07 SikaDeer 文件辨識
 
 選用 OpenCV 5 讀圖及處理影像。整頁保留原圖座標、行序、文字生成和 CTC 結果。欄位核對需標示兩路分歧，缺少文字依據時不得當作確認。

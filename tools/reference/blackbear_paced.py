@@ -18,6 +18,8 @@ else:
 # Both candidates share the same unmodified first and last FP32 controls.
 ORDER = ("a1", "b1", "c1", "c2", "b2", "a2")
 INT8_ORDER = ("a1", "b1", "b2", "a2")
+ATTENTION_ORDER = ("a1", "h1", "p1", "b1", "b2", "p2", "h2", "a2")
+ATTENTION_OPTIONS = {"b": "attention_prefetch", "h": "half_attention", "p": "prefetch_kv"}
 OPTIONS = {"b": "int8_mlp", "c": "reuse_prefix"}
 CHECKPOINT_OPTIONS = {"b": "reuse_prefix", "c": "tile_prefix"}
 
@@ -97,10 +99,12 @@ def delivery_parts(event):
     return values
 
 
-def boundary_components(runs, reports, kind):
+def boundary_components(runs, reports, kind, option="b", control="a"):
     """Partition delivery at the exact percentile. Use all ties, never add GPU to wait."""
     positions, summary = {}, {}
     for tag, rows in runs.items():
+        if tag[0] not in (control, option):
+            continue
         events = by_event(rows)[kind]
         boundary = reports[tag][kind]["p95_ns"]
         indices = {i for i, e in enumerate(events) if e["delays"]["delivery"] == boundary}
@@ -112,7 +116,7 @@ def boundary_components(runs, reports, kind):
                 parts[name] = parts.get(name, 0.) + ms
         summary[tag] = dict(ties=len(indices), mean_ms={k: v / len(indices) for k, v in parts.items()})
     # check_run enforces the same clip and packet order across these paced passes.
-    same = [positions["a" + t] == positions["b" + t] for t in ("1", "2")]
+    same = [positions[control + t] == positions[option + t] for t in ("1", "2")]
     return dict(same_events=same, runs=summary)
 
 
@@ -123,7 +127,7 @@ def paired_times(times, option, units_per_ms, control="a"):
                 wins=[sum(x > y for x, y in zip(a, b, strict=True)) for a, b in pairs])
 
 
-def service_groups(runs, option, *, stages=False):
+def service_groups(runs, option, *, stages=False, control="a"):
     """Only explain the observed work. Never substitute these groups for delivery."""
     workloads = {}
     for tag, rows in runs.items():
@@ -144,14 +148,15 @@ def service_groups(runs, option, *, stages=False):
     result = {}
     for name, group in workloads.items():
         times = {tag: [e["delays"]["service"] for e in events] for tag, events in group.items()}
-        result[name] = dict(events=len(times["a1"]), **paired_times(times, option, bp.PER_MS))
+        result[name] = dict(events=len(times[control + "1"]), **paired_times(times, option, bp.PER_MS, control))
         if stages:
             # Aligned by check_run; first and later overlap the step-count groups.
-            result[name]["tokens"] = sum(e["steps"] - 1 for e in group["a1"])
+            result[name]["tokens"] = sum(e["steps"] - 1 for e in group[control + "1"])
             parts = {tag: [delivery_parts(e) for e in events] for tag, events in group.items()}
             result[name]["delivery_parts"] = {
-                key: paired_times({tag: [e[key] for e in events] for tag, events in parts.items()}, option, 1)
-                for key in parts["a1"][0]
+                key: paired_times({tag: [e[key] for e in events] for tag, events in parts.items()},
+                                  option, 1, control)
+                for key in parts[control + "1"][0]
             }
     return result
 
@@ -294,19 +299,29 @@ def tile_analysis(paths, runs, reports, device, revision):
 
 
 def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *,
-            int8_only=False, half_head=False, half_attention=False, fused_mlp=False, int8_prefetch=False):
+            int8_only=False, half_head=False, half_attention=False, fused_mlp=False,
+            int8_prefetch=False, attention_matrix=False):
     tile = tile_trials is not None
     # These comparisons use INT8 on both sides, changing one decoder option.
     variants = dict(half_head=half_head, half_attention=half_attention, fused_mlp=fused_mlp,
                     prefetch_kv=int8_prefetch)
-    check(sum((tile, prefix_pair is not None, int8_only, *variants.values())) <= 1,
+    check(sum((tile, prefix_pair is not None, int8_only, attention_matrix, *variants.values())) <= 1,
           "select one comparison")
     extra = next((name for name, enabled in variants.items() if enabled), None)
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
-    if int8_only or extra:
+    order = ORDER
+    if int8_only or extra or attention_matrix:
         check(not any((directory / f"{tag}.jsonl").exists() for tag in ("c1", "c2")),
               "unexpected third candidate in INT8 pair")
-        options = {"b": extra or "int8_mlp"}
+        if attention_matrix:
+            options, order = ATTENTION_OPTIONS, ATTENTION_ORDER
+        else:
+            check(not any((directory / f"{tag}.jsonl").exists() for tag in ("h1", "p1", "h2", "p2")),
+                  "unexpected attention arms in INT8 pair")
+            options, order = {"b": extra or "int8_mlp"}, INT8_ORDER
+    decision = {"half_attention": "D126", "fused_mlp": "D128", "prefetch_kv": "D129"}.get(extra)
+    if attention_matrix:
+        decision = "D130"
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -323,17 +338,20 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     settings = None
     previous_end = 0
     signatures, reports, runs = {}, {}, {}
-    for tag in INT8_ORDER if int8_only or extra else ORDER:
+    for tag in order:
         header, rows = read(directory / f"{tag}.jsonl")
         variant = options.get(tag[0])
+        combined = variant == "attention_prefetch"
         current = header["device"], header["tensor_ops"]
         check(header["trial"] == "PacedOnce" and header["profile"] is False
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
-              and header["prefetch_kv"] is (variant == "prefetch_kv")
-              and header["int8_mlp"] is (extra is not None or variant == "int8_mlp")
+              and header["prefetch_kv"] is (combined or variant == "prefetch_kv")
+              and header["int8_mlp"] is (attention_matrix or extra is not None or variant == "int8_mlp")
               and header.get("half_head", False) is (variant == "half_head")
-              and header.get("half_attention", False) is (variant == "half_attention")
+              and header.get("half_attention", False) is (combined or variant == "half_attention")
+              and (not attention_matrix or (header["tensor_ops"] and variants.keys() <= header.keys()
+                                            and header.get("attention_prefetch") is combined))
               and header.get("fused_mlp", False) is (variant == "fused_mlp")
               and (not extra or (header["tensor_ops"] and extra in header))
               and (not half_attention or "half_head" in header)
@@ -358,8 +376,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         check(expected is None or captions(rows) == expected, "changed D114 output or work")
         for row in rows:
             for e in row["events"]:
-                if half_attention or fused_mlp or int8_prefetch:
-                    decision = "D129" if int8_prefetch else "D128" if fused_mlp else "D126"
+                if decision:
                     check(e["encoder"]["tensor_dispatches"] == 45
                           and e["decoder"]["tensor_dispatches"] == 210,
                           f"unexpected {decision} prefill")
@@ -370,19 +387,25 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         previous_end = origin + rows[-1]["events"][-1]["end_ns"]
         runs[tag] = rows
         reports[tag] = describe(header, rows)
-        if int8_prefetch:
+        if int8_prefetch or attention_matrix:
             reports[tag]["prefetch_calls"] = sum(e["prefetch_calls"] for row in rows for e in row["events"])
 
     results = {}
-    for option, name in options.items():
-        results[name] = dict(partial=comparison(reports, option, "partial"),
-                             final=comparison(reports, option, "final"))
-        stages = fused_mlp or int8_prefetch
+    pairs = [(name, option, "a") for option, name in options.items()]
+    if attention_matrix:
+        pairs.extend([("both_vs_half_attention", "b", "h"), ("both_vs_prefetch", "b", "p")])
+    for name, option, control in pairs:
+        result = results[name] = dict(partial=comparison(reports, option, "partial", control),
+                                      final=comparison(reports, option, "final", control))
+        stages = fused_mlp or int8_prefetch or attention_matrix
         key = "service_by_group" if stages else "partial_service"
-        results[name][key] = service_groups(runs, option, stages=stages)
-    if extra:
-        results[extra]["at_p95"] = {
-            kind: boundary_components(runs, reports, kind) for kind in ("partial", "final")}
+        result[key] = service_groups(runs, option, stages=stages, control=control)
+        if extra or attention_matrix:
+            result["at_p95"] = {kind: boundary_components(runs, reports, kind, option, control)
+                                for kind in ("partial", "final")}
+        if attention_matrix:
+            result["peak_delta_mib"] = [round(reports[option+t]["peak_mib"] - reports[control+t]["peak_mib"], 2)
+                                        for t in ("1", "2")]
     if prefix_pair is not None:
         results["reuse_prefix"]["tiles"] = prefix_groups(prefix_pair, runs, *settings, card["revision"])
     if tile:
@@ -406,6 +429,8 @@ if __name__ == "__main__":
                       help="D128: compare separate and fused INT8 gate, up and SwiGLU (a1, b1, b2, a2)")
     mode.add_argument("--int8-prefetch", action="store_true",
                       help="D129: compare INT8 MLP with and without KV prefetch (a1, b1, b2, a2)")
+    mode.add_argument("--attention-matrix", action="store_true",
+                      help="D130: cross FP16 attention and KV prefetch (a1 h1 p1 b1 b2 p2 h2 a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
@@ -415,5 +440,6 @@ if __name__ == "__main__":
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
                              args.prefix_pair, args.tile_trials, int8_only=args.int8_only,
                              half_head=args.half_head, half_attention=args.half_attention,
-                             fused_mlp=args.fused_mlp, int8_prefetch=args.int8_prefetch),
+                             fused_mlp=args.fused_mlp, int8_prefetch=args.int8_prefetch,
+                             attention_matrix=args.attention_matrix),
                      indent=2, allow_nan=False))

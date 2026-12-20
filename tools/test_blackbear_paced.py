@@ -179,6 +179,81 @@ class PacedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "D129 prefill"):
             paced.analyze(self.reference, self.root, int8_prefetch=True)
 
+    def prepare_attention_matrix(self):
+        self.prepare_int8_prefetch()
+        costs = (100, 88, 84, 74, 75, 76, 91, 102)
+        for i, (tag, cost) in enumerate(zip(paced.ATTENTION_ORDER, costs, strict=True)):
+            half = tag[0] in "hb"
+            ahead = tag[0] in "pb"
+            header = dict(self.files["a1"][0], half_attention=half, prefetch_kv=ahead,
+                          attention_prefetch=half and ahead, unix_ms=50000*i,
+                          clock_unix_ns=(50000*i+3)*PER_MS)
+            data = [header, *playback(0, tag, cost)]
+            for clip in data[1:]:
+                clip["memory"]["peak_bytes"] = (300 if half else 1) * 2**20
+                for e in clip["events"]:
+                    n = e["steps"] - 1
+                    e.update(int8_mlp_calls=n*87, half_attention_calls=n*88*half,
+                             prefetch_calls=n*22*ahead, half_head_calls=0, fused_mlp_calls=0)
+                    e["encoder"] = dict(e["encoder"], tensor_dispatches=45)
+                    e["decoder"] = dict(e["decoder"], tensor_dispatches=210)
+            self.files[tag] = data
+            save(self.root / f"{tag}.jsonl", data)
+
+    def test_attention_matrix_uses_each_controls_own_repeat_and_work(self):
+        self.prepare_attention_matrix()
+        report = paced.analyze(self.reference, self.root, self.baseline, attention_matrix=True)
+        self.assertEqual(tuple(report["runs"]), ("a1", "h1", "p1", "b1", "b2", "p2", "h2", "a2"))
+        for tag, run in report["runs"].items():
+            self.assertEqual(run["int8_calls"], 30*9*87)
+            self.assertEqual(run["prefetch_calls"], 30*9*22 if tag[0] in "pb" else 0)
+            self.assertEqual(run["half_attention_calls"], 30*9*88 if tag[0] in "hb" else 0)
+        pairs = report["candidates"]
+        self.assertEqual(pairs["half_attention"]["partial"]["saved_ms"], [12, 11])
+        self.assertEqual(pairs["prefetch_kv"]["partial"]["saved_ms"], [16, 26])
+        both = pairs["attention_prefetch"]
+        self.assertEqual(both["partial"]["saved_ms"], [26, 27])
+        self.assertEqual(both["final"]["saved_ms"], [52, 54])
+        self.assertTrue(both["partial"]["passed"] and both["final"]["passed"])
+        adding_prefetch = pairs["both_vs_half_attention"]
+        self.assertEqual(adding_prefetch["peak_delta_mib"], [0, 0])
+        self.assertEqual(adding_prefetch["service_by_group"]["final"]["saved_ms"], [420, 480])
+        self.assertEqual(set(adding_prefetch["at_p95"]["partial"]["runs"]), {"b1", "b2", "h1", "h2"})
+        adding_half = pairs["both_vs_prefetch"]
+        self.assertEqual(adding_half["peak_delta_mib"], [299, 299])
+        self.assertEqual(adding_half["partial"]["saved_ms"], [10, 1])
+        self.assertEqual(adding_half["partial"]["repeat_delta_ms"], 8)
+        self.assertFalse(adding_half["partial"]["passed"])
+        with self.assertRaisesRegex(ValueError, "select one"):
+            paced.analyze(self.reference, self.root, attention_matrix=True, int8_prefetch=True)
+        with self.assertRaisesRegex(ValueError, "unexpected attention"):
+            paced.analyze(self.reference, self.root, half_attention=True)
+
+    def test_attention_matrix_rejects_mislabeled_or_nonmatching_arms(self):
+        self.prepare_attention_matrix()
+        for tag, key, value in (("b1", "attention_prefetch", False), ("h1", "prefetch_kv", True),
+                                ("p2", "half_attention", True), ("p1", "clock_unix_ns", 1),
+                                ("a2", "tensor_ops", False)):
+            data = self.files[tag]
+            path = self.root / f"{tag}.jsonl"
+            save(path, [dict(data[0], **{key: value}), *data[1:]])
+            with self.subTest(tag=tag, key=key), self.assertRaises(ValueError):
+                paced.analyze(self.reference, self.root, attention_matrix=True)
+            save(path, data)
+        for tag, key, value in (("a1", "prefetch_calls", 22), ("b2", "half_attention_calls", 0),
+                                ("b1", "prefetch_calls", 0), ("p2", "partial", "c"*64)):
+            data = self.files[tag]
+            event = data[1]["events"][1]
+            old, event[key] = event[key], value
+            save(self.root / f"{tag}.jsonl", data)
+            with self.subTest(tag=tag, key=key), self.assertRaises(ValueError):
+                paced.analyze(self.reference, self.root, attention_matrix=True)
+            event[key] = old
+            save(self.root / f"{tag}.jsonl", data)
+        (self.root / "h2.jsonl").unlink()
+        with self.assertRaises(FileNotFoundError):
+            paced.analyze(self.reference, self.root, attention_matrix=True)
+
     def test_fusion_changes_dispatches_but_keeps_both_int8_projections(self):
         self.prepare_fused_mlp()
         report = paced.analyze(self.reference, self.root, self.baseline, fused_mlp=True)

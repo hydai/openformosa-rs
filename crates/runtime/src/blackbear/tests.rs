@@ -252,6 +252,20 @@ fn int8_prefetch_parity() -> Result<()> {
 
 #[test]
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn attention_matrix_parity() -> Result<()> {
+    for kernel in [
+        DecodeKernel::Int8Mlp,
+        DecodeKernel::Int8HalfAttention,
+        DecodeKernel::Int8Prefetch,
+        DecodeKernel::Int8HalfAttentionPrefetch,
+    ] {
+        parity(&["metal4"], kernel)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn audio_prefix_parity() -> Result<()> {
     parity(&["metal", "metal4"], DecodeKernel::AudioPrefix)
 }
@@ -299,6 +313,7 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         DecodeKernel::Int8HalfAttention => "half-attention-",
         DecodeKernel::Int8FusedMlp => "fused-mlp-",
         DecodeKernel::Int8Prefetch => "int8-prefetch-",
+        DecodeKernel::Int8HalfAttentionPrefetch => "attention-prefetch-",
         DecodeKernel::AudioPrefix if tile => "tile-prefix-",
         DecodeKernel::AudioPrefix => "prefix-",
     };
@@ -337,6 +352,9 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         } else if kernel == DecodeKernel::Int8Prefetch {
             ensure!(device == "metal4", "need TensorOps for INT8 prefetch");
             Model::metal_int8_prefetch(snapshot)?
+        } else if kernel == DecodeKernel::Int8HalfAttentionPrefetch {
+            ensure!(device == "metal4", "need TensorOps for D130");
+            Model::metal_int8_half_attention_prefetch(snapshot)?
         } else if kernel == DecodeKernel::Int8Mlp {
             Model::metal_int8(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Prefetch {
@@ -419,13 +437,14 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                 for event in result["events"].as_array().unwrap() {
                     let steps = event["steps"].as_u64().unwrap();
                     let head = kernel == DecodeKernel::Int8HalfHead;
-                    let attention = kernel == DecodeKernel::Int8HalfAttention;
+                    let both = kernel == DecodeKernel::Int8HalfAttentionPrefetch;
+                    let attention = both || kernel == DecodeKernel::Int8HalfAttention;
                     let fused = kernel == DecodeKernel::Int8FusedMlp;
-                    let prefetch = kernel == DecodeKernel::Int8Prefetch;
-                    if prefetch {
+                    let prefetch = both || kernel == DecodeKernel::Int8Prefetch;
+                    if kernel == DecodeKernel::Int8Mlp || attention || prefetch {
                         let tokens = steps.saturating_sub(1);
                         ensure!(
-                            event["prefetch_calls"] == tokens * 22
+                            event["prefetch_calls"] == tokens * 22 * u64::from(prefetch)
                                 && event["int8_token_dispatches"] == tokens * 469,
                             "unexpected INT8 prefetch dispatches"
                         );
