@@ -343,7 +343,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         variant = options.get(tag[0])
         combined = variant == "attention_prefetch"
         current = header["device"], header["tensor_ops"]
-        check(header["trial"] == "PacedOnce" and header["profile"] is False
+        check(header["trial"] == "PacedOnce" and header["profile"] is False and "clip_offset" not in header
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
               and header["prefetch_kv"] is (combined or variant == "prefetch_kv")

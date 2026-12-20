@@ -185,7 +185,7 @@ pub(super) struct Prediction {
     pub steps: usize,
     #[cfg(test)]
     pub first: Vec<f32>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "blackbear-validation"))]
     pub ids: Vec<u32>,
 }
 
@@ -254,8 +254,8 @@ pub(super) fn decode(
     })?;
     #[cfg(test)]
     let first = logits[..TOKENS].to_owned();
-    #[cfg(test)]
-    let mut ids = vec![];
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    let mut ids = Vec::with_capacity(limit);
     let mut generated = Vec::new();
     let mut steps = 0;
     for i in 0..limit {
@@ -266,7 +266,7 @@ pub(super) fn decode(
             p.first_id_ms = start.elapsed().as_secs_f64() * 1000.;
         }
         steps += 1;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "blackbear-validation"))]
         ids.push(id);
         if stop(&mut generated, id) || i + 1 == limit {
             break;
@@ -297,7 +297,7 @@ pub(super) fn decode(
         timing: work.timing(),
         #[cfg(test)]
         first,
-        #[cfg(test)]
+        #[cfg(any(test, feature = "blackbear-validation"))]
         ids,
     })
 }

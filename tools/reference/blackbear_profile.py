@@ -75,6 +75,12 @@ def delays(event, previous_end, isolated_end):
 
 def check_run(header, rows, card, signatures):
     """Cross-check order, actual audio clock, output and work against every prior pass."""
+    offset = header.get("clip_offset", 0)
+    if "clip_offset" in header:
+        require(type(offset) is int and 0 <= offset < 30 and header["trial"] == "PacedOnce"
+                and header["tensor_ops"] is True and header.get("int8_mlp") is True
+                and not any(header.get(k) for k in ("profile", "half_head", "fused_mlp", "reuse_prefix")),
+                "invalid clip offset trial")
     paired = header["trial"] == "Paired"
     tile_prefix = header.get("tile_prefix", False)
     require(tile_prefix is False or (tile_prefix is True and header["trial"] == "PacedOnce"
@@ -119,7 +125,7 @@ def check_run(header, rows, card, signatures):
         turn, slot = divmod(index, len(names))
         timeline = PAIRS[turn] if paired else "Continuous"
         rotation = turn // 2 if paired else turn
-        name = names[(slot + rotation * 7) % len(names)]
+        name = names[(slot + rotation * 7 + offset) % len(names)]
         require((row["round"], row["slot"], row["name"]) == (turn, slot, name) and
                 row["mode"] == "Incremental" and row["ok"] is True, "wrong request or output")
         require(row.get("timeline", "Continuous") == timeline, "wrong timeline")
@@ -160,6 +166,10 @@ def check_run(header, rows, card, signatures):
                         "wrong fused MLP count")
             require(("profile" in event) == header.get("profile", False), "missing profile")
             signature = tuple(event[k] for k in ("partial", "committed", "steps", "rows"))
+            if "clip_offset" in header:
+                require(re.fullmatch("[0-9a-f]{64}", event.get("ids_sha256", "")),
+                        "missing choice digest")
+                signature += (event["ids_sha256"],)
             if "profile" in event:
                 check_profile(event)
             for model in ("encoder", "decoder"):
@@ -323,7 +333,7 @@ def analyze(reference, logs, *, concurrent=False):
         current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
                    header.get("int8_mlp", False), header.get("reuse_prefix", False),
                    header.get("half_head", False), header.get("half_attention", False),
-                   header.get("fused_mlp", False))
+                   header.get("fused_mlp", False), header.get("clip_offset"))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -346,6 +356,7 @@ def analyze(reference, logs, *, concurrent=False):
             **({"half_head": True} if settings[5] else {}),
             **({"half_attention": True} if settings[6] else {}),
             **({"fused_mlp": True} if settings[7] else {}),
+            **({"clip_offset": settings[8]} if settings[8] is not None else {}),
             **summary}
 
 

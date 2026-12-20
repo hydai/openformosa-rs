@@ -131,3 +131,4 @@ python3 -B tools/reference/compare_demos.py \
 - [BlackBear INT8 MLP 合併派送](records/2026-12-20-blackbear-fused-mlp.md)每步單列從 469 次派送降至 411 次，固定 17 筆的單列 GPU 省 2.10%–2.51%。30 段原速暫定交付 P95 正序快 16.65 ms、反序慢 0.94 ms。結尾省 42.65 與 1.57 ms，反序低於重跑差 11.44 ms。保留為驗證選項。
 - [BlackBear INT8 與 K/V 預取](records/2026-12-20-blackbear-int8-prefetch.md)每步單列預取 22 次。四趟原速皆無字幕差異或逾時。結尾交付 P95 正反序省 24.79 與 41.58 ms，通過雙向門檻。暫定省 15.23 與 3.54 ms，反序低於對照波動 5.77 ms。僅供驗證。
 - [BlackBear 單列 FP16 注意力投影與 K/V 預取](records/2026-12-20-blackbear-attention-prefetch.md)雙開相對 INT8 MLP 對照，30 段原速暫定交付 P95 由 201.00／202.74 降至 177.29／178.63 ms，結尾由 399.74／412.06 降至 352.69／342.48 ms。程序峰值多 287–291 MiB。八趟 1,920 筆字幕皆相符，結尾 P95 八趟落在同一筆。僅供驗證。
+- [BlackBear 調換程序與錄音起點](records/2026-12-20-blackbear-playback-order.md)複測 FP16 注意力投影和 K/V 預取同開。四對結尾交付 P95 省 51.93–97.98 ms。原順序暫定省 19.13／14.44 ms，小於重跑差 24.58 ms，起點移七段後兩對達標。1,920 筆選字與字幕皆相符，程序峰值多 295–304 MiB。維持驗證選項。

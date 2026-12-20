@@ -254,6 +254,7 @@ docs/records/2026-12-20-blackbear-host-encode.md
 docs/records/2026-12-20-blackbear-int8-idle.md
 docs/records/2026-12-20-blackbear-int8-prefetch.md
 docs/records/2026-12-20-blackbear-int8-stages.md
+docs/records/2026-12-20-blackbear-playback-order.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -359,6 +360,7 @@ tools/reference/blackbear_head_windows.py
 tools/reference/blackbear_host_encode.py
 tools/reference/blackbear_int8_idle.py
 tools/reference/blackbear_int8_stages.py
+tools/reference/blackbear_order.py
 tools/reference/blackbear_paced.py
 tools/reference/blackbear_prefix.py
 tools/reference/blackbear_profile.py
@@ -403,6 +405,7 @@ tools/test_blackbear_head_windows.py
 tools/test_blackbear_host_encode.py
 tools/test_blackbear_int8_idle.py
 tools/test_blackbear_int8_stages.py
+tools/test_blackbear_order.py
 tools/test_blackbear_paced.py
 tools/test_blackbear_prefix.py
 tools/test_blackbear_profile.py

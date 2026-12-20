@@ -249,7 +249,7 @@ impl Model {
             sequence: 0,
             prefill: Default::default(),
             profile: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "blackbear-validation"))]
             trace: Default::default(),
             pcm: Vec::new(),
             states: States::default(),
@@ -285,7 +285,7 @@ pub struct Session<'a> {
     prefill: text::Prefill,
     profile: Option<Box<EventProfile>>,
     pcm: Vec<i16>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "blackbear-validation"))]
     trace: (Vec<f32>, Vec<u32>),
     states: States,
     prev: String,
@@ -302,6 +302,22 @@ impl Session<'_> {
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub fn last_prefill(&self) -> (usize, bool) {
         (self.prefill.rows, self.prefill.saved)
+    }
+
+    /// D131. Digest the latest event's untrimmed choices, including the stop ID.
+    /// Called after timing the event. Only tests retain the first-step logits.
+    #[cfg(feature = "blackbear-validation")]
+    pub fn last_choice_sha256(&self) -> Option<String> {
+        if self.trace.1.is_empty() || !matches!(self.state, State::Running | State::Finished) {
+            return None;
+        }
+        let bytes: Vec<_> = self
+            .trace
+            .1
+            .iter()
+            .flat_map(|id| id.to_le_bytes())
+            .collect();
+        Some(crate::sha256(&bytes))
     }
 
     /// Opt in before pushing audio. Profiling adds no device synchronization.
@@ -342,7 +358,7 @@ impl Session<'_> {
         self.committed.clear();
         self.sequence = 0;
         self.prefill = Default::default();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "blackbear-validation"))]
         {
             self.trace = Default::default();
         }
@@ -444,7 +460,11 @@ impl Session<'_> {
             self.prefill = result.prefill;
             #[cfg(test)]
             {
-                self.trace = (result.first, result.ids);
+                self.trace.0 = result.first;
+            }
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            {
+                self.trace.1 = result.ids;
             }
             (result.text, result.timing, result.steps)
         };

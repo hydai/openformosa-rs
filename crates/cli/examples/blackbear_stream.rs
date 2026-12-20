@@ -107,6 +107,11 @@ struct Args {
     #[cfg(feature = "blackbear-validation")]
     #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "fused_mlp"])]
     int8_prefetch: bool,
+    /// D131. Rotate the start clip in the 30-clip paced-once validation set.
+    #[cfg(feature = "blackbear-validation")]
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..30),
+          requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "fused_mlp"])]
+    clip_offset: Option<u8>,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -272,6 +277,8 @@ fn run(
                 event["half_head_calls"] = json!(e.decoder_timing.half_head_calls);
                 event["half_attention_calls"] = json!(e.decoder_timing.half_attention_calls);
                 event["fused_mlp_calls"] = json!(e.decoder_timing.fused_mlp_calls);
+                event["ids_sha256"] =
+                    json!(session.last_choice_sha256().context("missing choices")?);
             }
             if let Some(p) = session.last_profile() {
                 ensure!(p.calls.len() == e.decoder_steps, "decoder profile mismatch");
@@ -342,7 +349,8 @@ fn main() -> Result<()> {
             || args.half_head
             || args.half_attention
             || args.fused_mlp
-            || args.int8_prefetch)
+            || args.int8_prefetch
+            || args.clip_offset.is_some())
             || args.trial == Trial::PacedOnce,
         "validation experiments require --trial paced-once"
     );
@@ -397,6 +405,9 @@ fn main() -> Result<()> {
         header["fused_mlp"] = json!(args.fused_mlp);
         header["prefetch_kv"] = json!(args.prefetch_kv || args.int8_prefetch);
         header["attention_prefetch"] = json!(args.half_attention && args.int8_prefetch);
+        if let Some(offset) = args.clip_offset {
+            header["clip_offset"] = json!(offset);
+        }
         header
     };
     writeln!(file, "{header}")?;
@@ -421,7 +432,10 @@ fn main() -> Result<()> {
             ensure!(clips.iter().all(|c| c.name.len() >= 2), "short case name");
             // Interleave groups and rotate the first clip across passes.
             order.sort_by_key(|c| (&c.name[c.name.len().saturating_sub(2)..], &c.name));
-            order.rotate_left(7 * rotation);
+            let offset = 7 * rotation;
+            #[cfg(feature = "blackbear-validation")]
+            let offset = args.clip_offset.map_or(offset, usize::from);
+            order.rotate_left(offset);
         }
         for (slot, clip) in order.into_iter().enumerate() {
             let (session, method) = if let Some(other) = replay.as_mut()
@@ -502,6 +516,16 @@ fn validation_experiments_require_the_matching_tensor_backend() {
         assert!(parse(first, &["--int8-mlp", "--tensor-ops", second]).is_err());
     }
     let both = ["--int8-mlp", "--tensor-ops", "--half-attention"];
+    for offset in ["0", "7", "29"] {
+        assert_eq!(
+            parse("--clip-offset", &[offset, "--int8-mlp", "--tensor-ops"]).is_ok(),
+            cfg!(feature = "blackbear-validation")
+        );
+    }
+    for offset in ["-1", "30"] {
+        assert!(parse("--clip-offset", &[offset, "--int8-mlp", "--tensor-ops"]).is_err());
+    }
+    assert!(parse("--clip-offset", &["7", "--int8-mlp"]).is_err());
     assert_eq!(
         parse("--int8-prefetch", &both).is_ok(),
         cfg!(feature = "blackbear-validation")

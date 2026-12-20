@@ -222,6 +222,11 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                     session.last_reused_rows(),
                     active,
                 )?;
+                #[cfg(feature = "blackbear-validation")]
+                ensure!(
+                    sig["ids"] == session.last_choice_sha256().context("missing choices")?,
+                    "choice digest at {name} packet {i}"
+                );
                 ensure!(
                     event.decoder_timing.half_attention_calls
                         == usize::from(attention) * (event.decoder_steps - 1) * 88,
