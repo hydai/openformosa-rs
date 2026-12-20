@@ -166,6 +166,9 @@ pub struct Timing {
     pub prefetch_calls: usize,
     #[serde(skip)]
     pub int8_mlp_calls: usize,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    #[serde(skip)]
+    pub half_head_calls: usize,
 }
 
 /// Milliseconds from entry to commit(), all on the Mach uptime clock.

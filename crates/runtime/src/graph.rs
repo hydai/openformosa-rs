@@ -229,6 +229,12 @@ impl Graph<metal::Metal> {
     pub(crate) fn pack_int8(&self) -> Result<()> {
         self.engine.pack_int8(self.mlp_weights())
     }
+
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub(crate) fn pack_half_head(&self) -> Result<()> {
+        self.engine
+            .pack_half_head(&self.weights["model.embed_tokens.weight"])
+    }
 }
 
 impl<E: Engine> Network for Graph<E> {

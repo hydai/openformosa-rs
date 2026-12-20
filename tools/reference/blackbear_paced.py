@@ -1,4 +1,4 @@
-"""Compare paced BlackBear trials for INT8, prefix reuse or two checkpoint policies."""
+"""Compare paced BlackBear trials for INT8, FP16 output, prefix reuse or two checkpoint policies."""
 
 import argparse
 import hashlib
@@ -55,6 +55,8 @@ def describe(header, rows):
     )
     if "tile_prefix" in header:
         report["checkpoints"] = sum(e["checkpointed"] for e in events)
+    if "half_head" in header:
+        report["half_head_calls"] = sum(e["half_head_calls"] for e in events)
     return report
 
 
@@ -67,6 +69,41 @@ def comparison(reports, option, event, control="a"):
     passed = min(savings) > noise and (event != "partial" or max(late_delta) <= 0)
     return dict(repeat_delta_ms=noise / bp.PER_MS, passed=passed,
                 saved_ms=[v / bp.PER_MS for v in savings], late_delta=late_delta)
+
+
+def boundary_components(runs, reports, kind):
+    """Partition delivery at the exact percentile. Use all ties, never add GPU to wait."""
+    positions, summary = {}, {}
+    for tag, rows in runs.items():
+        events = by_event(rows)[kind]
+        boundary = reports[tag][kind]["p95_ns"]
+        indices = {i for i, e in enumerate(events) if e["delays"]["delivery"] == boundary}
+        check(indices, "missing percentile event")
+        positions[tag] = indices
+        parts = {}
+        for i in indices:
+            event = events[i]
+            delays = event["delays"]
+            values = dict(busy=delays["busy"] / bp.PER_MS,
+                          other_wait=(delays["wait"] - delays["busy"]) / bp.PER_MS)
+            remaining = delays["service"] / bp.PER_MS
+            for name in ("encoder", "decoder"):
+                timing = event[name]
+                gpu, wait, encode = (timing[k] for k in ("gpu_ms", "wait_ms", "encode_ms"))
+                check(all(math.isfinite(t) and t >= 0 for t in (gpu, wait, encode))
+                      and gpu <= wait + 1e-6, "invalid command interval")
+                values[name + "_gpu"] = gpu
+                values[name + "_wait_minus_gpu"] = wait - gpu
+                values[name + "_encode"] = encode
+                remaining -= wait + encode
+            check(remaining >= -1e-6, "command intervals exceed service")
+            values["outside_commands"] = remaining
+            for name, ms in values.items():
+                parts[name] = parts.get(name, 0.) + ms
+        summary[tag] = dict(ties=len(indices), mean_ms={k: v / len(indices) for k, v in parts.items()})
+    # check_run enforces the same clip and packet order across these paced passes.
+    same = [positions["a" + t] == positions["b" + t] for t in ("1", "2")]
+    return dict(same_events=same, runs=summary)
 
 
 def paired_times(times, option, units_per_ms, control="a"):
@@ -232,14 +269,15 @@ def tile_analysis(paths, runs, reports, device, revision):
                 distinct_mixed_tail_events=sum(name.startswith("mixed-") for name, _ in distinct))
 
 
-def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *, int8_only=False):
+def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *,
+            int8_only=False, half_head=False):
     tile = tile_trials is not None
-    check(sum((tile, prefix_pair is not None, int8_only)) <= 1, "select one comparison")
+    check(sum((tile, prefix_pair is not None, int8_only, half_head)) <= 1, "select one comparison")
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
-    if int8_only:
+    if int8_only or half_head:
         check(not any((directory / f"{tag}.jsonl").exists() for tag in ("c1", "c2")),
               "unexpected third candidate in INT8 pair")
-        options = {"b": "int8_mlp"}
+        options = {"b": "half_head" if half_head else "int8_mlp"}
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -256,7 +294,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     settings = None
     previous_end = 0
     signatures, reports, runs = {}, {}, {}
-    for tag in INT8_ORDER if int8_only else ORDER:
+    for tag in INT8_ORDER if int8_only or half_head else ORDER:
         header, rows = read(directory / f"{tag}.jsonl")
         variant = options.get(tag[0])
         current = header["device"], header["tensor_ops"]
@@ -264,7 +302,9 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
               and header["prefetch_kv"] is False
-              and header["int8_mlp"] is (variant == "int8_mlp")
+              and header["int8_mlp"] is (half_head or variant == "int8_mlp")
+              and header.get("half_head", False) is (variant == "half_head")
+              and (not half_head or (header["tensor_ops"] and "half_head" in header))
               and header["reuse_prefix"] is (variant in ("reuse_prefix", "tile_prefix"))
               and header.get("tile_prefix", False) is (variant == "tile_prefix")
               and (not tile or (header["tensor_ops"] and "tile_prefix" in header)),
@@ -296,6 +336,9 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         results[name] = dict(partial=comparison(reports, option, "partial"),
                              final=comparison(reports, option, "final"),
                              partial_service=service_groups(runs, option))
+    if half_head:
+        results["half_head"]["at_p95"] = {
+            kind: boundary_components(runs, reports, kind) for kind in ("partial", "final")}
     if prefix_pair is not None:
         results["reuse_prefix"]["tiles"] = prefix_groups(prefix_pair, runs, *settings, card["revision"])
     if tile:
@@ -311,6 +354,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--int8-only", action="store_true",
                       help="D122: compare FP32 and INT8 only (a1, b1, b2, a2)")
+    mode.add_argument("--half-head", action="store_true",
+                      help="D123: compare INT8 MLP with and without FP16 output (a1, b1, b2, a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
@@ -318,5 +363,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path, help="directory of paced-once JSONL files")
     args = parser.parse_args()
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
-                             args.prefix_pair, args.tile_trials, int8_only=args.int8_only),
+                             args.prefix_pair, args.tile_trials, int8_only=args.int8_only,
+                             half_head=args.half_head),
                      indent=2, allow_nan=False))

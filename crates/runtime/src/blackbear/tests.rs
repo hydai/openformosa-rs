@@ -192,6 +192,7 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
             json!({
                 "encoder":e.encoder_timing,"decoder":e.decoder_timing,"steps":e.decoder_steps,
                 "int8_mlp_calls":e.decoder_timing.int8_mlp_calls,
+                "half_head_calls":e.decoder_timing.half_head_calls,
                 "committed":sha256(e.committed.as_bytes()),"partial":sha256(e.partial.as_bytes())
             })
         })
@@ -219,6 +220,12 @@ fn prefetch_parity() -> Result<()> {
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn int8_mlp_parity() -> Result<()> {
     parity(&["metal", "metal4"], DecodeKernel::Int8Mlp)
+}
+
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn half_head_parity() -> Result<()> {
+    parity(&["metal4"], DecodeKernel::Int8HalfHead)
 }
 
 #[test]
@@ -266,6 +273,7 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         DecodeKernel::Standard => "",
         DecodeKernel::Prefetch => "prefetch-",
         DecodeKernel::Int8Mlp => "int8-mlp-",
+        DecodeKernel::Int8HalfHead => "half-head-",
         DecodeKernel::AudioPrefix if tile => "tile-prefix-",
         DecodeKernel::AudioPrefix => "prefix-",
     };
@@ -292,6 +300,9 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
             Model::metal_tile_prefix(snapshot)?
         } else if kernel == DecodeKernel::AudioPrefix {
             Model::metal_prefix(snapshot, device == "metal4")?
+        } else if kernel == DecodeKernel::Int8HalfHead {
+            ensure!(device == "metal4", "need TensorOps for FP16 head");
+            Model::metal_int8_half_head(snapshot)?
         } else if kernel == DecodeKernel::Int8Mlp {
             Model::metal_int8(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Prefetch {
@@ -373,7 +384,8 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                 let (mut result, ok) = check(&model, &dir, row, mode)?;
                 for event in result["events"].as_array().unwrap() {
                     let steps = event["steps"].as_u64().unwrap();
-                    let expected = if kernel == DecodeKernel::Int8Mlp {
+                    let head = kernel == DecodeKernel::Int8HalfHead;
+                    let expected = if kernel == DecodeKernel::Int8Mlp || head {
                         steps.saturating_sub(1) * 87
                     } else {
                         0
@@ -381,6 +393,10 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                     ensure!(
                         event["int8_mlp_calls"] == expected,
                         "unexpected INT8 MLP count"
+                    );
+                    ensure!(
+                        event["half_head_calls"] == if head { steps.saturating_sub(1) } else { 0 },
+                        "unexpected FP16 head count"
                     );
                 }
                 result["device"] = json!(device);

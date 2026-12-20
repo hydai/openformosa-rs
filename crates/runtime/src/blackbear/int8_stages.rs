@@ -4,9 +4,9 @@ use super::{prefix_bench::digest, *};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-type Targets = BTreeMap<String, BTreeSet<usize>>;
+pub(super) type Targets = BTreeMap<String, BTreeSet<usize>>;
 
-fn targets(card: &Value, positions: &[(String, usize)]) -> Result<Targets> {
+pub(super) fn targets(card: &Value, positions: &[(String, usize)]) -> Result<Targets> {
     ensure!(
         !positions.is_empty() && positions.windows(2).all(|p| p[0] < p[1]),
         "need sorted, unique partial positions"
@@ -118,14 +118,18 @@ fn clip(
     Ok(events)
 }
 
+pub(super) fn positions() -> Result<Vec<(String, usize)>> {
+    let path =
+        std::env::var_os("BLACKBEAR_TAIL_POSITIONS").context("set BLACKBEAR_TAIL_POSITIONS")?;
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
 #[test]
 #[ignore = "D121 partial positions, D114 speech, authorized BlackBear FP32 and Metal 4 counters"]
 fn replay_partials() -> Result<()> {
     use Variant::{Control, Counters, Int8, Int8Counters};
     let (local, card, _) = fixture()?;
-    let path =
-        std::env::var_os("BLACKBEAR_TAIL_POSITIONS").context("set BLACKBEAR_TAIL_POSITIONS")?;
-    let positions: Vec<(String, usize)> = serde_json::from_slice(&fs::read(path)?)?;
+    let positions = positions()?;
     let targets = targets(&card, &positions)?;
     let mut model = Model::metal(
         Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?,

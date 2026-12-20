@@ -25,6 +25,8 @@ enum DecodeKernel {
     Standard,
     Prefetch,
     Int8Mlp,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8HalfHead,
     AudioPrefix,
 }
 
@@ -124,6 +126,8 @@ impl Model {
                 }
                 DecodeKernel::Prefetch => Metal::blackbear_prefetch(options.tensor_ops),
                 DecodeKernel::Int8Mlp => Metal::blackbear_int8(options.tensor_ops),
+                #[cfg(any(test, feature = "blackbear-validation"))]
+                DecodeKernel::Int8HalfHead => Metal::blackbear_int8(options.tensor_ops),
             };
             match engine {
                 Ok(mut engine) => {
@@ -133,6 +137,11 @@ impl Model {
                     let network = Box::new(Graph::new(engine, &artifact)?);
                     if kernel == DecodeKernel::Int8Mlp {
                         network.pack_int8()?;
+                    }
+                    #[cfg(any(test, feature = "blackbear-validation"))]
+                    if kernel == DecodeKernel::Int8HalfHead {
+                        network.pack_int8()?;
+                        network.pack_half_head()?;
                     }
                     return Ok(Self {
                         artifact,
@@ -256,6 +265,10 @@ impl Session<'_> {
                     self.timing.split_attention_calls += t.split_attention_calls;
                     self.timing.prefetch_calls += t.prefetch_calls;
                     self.timing.int8_mlp_calls += t.int8_mlp_calls;
+                    #[cfg(any(test, feature = "blackbear-validation"))]
+                    {
+                        self.timing.half_head_calls += t.half_head_calls;
+                    }
                 }
                 Err(e) => {
                     self.state = State::Failed;

@@ -10,7 +10,7 @@ description = "CPU and Metal inference for OpenFormosa models"
 ocr = []
 # Only opt-in tests need the authorized snapshot and local reference audio.
 flash-validation = []
-# Enable BlackBear checkpoint experiments in the offline replay example.
+# Enable BlackBear checkpoint and FP16 head experiments in the offline replay example.
 blackbear-validation = []
 
 [dependencies]

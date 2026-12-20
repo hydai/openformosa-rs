@@ -22,7 +22,9 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 [D122 INT8 解碼分項](records/2026-12-20-blackbear-int8-stages.md)重放 D121 的 17 個慢更新。MLP 平均每步派送從 5.22 降至 1.80 ms。其餘 FP32 投影占 INT8 派送時間的 49.96%。完整 30 段原速回放的暫定交付 P95 兩方向省 67.14 和 59.41 ms，程序峰值多 736–742 MiB。INT8 維持手動選用。
 
-下一輪先以 INT8 MLP 為對照，單獨試驗[詞表輸出權重](records/2026-12-20-blackbear-int8-stages.md#留給下一位)改存 FP16，保留原本的嵌入和預填。這會改變權重數值。從 `.local/d121/paced-1797693636/tail-positions.json` 重建 8 段語音的指定位置，核對首組分數和每步 ID，通過後再驗證完整 30 段。其他機型與長時間串流仍待測。
+[D123 詞表輸出](records/2026-12-20-blackbear-half-head.md)只在 INT8 單列解碼時讀取額外的 FP16 權重。30 段逐步選字相符，原速回放四趟共 960 筆字幕與步數相符。暫定交付 P95 分別下降 8.33% 和 3.79%，結尾未達雙向門檻，程序峰值多 331–336 MiB。只保留在測試與 `blackbear-validation` 建置。
+
+下一輪先在[相同的慢更新](records/2026-12-20-blackbear-half-head.md#留給下一位)加入第三組對照，載入 FP16 副本但仍以 FP32 投影。比較額外常駐權重與實際讀取 FP16 各自對解碼命令編碼、提交和返回的影響。保留 1 ms 末包案例，分開計算前一筆阻塞。其他機型與長時間串流仍待測。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 

@@ -88,6 +88,76 @@ class PacedTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             paced.analyze(self.reference, self.root, self.baseline, int8_only=True)
 
+    def prepare_half_head(self):
+        for tag, data in self.files.items():
+            path = self.root / f"{tag}.jsonl"
+            if tag.startswith("c"):
+                path.unlink()
+                continue
+            enabled = tag.startswith("b")
+            data[0].update(int8_mlp=True, half_head=enabled)
+            for clip in data[1:]:
+                for e in clip["events"]:
+                    tokens = e["steps"] - 1
+                    e.update(int8_mlp_calls=87*tokens, half_head_calls=tokens if enabled else 0)
+            save(path, data)
+
+    def test_paired_half_head_keeps_int8_on_both_sides(self):
+        self.prepare_half_head()
+        report = paced.analyze(self.reference, self.root, self.baseline, half_head=True)
+        self.assertEqual(list(report["candidates"]), ["half_head"])
+        for tag, run in report["runs"].items():
+            self.assertEqual(run["int8_calls"], 30*9*87)
+            self.assertEqual(run["half_head_calls"], 30*9 if tag.startswith("b") else 0)
+        self.assertEqual(report["candidates"]["half_head"]["partial"]["saved_ms"], [25, 23])
+        with self.assertRaisesRegex(ValueError, "select one"):
+            paced.analyze(self.reference, self.root, int8_only=True, half_head=True)
+        with self.assertRaisesRegex(ValueError, "wrong backend"):
+            paced.analyze(self.reference, self.root, int8_only=True)
+        with self.assertRaisesRegex(ValueError, "backend changed"):
+            paced.bp.analyze(self.reference, [self.root / "a1.jsonl", self.root / "b1.jsonl"])
+
+    def test_delivery_partition_handles_ties_and_changes_of_percentile_event(self):
+        self.prepare_half_head()
+        candidate = self.files["b1"]
+        # Two slower finals move the P95 rank into a new set of tied events.
+        for row in candidate[1:3]:
+            row["events"][-1]["end_ns"] += 5 * PER_MS
+        candidate[1]["events"][-1]["decoder"] = dict(
+            candidate[1]["events"][-1]["decoder"], gpu_ms=3, wait_ms=7, encode_ms=2)
+        save(self.root / "b1.jsonl", candidate)
+        report = paced.analyze(self.reference, self.root, self.baseline, half_head=True)
+        final = report["candidates"]["half_head"]["at_p95"]["final"]
+        self.assertEqual(final["same_events"], [False, True])
+        self.assertEqual(final["runs"]["b1"]["ties"], 2)
+        parts = final["runs"]["b1"]["mean_ms"]
+        self.assertEqual(parts["decoder_gpu"], 2)
+        self.assertEqual(parts["decoder_wait_minus_gpu"], 2)
+        self.assertEqual(parts["busy"], 75)
+        self.assertEqual(sum(parts.values()), 155)
+        candidate[1]["events"][-1]["decoder"]["wait_ms"] = 2
+        save(self.root / "b1.jsonl", candidate)
+        with self.assertRaisesRegex(ValueError, "command interval"):
+            paced.analyze(self.reference, self.root, half_head=True)
+
+    def test_half_head_reject_wrong_control_or_dispatches(self):
+        self.prepare_half_head()
+        for tag, index, bad in (("a1", 1, 1), ("b1", 0, 1), ("b2", 1, 0), ("b1", 2, 7)):
+            event = self.files[tag][1]["events"][index]
+            old = event["half_head_calls"]
+            event["half_head_calls"] = bad
+            save(self.root / f"{tag}.jsonl", self.files[tag])
+            with self.subTest(tag=tag, index=index), self.assertRaisesRegex(ValueError, "FP16 head"):
+                paced.analyze(self.reference, self.root, half_head=True)
+            event["half_head_calls"] = old
+            save(self.root / f"{tag}.jsonl", self.files[tag])
+        for field in ("int8_mlp", "half_head", "tensor_ops"):
+            self.files["b2"][0][field] = False
+            save(self.root / "b2.jsonl", self.files["b2"])
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "wrong backend"):
+                paced.analyze(self.reference, self.root, half_head=True)
+            self.files["b2"][0][field] = True
+
     def test_time_and_late_checks_use_both_unrounded_directions(self):
         logs = {tag: dict(partial=dict(p95_ns=n, late=0))
                 for tag, n in zip(("a1", "b1", "b2", "a2"), (101, 99, 98, 99))}

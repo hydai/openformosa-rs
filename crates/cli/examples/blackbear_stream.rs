@@ -91,6 +91,10 @@ struct Args {
     #[cfg(feature = "blackbear-validation")]
     #[arg(long, requires_all = ["reuse_prefix", "tensor_ops"], conflicts_with = "profile")]
     tile_prefix: bool,
+    /// D123 paced comparison. Read FP16 weights only on single-token outputs.
+    #[cfg(feature = "blackbear-validation")]
+    #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with = "profile")]
+    half_head: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -253,6 +257,7 @@ fn run(
                 let (rows, saved) = session.last_prefill();
                 event["full_rows"] = json!(rows);
                 event["checkpointed"] = json!(saved);
+                event["half_head_calls"] = json!(e.decoder_timing.half_head_calls);
             }
             if let Some(p) = session.last_profile() {
                 ensure!(p.calls.len() == e.decoder_steps, "decoder profile mismatch");
@@ -272,6 +277,10 @@ fn load_model(args: &Args, snapshot: Snapshot) -> Result<Model> {
     #[cfg(feature = "blackbear-validation")]
     if args.tile_prefix {
         return Model::metal_tile_prefix(snapshot);
+    }
+    #[cfg(feature = "blackbear-validation")]
+    if args.half_head {
+        return Model::metal_int8_half_head(snapshot);
     }
     if args.reuse_prefix {
         Model::metal_prefix(snapshot, args.tensor_ops)
@@ -299,8 +308,8 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "blackbear-validation")]
     ensure!(
-        !args.tile_prefix || args.trial == Trial::PacedOnce,
-        "--tile-prefix requires --trial paced-once"
+        !(args.tile_prefix || args.half_head) || args.trial == Trial::PacedOnce,
+        "--tile-prefix and --half-head require --trial paced-once"
     );
     let raw = fs::read(&args.reference)?;
     let card: Value = serde_json::from_slice(&raw)?;
@@ -348,6 +357,7 @@ fn main() -> Result<()> {
     let header = {
         let mut header = header;
         header["tile_prefix"] = json!(args.tile_prefix);
+        header["half_head"] = json!(args.half_head);
         header
     };
     writeln!(file, "{header}")?;
@@ -405,8 +415,8 @@ fn main() -> Result<()> {
 }
 
 #[test]
-fn tile_experiment_is_opt_in_and_tensor_only() {
-    let parse = |flags: &[&str]| {
+fn validation_experiments_require_the_matching_tensor_backend() {
+    let parse = |option: &str, flags: &[&str]| {
         Args::try_parse_from(
             [
                 "blackbear_stream",
@@ -420,20 +430,25 @@ fn tile_experiment_is_opt_in_and_tensor_only() {
                 "r",
                 "--output",
                 "o",
-                "--tile-prefix",
+                option,
             ]
             .into_iter()
             .chain(flags.iter().copied()),
         )
     };
-    assert_eq!(
-        parse(&["--reuse-prefix", "--tensor-ops"]).is_ok(),
-        cfg!(feature = "blackbear-validation")
-    );
-    assert!(parse(&["--reuse-prefix"]).is_err());
-    assert!(parse(&["--tensor-ops"]).is_err());
-    for flag in ["--profile", "--int8-mlp", "--prefetch-kv"] {
-        assert!(parse(&["--reuse-prefix", "--tensor-ops", flag]).is_err());
+    for (flag, required, other) in [
+        ("--tile-prefix", "--reuse-prefix", "--int8-mlp"),
+        ("--half-head", "--int8-mlp", "--reuse-prefix"),
+    ] {
+        assert_eq!(
+            parse(flag, &[required, "--tensor-ops"]).is_ok(),
+            cfg!(feature = "blackbear-validation")
+        );
+        assert!(parse(flag, &[required]).is_err());
+        assert!(parse(flag, &["--tensor-ops"]).is_err());
+        for conflict in ["--profile", other, "--prefetch-kv"] {
+            assert!(parse(flag, &[required, "--tensor-ops", conflict]).is_err());
+        }
     }
 }
 

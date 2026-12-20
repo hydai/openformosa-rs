@@ -13,6 +13,9 @@ mod counters;
 #[cfg(test)]
 #[path = "decode_probe.rs"]
 pub(crate) mod decode_probe;
+#[cfg(any(test, feature = "blackbear-validation"))]
+#[path = "half_head.rs"]
+mod half_head;
 #[path = "mlp_int8.rs"]
 mod mlp_int8;
 #[cfg(test)]
@@ -24,6 +27,8 @@ pub(crate) struct Metal {
     pub(crate) split_k: bool,
     prefetch_kv: bool,
     int8: std::cell::OnceCell<mlp_int8::Packed>,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    half_head: std::cell::OnceCell<half_head::HalfHead>,
     packed: Option<Buffer>,
     flow_output_tile: FlowOutputTile,
     small_dit: bool,
@@ -46,6 +51,8 @@ pub(crate) struct Commands<'a> {
     prefetch_calls: std::cell::Cell<usize>,
     int8_token: std::cell::Cell<bool>,
     int8_mlp_calls: std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    half_head_calls: std::cell::Cell<usize>,
 }
 
 enum Encoding {
@@ -158,6 +165,11 @@ impl Metal {
             kernels.extend(["bb_scores", "bb_select"]);
         }
         if int8 {
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            {
+                source.push_str(include_str!("half_head.metal"));
+                kernels.extend(["pack_half_head", "gemv_half_head"]);
+            }
             #[cfg(test)]
             {
                 source.push_str("\n#define DIAGNOSTIC_Q8 1\n");
@@ -296,6 +308,8 @@ impl Metal {
             split_k: false,
             prefetch_kv,
             int8: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            half_head: Default::default(),
             packed: None,
             flow_output_tile,
             small_dit,
@@ -445,6 +459,8 @@ impl Metal {
             prefetch_calls: Default::default(),
             int8_token: Default::default(),
             int8_mlp_calls: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            half_head_calls: Default::default(),
             batch,
             encoding,
             start,
@@ -531,6 +547,21 @@ impl Encoder<Buffer> for Commands<'_> {
                     .expect("active INT8 graph")
                     .dispatch(self, inner, cols, offset, b);
                 self.int8_mlp_calls.set(self.int8_mlp_calls.get() + 1);
+                return;
+            }
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            Op::Linear {
+                rows: 1,
+                inner: crate::HIDDEN,
+                cols: crate::VOCAB,
+                offset: 0,
+            } if self.int8_token.get()
+                && let Some(head) = self.backend.half_head.get() =>
+            {
+                assert_eq!(self.int8_mlp_calls.get(), 87);
+                assert_eq!(self.half_head_calls.get(), 0);
+                head.dispatch(self, b);
+                self.half_head_calls.set(self.half_head_calls.get() + 1);
                 return;
             }
             Op::DecodeLinear { rows, inner, cols } => {
@@ -833,6 +864,8 @@ impl Commands<'_> {
                 split_attention_calls: self.split_attention_calls.get(),
                 prefetch_calls: self.prefetch_calls.get(),
                 int8_mlp_calls: self.int8_mlp_calls.get(),
+                #[cfg(any(test, feature = "blackbear-validation"))]
+                half_head_calls: self.half_head_calls.get(),
             },
         })
     }

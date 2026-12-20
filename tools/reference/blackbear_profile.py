@@ -81,6 +81,11 @@ def check_run(header, rows, card, signatures):
             and header["tensor_ops"] is True and header.get("reuse_prefix") is True
             and not any(header.get(k) for k in ("profile", "prefetch_kv", "int8_mlp"))),
             "invalid tile trial")
+    half_head = header.get("half_head", False)
+    require(half_head is False or (half_head is True and header["trial"] == "PacedOnce"
+            and header["tensor_ops"] is True and header.get("int8_mlp") is True
+            and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
+            "invalid half head trial")
     require(paired or header["trial"] in ("Paced", "PacedOnce"), "expected paced or paired playback")
     rounds = 1 if header["trial"] == "PacedOnce" else 4
     cases = card["cases"]
@@ -119,6 +124,9 @@ def check_run(header, rows, card, signatures):
             require(event.get("int8_mlp_calls", 0) ==
                     (event["steps"] - 1) * 87 * header.get("int8_mlp", False),
                     "wrong INT8 MLP count")
+            if "half_head" in header or "half_head_calls" in event:
+                require(event.get("half_head_calls") == (event["steps"] - 1 if half_head else 0),
+                        "wrong FP16 head count")
             require(("profile" in event) == header.get("profile", False), "missing profile")
             signature = tuple(event[k] for k in ("partial", "committed", "steps", "rows"))
             if "profile" in event:
@@ -282,7 +290,8 @@ def analyze(reference, logs, *, concurrent=False):
         require(header["revision"] == card["revision"] and header["reference"] == digest,
                 "reference mismatch")
         current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
-                   header.get("int8_mlp", False), header.get("reuse_prefix", False))
+                   header.get("int8_mlp", False), header.get("reuse_prefix", False),
+                   header.get("half_head", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -302,6 +311,7 @@ def analyze(reference, logs, *, concurrent=False):
     summary = contention(results, card) if concurrent else {"runs": results}
     return {"device": settings[0], "tensor_ops": settings[1], "reference": digest,
             "prefetch_kv": settings[2], "int8_mlp": settings[3], "reuse_prefix": settings[4],
+            **({"half_head": True} if settings[5] else {}),
             **summary}
 
 

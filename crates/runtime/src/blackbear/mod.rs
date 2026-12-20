@@ -132,6 +132,20 @@ impl Model {
         )
     }
 
+    /// D123 validation only. INT8 MLP plus a separate FP16 output matrix.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_int8_half_head(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops: true,
+                split_k: false,
+            },
+            DecodeKernel::Int8HalfHead,
+        )
+    }
+
     fn metal_impl(
         snapshot: Snapshot,
         allow_cpu: bool,
