@@ -33,6 +33,8 @@ pub(crate) struct Metal {
     prefetch_kv: bool,
     int8: std::cell::OnceCell<mlp_int8::Packed>,
     #[cfg(any(test, feature = "blackbear-validation"))]
+    pub(crate) fuse_int8_mlp: bool,
+    #[cfg(any(test, feature = "blackbear-validation"))]
     half_head: std::cell::OnceCell<half_head::HalfHead>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     half_attention: std::cell::OnceCell<half_attention::Packed>,
@@ -60,6 +62,10 @@ pub(crate) struct Commands<'a> {
     prefetch_calls: std::cell::Cell<usize>,
     int8_token: std::cell::Cell<bool>,
     int8_mlp_calls: std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    fused_mlp_calls: std::cell::Cell<usize>,
+    #[cfg(test)]
+    int8_token_dispatches: std::cell::Cell<usize>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     half_head_calls: std::cell::Cell<usize>,
     #[cfg(any(test, feature = "blackbear-validation"))]
@@ -180,6 +186,8 @@ impl Metal {
             {
                 source.push_str(include_str!("half_head.metal"));
                 kernels.extend(["pack_half_head", "gemv_half_head"]);
+                source.push_str("\n#define VALIDATE_Q8_SWIGLU 1\n");
+                kernels.push("swiglu_q8");
             }
             #[cfg(test)]
             {
@@ -319,6 +327,8 @@ impl Metal {
             split_k: false,
             prefetch_kv,
             int8: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            fuse_int8_mlp: false,
             #[cfg(any(test, feature = "blackbear-validation"))]
             half_head: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
@@ -479,6 +489,10 @@ impl Metal {
             int8_token: Default::default(),
             int8_mlp_calls: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
+            fused_mlp_calls: Default::default(),
+            #[cfg(test)]
+            int8_token_dispatches: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
             half_head_calls: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
             half_attention_calls: Default::default(),
@@ -498,6 +512,21 @@ fn size(width: usize, height: usize) -> MTLSize {
 }
 
 impl Encoder<Buffer> for Commands<'_> {
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    fn try_int8_swiglu(&self, out: &Buffer, input: &Buffer, gate: &Buffer, up: &Buffer) -> bool {
+        if !self.backend.fuse_int8_mlp || !self.int8_token.get() {
+            return false;
+        }
+        self.backend
+            .int8
+            .get()
+            .expect("active INT8 graph")
+            .swiglu(self, out, input, gate, up);
+        // Two logical projections, encoded as a single Metal dispatch.
+        self.int8_mlp_calls.set(self.int8_mlp_calls.get() + 2);
+        self.fused_mlp_calls.set(self.fused_mlp_calls.get() + 1);
+        true
+    }
     #[cfg(test)]
     fn layer_boundary(&self, layer: usize) {
         if let Some(probe) = &self.backend.head_probe {
@@ -781,6 +810,11 @@ fn command_window(
 
 impl Commands<'_> {
     fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
+        #[cfg(test)]
+        if self.int8_token.get() {
+            self.int8_token_dispatches
+                .set(self.int8_token_dispatches.get() + 1);
+        }
         // The long output override reuses v2_flow_gemm. It needs no
         // extra pipeline. Count only the calls that switched from 64x64.
         let (name, flow_rows, flow_cols) = if let ("v2_flow_gemm", [rows, 4096, 1024, _]) =
@@ -910,6 +944,10 @@ impl Commands<'_> {
                 split_attention_calls: self.split_attention_calls.get(),
                 prefetch_calls: self.prefetch_calls.get(),
                 int8_mlp_calls: self.int8_mlp_calls.get(),
+                #[cfg(any(test, feature = "blackbear-validation"))]
+                fused_mlp_calls: self.fused_mlp_calls.get(),
+                #[cfg(test)]
+                int8_token_dispatches: self.int8_token_dispatches.get(),
                 #[cfg(any(test, feature = "blackbear-validation"))]
                 half_head_calls: self.half_head_calls.get(),
                 #[cfg(any(test, feature = "blackbear-validation"))]

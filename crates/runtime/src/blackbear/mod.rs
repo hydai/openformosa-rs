@@ -160,6 +160,20 @@ impl Model {
         )
     }
 
+    /// D128 validation only. Fuse the two INT8 inputs of SwiGLU for single IDs.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_int8_fused_mlp(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops: true,
+                split_k: false,
+            },
+            DecodeKernel::Int8FusedMlp,
+        )
+    }
+
     fn metal_impl(
         snapshot: Snapshot,
         allow_cpu: bool,

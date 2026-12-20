@@ -114,6 +114,94 @@ class PacedTests(unittest.TestCase):
                     event["decoder"] = dict(event["decoder"], tensor_dispatches=210)
             save(self.root / f"{tag}.jsonl", data)
 
+    def prepare_fused_mlp(self):
+        self.prepare_half_attention()
+        for tag in paced.INT8_ORDER:
+            data = self.files[tag]
+            data[0].update(half_attention=False, fused_mlp=tag.startswith("b"))
+            for row in data[1:]:
+                for event in row["events"]:
+                    count = (event["steps"]-1)*29 if tag.startswith("b") else 0
+                    event.update(half_attention_calls=0, fused_mlp_calls=count)
+            save(self.root / f"{tag}.jsonl", data)
+
+    def test_fusion_changes_dispatches_but_keeps_both_int8_projections(self):
+        self.prepare_fused_mlp()
+        report = paced.analyze(self.reference, self.root, self.baseline, fused_mlp=True)
+        self.assertEqual(list(report["candidates"]), ["fused_mlp"])
+        for tag, run in report["runs"].items():
+            self.assertEqual(run["int8_calls"], 30*9*87)
+            self.assertEqual(run["half_head_calls"] + run["half_attention_calls"], 0)
+            self.assertEqual(run["fused_mlp_calls"], 30*9*29 if tag.startswith("b") else 0)
+        self.assertEqual(report["candidates"]["fused_mlp"]["partial"]["saved_ms"], [25, 23])
+        self.assertIn("at_p95", report["candidates"]["fused_mlp"])
+        groups = report["candidates"]["fused_mlp"]["service_by_group"]
+        self.assertEqual([groups[k]["tokens"] for k in ("prefill_only", "steps_2_to_8", "final")],
+                         [0, 30, 240])
+        # EOF follows the last partial immediately. Its delivery savings include
+        # both the preceding service and its own service, each exactly once.
+        self.assertEqual(groups["final"]["saved_ms"], [750, 690])
+        pieces = groups["final"]["delivery_parts"]
+        self.assertEqual(pieces["busy"]["saved_ms"], [750, 690])
+        self.assertEqual(pieces["decoder_gpu"]["saved_ms"], [0, 0])
+        self.assertEqual([sum(p["saved_ms"][i] for p in pieces.values()) for i in range(2)],
+                         [1500, 1380])
+        with self.assertRaisesRegex(ValueError, "select one"):
+            paced.analyze(self.reference, self.root, half_attention=True, fused_mlp=True)
+        with self.assertRaisesRegex(ValueError, "backend changed"):
+            paced.bp.analyze(self.reference, [self.root / "a1.jsonl", self.root / "b1.jsonl"])
+        with self.assertRaisesRegex(ValueError, "wrong backend"):
+            paced.analyze(self.reference, self.root, half_attention=True)
+
+    def test_fused_mlp_splits_command_wait_and_checks_events_below_p95(self):
+        self.prepare_fused_mlp()
+        for tag in paced.INT8_ORDER:
+            data = self.files[tag]
+            event = data[1]["events"][1]
+            event["decoder"].update(encode_ms=2, wait_ms=10, gpu_ms=8 if tag.startswith("a") else 6)
+            save(self.root / f"{tag}.jsonl", data)
+        summary = paced.analyze(self.reference, self.root, fused_mlp=True)["candidates"]["fused_mlp"]
+        parts = summary["service_by_group"]["steps_2_to_8"]["delivery_parts"]
+        self.assertEqual(parts["decoder_gpu"]["saved_ms"], [2, 2])
+        self.assertEqual(parts["decoder_gpu"]["wins"], [1, 1])
+        self.assertEqual(parts["decoder_wait_minus_gpu"]["saved_ms"], [-2, -2])
+        self.assertEqual(parts["decoder_encode"]["saved_ms"], [0, 0])
+        event["end_ns"] = event["start_ns"] + 5*PER_MS
+        save(self.root / f"{tag}.jsonl", data)
+        with self.assertRaisesRegex(ValueError, "exceed service"):
+            paced.analyze(self.reference, self.root, fused_mlp=True)
+
+    def test_reject_fused_prefill_wrong_counts_and_mixed_weights(self):
+        self.prepare_fused_mlp()
+        for tag, index, field, value in (
+                ("a1", 1, "fused_mlp_calls", 29), ("b1", 0, "fused_mlp_calls", 29),
+                ("b1", 1, "fused_mlp_calls", None), ("b1", 1, "fused_mlp_calls", 28),
+                ("b2", 1, "half_head_calls", 1), ("b2", 1, "half_attention_calls", 88),
+                ("b2", 1, "int8_mlp_calls", 58)):
+            data = self.files[tag]
+            event = data[1]["events"][index]
+            old = event.pop(field)
+            if value is not None:
+                event[field] = value
+            save(self.root / f"{tag}.jsonl", data)
+            with self.subTest(tag=tag, field=field), self.assertRaises(ValueError):
+                paced.analyze(self.reference, self.root, fused_mlp=True)
+            event[field] = old
+            save(self.root / f"{tag}.jsonl", data)
+        for flag in ("half_attention", "half_head"):
+            data = self.files["b1"]
+            data[0][flag] = True
+            save(self.root / "b1.jsonl", data)
+            with self.assertRaisesRegex(ValueError, "invalid fused MLP trial"):
+                paced.bp.analyze(self.reference, [self.root / "b1.jsonl"])
+            data[0][flag] = False
+        for tag in paced.INT8_ORDER:
+            data = self.files[tag]
+            data[1]["events"][1]["decoder"]["tensor_dispatches"] -= 1
+            save(self.root / f"{tag}.jsonl", data)
+        with self.assertRaisesRegex(ValueError, "D128 prefill"):
+            paced.analyze(self.reference, self.root, fused_mlp=True)
+
     def test_attention_changes_only_qkvo_on_int8_tokens(self):
         self.prepare_half_attention()
         report = paced.analyze(self.reference, self.root, self.baseline, half_attention=True)

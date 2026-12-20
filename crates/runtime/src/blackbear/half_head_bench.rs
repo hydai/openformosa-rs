@@ -1,4 +1,4 @@
-//! D123/D126. Compare each FP16 projection variant to live INT8 and D117.
+//! D123/D126/D128. Compare one decoder change at a time to live INT8 and D117.
 //! Keep the ID vectors in memory only, to locate the first changed choice.
 use super::{prefix_bench::digest, *};
 use std::collections::BTreeMap;
@@ -86,12 +86,13 @@ pub(super) fn baseline(card: &Value) -> Result<(Value, BTreeMap<String, Value>, 
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Projection {
+enum Candidate {
     Head,
     Attention,
+    FusedMlp,
 }
 
-fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
+fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
     let (local, card, _) = fixture()?;
     let positions = if partials_only {
         int8_stages::positions()?
@@ -105,9 +106,10 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
     };
     let (header, reference, checksum) = baseline(&card)?;
     let tag = if partials_only { "partials" } else { "corpus" };
-    let (folder, label) = match projection {
-        Projection::Head => ("d123", "head"),
-        Projection::Attention => ("d126", "attention"),
+    let (folder, label) = match candidate {
+        Candidate::Head => ("d123", "head"),
+        Candidate::Attention => ("d126", "attention"),
+        Candidate::FusedMlp => ("d128", "fused-mlp"),
     };
     let dir = local.join(folder);
     fs::create_dir_all(&dir)?;
@@ -126,14 +128,16 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
     let mut control: Vec<Vec<u32>> = Vec::new();
     // Drop the first model before loading the second. The separate paced
     // experiment measures peak memory in independent processes.
-    for (slot, &half) in order.iter().enumerate() {
+    for (slot, &enabled) in order.iter().enumerate() {
         let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
-        let head = half && projection == Projection::Head;
-        let attention = half && projection == Projection::Attention;
-        let model = match (half, projection) {
+        let head = enabled && candidate == Candidate::Head;
+        let attention = enabled && candidate == Candidate::Attention;
+        let fused = enabled && candidate == Candidate::FusedMlp;
+        let model = match (enabled, candidate) {
             (false, _) => Model::metal_int8(snapshot, true)?,
-            (true, Projection::Head) => Model::metal_int8_half_head(snapshot)?,
-            (true, Projection::Attention) => Model::metal_int8_half_attention(snapshot)?,
+            (true, Candidate::Head) => Model::metal_int8_half_head(snapshot)?,
+            (true, Candidate::Attention) => Model::metal_int8_half_attention(snapshot)?,
+            (true, Candidate::FusedMlp) => Model::metal_int8_fused_mlp(snapshot)?,
         };
         ensure!(
             model.fallback.is_none() && header["device"] == model.backend(),
@@ -188,6 +192,13 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
                         == usize::from(attention) * (event.decoder_steps - 1) * 88,
                     "unexpected attention substitutions at {name} packet {i}"
                 );
+                let tokens = event.decoder_steps - 1;
+                ensure!(
+                    event.decoder_timing.fused_mlp_calls == usize::from(fused) * tokens * 29
+                        && event.decoder_timing.int8_token_dispatches
+                            == tokens * if fused { 411 } else { 469 },
+                    "unexpected token dispatches at {name} packet {i}"
+                );
                 let changed = if slot != 0 {
                     first_difference(&control[checked], &session.trace.1)
                 } else {
@@ -205,9 +216,14 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
                     "int8_calls":event.decoder_timing.int8_mlp_calls,
                     "head_calls":event.decoder_timing.half_head_calls,
                     "first_changed_id_index":changed,"differences":different});
-                if projection == Projection::Attention {
+                if candidate != Candidate::Head {
                     record["half_attention"] = json!(attention);
                     record["attention_calls"] = json!(event.decoder_timing.half_attention_calls);
+                }
+                if candidate == Candidate::FusedMlp {
+                    record["fused_mlp"] = json!(fused);
+                    record["fused_mlp_calls"] = json!(event.decoder_timing.fused_mlp_calls);
+                    record["token_dispatches"] = json!(event.decoder_timing.int8_token_dispatches);
                 }
                 if partials_only && targets[name].contains(&i) {
                     // D122 call boundaries. No per-dispatch Metal counters.
@@ -224,13 +240,13 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
                 writeln!(out, "{record}")?;
                 ensure!(
                     different.is_empty() && changed.is_none(),
-                    "half={half}, {name} packet {i}: changed {different:?}, first ID difference {changed:?}"
+                    "{label}={enabled}, {name} packet {i}: changed {different:?}, first ID difference {changed:?}"
                 );
                 checked += 1;
             }
         }
         ensure!(checked == control.len() && checked > 0, "missing events");
-        eprintln!("{tag}: slot={slot}, half_{label}={half}, {checked} matched");
+        eprintln!("{tag}: slot={slot}, {label}={enabled}, {checked} matched");
     }
     Ok(())
 }
@@ -238,23 +254,35 @@ fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
 #[test]
 #[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn partials() -> Result<()> {
-    experiment(true, Projection::Head)
+    experiment(true, Candidate::Head)
 }
 
 #[test]
 #[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn corpus() -> Result<()> {
-    experiment(false, Projection::Head)
+    experiment(false, Candidate::Head)
 }
 
 #[test]
 #[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn attention_partials() -> Result<()> {
-    experiment(true, Projection::Attention)
+    experiment(true, Candidate::Attention)
 }
 
 #[test]
 #[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn attention_corpus() -> Result<()> {
-    experiment(false, Projection::Attention)
+    experiment(false, Candidate::Attention)
+}
+
+#[test]
+#[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn fused_mlp_partials() -> Result<()> {
+    experiment(true, Candidate::FusedMlp)
+}
+
+#[test]
+#[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn fused_mlp_corpus() -> Result<()> {
+    experiment(false, Candidate::FusedMlp)
 }

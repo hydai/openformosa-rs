@@ -42,3 +42,25 @@ kernel void gemv_q8(device float *out, device const float4 *x, device const char
     sum = simd_sum(sum);
     if (lane == 0) out[p.w + col] = sum;
 }
+
+#ifdef VALIDATE_Q8_SWIGLU
+// D128. Each SIMD group computes the two projections for a single output.
+// Keep the lane order, scaled float4 dot products and reductions of gemv_q8.
+kernel void swiglu_q8(device float *out, device const float4 *x,
+                      device const char4 *gate, device const float *gate_scales,
+                      device const char4 *up, device const float *up_scales,
+                      constant uint4 &p [[buffer(9)]], uint i [[thread_position_in_grid]],
+                      uint lane [[thread_index_in_simdgroup]]) {
+    uint col = i / 32, k4 = p.y / 4;
+    float g = 0.f, u = 0.f;
+    for (uint k = lane; k < k4; k += 32) {
+        uint index = col*k4+k;
+        float4 v = x[k];
+        g += dot(v, float4(gate[index]) * gate_scales[index >> p.x]);
+        u += dot(v, float4(up[index]) * up_scales[index >> p.x]);
+    }
+    g = simd_sum(g);
+    u = simd_sum(u);
+    if (lane == 0) out[col] = silu(g) * u;
+}
+#endif

@@ -172,6 +172,12 @@ pub struct Timing {
     #[cfg(any(test, feature = "blackbear-validation"))]
     #[serde(skip)]
     pub half_attention_calls: usize,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    #[serde(skip)]
+    pub fused_mlp_calls: usize,
+    #[cfg(test)]
+    #[serde(skip)]
+    pub int8_token_dispatches: usize,
 }
 
 /// Milliseconds from entry to commit(), all on the Mach uptime clock.
@@ -228,6 +234,11 @@ pub struct CommandProfile {
 }
 
 pub(crate) trait Encoder<B> {
+    /// Write SwiGLU(gate(input), up(input)) when the INT8 token path is active.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    fn try_int8_swiglu(&self, _out: &B, _input: &B, _gate: &B, _up: &B) -> bool {
+        false
+    }
     #[cfg(test)]
     fn layer_boundary(&self, _layer: usize) {}
     fn op(&self, op: Op, buffers: &[&B]);

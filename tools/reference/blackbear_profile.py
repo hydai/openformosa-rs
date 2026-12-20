@@ -83,6 +83,12 @@ def check_run(header, rows, card, signatures):
             "invalid tile trial")
     half_head = header.get("half_head", False)
     half_attention = header.get("half_attention", False)
+    fused_mlp = header.get("fused_mlp", False)
+    require(fused_mlp is False or (fused_mlp is True and half_head is False and half_attention is False
+            and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
+            and header.get("int8_mlp") is True
+            and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
+            "invalid fused MLP trial")
     require(half_attention is False or (half_attention is True and half_head is False
             and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
             and header.get("int8_mlp") is True
@@ -136,6 +142,9 @@ def check_run(header, rows, card, signatures):
             if "half_attention" in header or "half_attention_calls" in event:
                 require(event.get("half_attention_calls") == (event["steps"] - 1) * 88 * half_attention,
                         "wrong FP16 attention count")
+            if "fused_mlp" in header or "fused_mlp_calls" in event:
+                require(event.get("fused_mlp_calls") == (event["steps"] - 1) * 29 * fused_mlp,
+                        "wrong fused MLP count")
             require(("profile" in event) == header.get("profile", False), "missing profile")
             signature = tuple(event[k] for k in ("partial", "committed", "steps", "rows"))
             if "profile" in event:
@@ -300,7 +309,8 @@ def analyze(reference, logs, *, concurrent=False):
                 "reference mismatch")
         current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
                    header.get("int8_mlp", False), header.get("reuse_prefix", False),
-                   header.get("half_head", False), header.get("half_attention", False))
+                   header.get("half_head", False), header.get("half_attention", False),
+                   header.get("fused_mlp", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -322,6 +332,7 @@ def analyze(reference, logs, *, concurrent=False):
             "prefetch_kv": settings[2], "int8_mlp": settings[3], "reuse_prefix": settings[4],
             **({"half_head": True} if settings[5] else {}),
             **({"half_attention": True} if settings[6] else {}),
+            **({"fused_mlp": True} if settings[7] else {}),
             **summary}
 
 

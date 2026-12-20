@@ -1,4 +1,4 @@
-"""Compare paced BlackBear trials for INT8, FP16 projections or prefix reuse policies."""
+"""Compare paced BlackBear trials for INT8, MLP fusion, FP16 projections or prefix reuse."""
 
 import argparse
 import hashlib
@@ -61,6 +61,8 @@ def describe(header, rows):
         report["half_head_calls"] = sum(e["half_head_calls"] for e in events)
     if "half_attention" in header:
         report["half_attention_calls"] = sum(e["half_attention_calls"] for e in events)
+    if "fused_mlp" in header:
+        report["fused_mlp_calls"] = sum(e["fused_mlp_calls"] for e in events)
     return report
 
 
@@ -75,6 +77,26 @@ def comparison(reports, option, event, control="a"):
                 saved_ms=[v / bp.PER_MS for v in savings], late_delta=late_delta)
 
 
+def delivery_parts(event):
+    """Non-overlapping pieces of delivery, in ms. Both waits already include the GPU."""
+    delays = event["delays"]
+    values = dict(busy=delays["busy"] / bp.PER_MS,
+                  other_wait=(delays["wait"] - delays["busy"]) / bp.PER_MS)
+    remaining = delays["service"] / bp.PER_MS
+    for name in ("encoder", "decoder"):
+        timing = event[name]
+        gpu, wait, encode = (timing[k] for k in ("gpu_ms", "wait_ms", "encode_ms"))
+        check(all(math.isfinite(t) and t >= 0 for t in (gpu, wait, encode))
+              and gpu <= wait + 1e-6, "invalid command interval")
+        values[name + "_gpu"] = gpu
+        values[name + "_wait_minus_gpu"] = wait - gpu
+        values[name + "_encode"] = encode
+        remaining -= wait + encode
+    check(remaining >= -1e-6, "command intervals exceed service")
+    values["outside_commands"] = remaining
+    return values
+
+
 def boundary_components(runs, reports, kind):
     """Partition delivery at the exact percentile. Use all ties, never add GPU to wait."""
     positions, summary = {}, {}
@@ -86,23 +108,7 @@ def boundary_components(runs, reports, kind):
         positions[tag] = indices
         parts = {}
         for i in indices:
-            event = events[i]
-            delays = event["delays"]
-            values = dict(busy=delays["busy"] / bp.PER_MS,
-                          other_wait=(delays["wait"] - delays["busy"]) / bp.PER_MS)
-            remaining = delays["service"] / bp.PER_MS
-            for name in ("encoder", "decoder"):
-                timing = event[name]
-                gpu, wait, encode = (timing[k] for k in ("gpu_ms", "wait_ms", "encode_ms"))
-                check(all(math.isfinite(t) and t >= 0 for t in (gpu, wait, encode))
-                      and gpu <= wait + 1e-6, "invalid command interval")
-                values[name + "_gpu"] = gpu
-                values[name + "_wait_minus_gpu"] = wait - gpu
-                values[name + "_encode"] = encode
-                remaining -= wait + encode
-            check(remaining >= -1e-6, "command intervals exceed service")
-            values["outside_commands"] = remaining
-            for name, ms in values.items():
+            for name, ms in delivery_parts(events[i]).items():
                 parts[name] = parts.get(name, 0.) + ms
         summary[tag] = dict(ties=len(indices), mean_ms={k: v / len(indices) for k, v in parts.items()})
     # check_run enforces the same clip and packet order across these paced passes.
@@ -117,11 +123,12 @@ def paired_times(times, option, units_per_ms, control="a"):
                 wins=[sum(x > y for x, y in zip(a, b, strict=True)) for a, b in pairs])
 
 
-def service_groups(runs, option):
+def service_groups(runs, option, *, stages=False):
     """Only explain the observed work. Never substitute these groups for delivery."""
     workloads = {}
     for tag, rows in runs.items():
-        partials = by_event(rows)["partial"]
+        split = by_event(rows)
+        partials = split["partial"]
         groups = {
             "prefill_only": [e for e in partials if e["steps"] == 1],
             "steps_2_to_8": [e for e in partials if 2 <= e["steps"] <= 8],
@@ -129,11 +136,24 @@ def service_groups(runs, option):
             "first": [r["events"][0] for r in rows if len(r["events"]) > 1],
             "later": [e for r in rows for e in r["events"][1:-1]],
         }
+        if stages:
+            groups["final"] = split["final"]
         for name, events in groups.items():
             if events:
-                workloads.setdefault(name, {})[tag] = [e["delays"]["service"] for e in events]
-    return {name: dict(events=len(times["a1"]), **paired_times(times, option, bp.PER_MS))
-            for name, times in workloads.items()}
+                workloads.setdefault(name, {})[tag] = events
+    result = {}
+    for name, group in workloads.items():
+        times = {tag: [e["delays"]["service"] for e in events] for tag, events in group.items()}
+        result[name] = dict(events=len(times["a1"]), **paired_times(times, option, bp.PER_MS))
+        if stages:
+            # Aligned by check_run; first and later overlap the step-count groups.
+            result[name]["tokens"] = sum(e["steps"] - 1 for e in group["a1"])
+            parts = {tag: [delivery_parts(e) for e in events] for tag, events in group.items()}
+            result[name]["delivery_parts"] = {
+                key: paired_times({tag: [e[key] for e in events] for tag, events in parts.items()}, option, 1)
+                for key in parts["a1"][0]
+            }
+    return result
 
 
 def checkpoint_counts(clips, min_rows, tile):
@@ -274,18 +294,18 @@ def tile_analysis(paths, runs, reports, device, revision):
 
 
 def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *,
-            int8_only=False, half_head=False, half_attention=False):
+            int8_only=False, half_head=False, half_attention=False, fused_mlp=False):
     tile = tile_trials is not None
-    check(sum((tile, prefix_pair is not None, int8_only, half_head, half_attention)) <= 1,
+    check(sum((tile, prefix_pair is not None, int8_only, half_head, half_attention, fused_mlp)) <= 1,
           "select one comparison")
-    projection = None
-    if half_head or half_attention:
-        projection = "half_head" if half_head else "half_attention"
+    # These comparisons use INT8 on both sides, changing one decoder option.
+    variants = dict(half_head=half_head, half_attention=half_attention, fused_mlp=fused_mlp)
+    extra = next((name for name, enabled in variants.items() if enabled), None)
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
-    if int8_only or projection:
+    if int8_only or extra:
         check(not any((directory / f"{tag}.jsonl").exists() for tag in ("c1", "c2")),
               "unexpected third candidate in INT8 pair")
-        options = {"b": projection or "int8_mlp"}
+        options = {"b": extra or "int8_mlp"}
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -302,7 +322,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     settings = None
     previous_end = 0
     signatures, reports, runs = {}, {}, {}
-    for tag in INT8_ORDER if int8_only or projection else ORDER:
+    for tag in INT8_ORDER if int8_only or extra else ORDER:
         header, rows = read(directory / f"{tag}.jsonl")
         variant = options.get(tag[0])
         current = header["device"], header["tensor_ops"]
@@ -310,11 +330,13 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
               and header["prefetch_kv"] is False
-              and header["int8_mlp"] is (projection is not None or variant == "int8_mlp")
+              and header["int8_mlp"] is (extra is not None or variant == "int8_mlp")
               and header.get("half_head", False) is (variant == "half_head")
               and header.get("half_attention", False) is (variant == "half_attention")
-              and (not projection or (header["tensor_ops"] and projection in header))
+              and header.get("fused_mlp", False) is (variant == "fused_mlp")
+              and (not extra or (header["tensor_ops"] and extra in header))
               and (not half_attention or "half_head" in header)
+              and (not fused_mlp or ("half_head" in header and "half_attention" in header))
               and header["reuse_prefix"] is (variant in ("reuse_prefix", "tile_prefix"))
               and header.get("tile_prefix", False) is (variant == "tile_prefix")
               and (not tile or (header["tensor_ops"] and "tile_prefix" in header)),
@@ -334,9 +356,10 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         check(expected is None or captions(rows) == expected, "changed D114 output or work")
         for row in rows:
             for e in row["events"]:
-                if half_attention:
+                if half_attention or fused_mlp:
                     check(e["encoder"]["tensor_dispatches"] == 45
-                          and e["decoder"]["tensor_dispatches"] == 210, "unexpected D126 prefill")
+                          and e["decoder"]["tensor_dispatches"] == 210,
+                          "unexpected D128 prefill" if fused_mlp else "unexpected D126 prefill")
                 check(e["prefetch_calls"] == 0 and e["decoder"]["split_attention_calls"] == 0
                       and e["end_ns"] > e["start_ns"] and e["decoder"]["gpu_ms"] > 0,
                       "unexpected dispatch or duration")
@@ -347,10 +370,11 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     results = {}
     for option, name in options.items():
         results[name] = dict(partial=comparison(reports, option, "partial"),
-                             final=comparison(reports, option, "final"),
-                             partial_service=service_groups(runs, option))
-    if projection:
-        results[projection]["at_p95"] = {
+                             final=comparison(reports, option, "final"))
+        key = "service_by_group" if fused_mlp else "partial_service"
+        results[name][key] = service_groups(runs, option, stages=fused_mlp)
+    if extra:
+        results[extra]["at_p95"] = {
             kind: boundary_components(runs, reports, kind) for kind in ("partial", "final")}
     if prefix_pair is not None:
         results["reuse_prefix"]["tiles"] = prefix_groups(prefix_pair, runs, *settings, card["revision"])
@@ -371,6 +395,8 @@ if __name__ == "__main__":
                       help="D123: compare INT8 MLP with and without FP16 output (a1, b1, b2, a2)")
     mode.add_argument("--half-attention", action="store_true",
                       help="D126: compare INT8 MLP with and without FP16 Q/K/V/O (a1, b1, b2, a2)")
+    mode.add_argument("--fused-mlp", action="store_true",
+                      help="D128: compare separate and fused INT8 gate, up and SwiGLU (a1, b1, b2, a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
@@ -379,5 +405,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
                              args.prefix_pair, args.tile_trials, int8_only=args.int8_only,
-                             half_head=args.half_head, half_attention=args.half_attention),
+                             half_head=args.half_head, half_attention=args.half_attention,
+                             fused_mlp=args.fused_mlp),
                      indent=2, allow_nan=False))

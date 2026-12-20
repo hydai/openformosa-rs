@@ -99,6 +99,10 @@ struct Args {
     #[cfg(feature = "blackbear-validation")]
     #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head"])]
     half_attention: bool,
+    /// D128. Combine single-token INT8 gate and up projections with SwiGLU.
+    #[cfg(feature = "blackbear-validation")]
+    #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "half_attention"])]
+    fused_mlp: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -263,6 +267,7 @@ fn run(
                 event["checkpointed"] = json!(saved);
                 event["half_head_calls"] = json!(e.decoder_timing.half_head_calls);
                 event["half_attention_calls"] = json!(e.decoder_timing.half_attention_calls);
+                event["fused_mlp_calls"] = json!(e.decoder_timing.fused_mlp_calls);
             }
             if let Some(p) = session.last_profile() {
                 ensure!(p.calls.len() == e.decoder_steps, "decoder profile mismatch");
@@ -291,6 +296,10 @@ fn load_model(args: &Args, snapshot: Snapshot) -> Result<Model> {
     if args.half_attention {
         return Model::metal_int8_half_attention(snapshot);
     }
+    #[cfg(feature = "blackbear-validation")]
+    if args.fused_mlp {
+        return Model::metal_int8_fused_mlp(snapshot);
+    }
     if args.reuse_prefix {
         Model::metal_prefix(snapshot, args.tensor_ops)
     } else if args.int8_mlp {
@@ -317,9 +326,9 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "blackbear-validation")]
     ensure!(
-        !(args.tile_prefix || args.half_head || args.half_attention)
+        !(args.tile_prefix || args.half_head || args.half_attention || args.fused_mlp)
             || args.trial == Trial::PacedOnce,
-        "--tile-prefix, --half-head and --half-attention require --trial paced-once"
+        "--tile-prefix, --half-head, --half-attention and --fused-mlp require --trial paced-once"
     );
     let raw = fs::read(&args.reference)?;
     let card: Value = serde_json::from_slice(&raw)?;
@@ -369,6 +378,7 @@ fn main() -> Result<()> {
         header["tile_prefix"] = json!(args.tile_prefix);
         header["half_head"] = json!(args.half_head);
         header["half_attention"] = json!(args.half_attention);
+        header["fused_mlp"] = json!(args.fused_mlp);
         header
     };
     writeln!(file, "{header}")?;
@@ -451,6 +461,7 @@ fn validation_experiments_require_the_matching_tensor_backend() {
         ("--tile-prefix", "--reuse-prefix", "--int8-mlp"),
         ("--half-head", "--int8-mlp", "--reuse-prefix"),
         ("--half-attention", "--int8-mlp", "--reuse-prefix"),
+        ("--fused-mlp", "--int8-mlp", "--reuse-prefix"),
     ] {
         assert_eq!(
             parse(flag, &[required, "--tensor-ops"]).is_ok(),
@@ -462,13 +473,13 @@ fn validation_experiments_require_the_matching_tensor_backend() {
             assert!(parse(flag, &[required, "--tensor-ops", conflict]).is_err());
         }
     }
-    assert!(
-        parse(
-            "--half-attention",
-            &["--int8-mlp", "--tensor-ops", "--half-head"]
-        )
-        .is_err()
-    );
+    for (first, second) in [
+        ("--half-attention", "--half-head"),
+        ("--fused-mlp", "--half-head"),
+        ("--fused-mlp", "--half-attention"),
+    ] {
+        assert!(parse(first, &["--int8-mlp", "--tensor-ops", second]).is_err());
+    }
 }
 
 #[test]

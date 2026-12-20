@@ -782,13 +782,22 @@ impl<'m, E: Engine> Work<'m, E> {
             if detail {
                 save(&format!("post{i}"), n, HIDDEN)?;
             }
-            project(x, "mlp.gate_proj.weight", 5120, 0);
-            project(z, "mlp.up_proj.weight", 5120, 0);
-            if inspect {
-                save(&format!("gate{i}"), x, 5120)?;
-                save(&format!("up{i}"), z, 5120)?;
+            let gate = w("mlp.gate_proj.weight");
+            let up = w("mlp.up_proj.weight");
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            let fused =
+                from_ids && rows == 1 && !packed && !trace && cmd.try_int8_swiglu(x, n, gate, up);
+            #[cfg(not(any(test, feature = "blackbear-validation")))]
+            let fused = false;
+            if !fused {
+                cmd.op(dense(matrix_rows, HIDDEN, 5120, 0), &[x, n, gate]);
+                cmd.op(dense(matrix_rows, HIDDEN, 5120, 0), &[z, n, up]);
+                if inspect {
+                    save(&format!("gate{i}"), x, 5120)?;
+                    save(&format!("up{i}"), z, 5120)?;
+                }
+                cmd.op(Op::Swiglu { count: rows * 5120 }, &[x, z]);
             }
-            cmd.op(Op::Swiglu { count: rows * 5120 }, &[x, z]);
             if detail {
                 save(&format!("swiglu{i}"), x, 5120)?;
             }

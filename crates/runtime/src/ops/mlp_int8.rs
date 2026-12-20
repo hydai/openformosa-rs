@@ -88,6 +88,26 @@ pub(super) struct Packed {
 }
 
 impl Packed {
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub(super) fn swiglu(
+        &self,
+        cmd: &Commands<'_>,
+        out: &Buffer,
+        input: &Buffer,
+        gate: &Buffer,
+        up: &Buffer,
+    ) {
+        assert!(matches!(self.format, Format::Int8));
+        let gate = &self.matrices[&gate.0.contents()];
+        let up = &self.matrices[&up.0.contents()];
+        cmd.dispatch(
+            "swiglu_q8",
+            [self.format.shift(), crate::HIDDEN, 5120, 0],
+            5120 * 32,
+            &[out, input, &gate.codes, &gate.scales, &up.codes, &up.scales],
+        );
+    }
+
     pub(super) fn dispatch(
         &self,
         cmd: &Commands<'_>,
@@ -176,6 +196,84 @@ impl Metal {
         ensure!(self.int8.set(packed).is_ok(), "MLP already compressed");
         Ok(())
     }
+}
+
+#[test]
+#[ignore = "requires Metal 4"]
+fn fused_matches_separate_projections() -> Result<()> {
+    objc2::rc::autoreleasepool(|_| {
+        let mut engine = Metal::blackbear_int8(true)?;
+        engine.fuse_int8_mlp = true;
+        // Distinct, mixed-sign matrices, with different empty scale groups.
+        let weights = |step: usize| {
+            engine.upload(
+                (0..ELEMENTS)
+                    .map(|i| {
+                        let scale = ((i / 32 + step) % 11) as f32 * 0.0001;
+                        ((i * step % 257) as f32 - 128.) * scale
+                    })
+                    .collect(),
+            )
+        };
+        let gate = weights(13)?;
+        let up = weights(29)?;
+        let cmd = engine.begin()?;
+        let format = Format::Int8;
+        let matrices = HashMap::from([
+            (gate.0.contents(), Matrix::pack(&cmd, &gate, format)?),
+            (up.0.contents(), Matrix::pack(&cmd, &up, format)?),
+        ]);
+        cmd.finish()?;
+        ensure!(
+            engine.int8.set(Packed { format, matrices }).is_ok(),
+            "already packed"
+        );
+        let input = engine.upload(
+            (0..crate::HIDDEN)
+                .map(|k| (k % 17) as f32 * 0.03 - 0.2)
+                .collect(),
+        )?;
+        let reference = engine.zeros(5120)?;
+        let tmp = engine.zeros(5120)?;
+        let out = engine.upload(vec![123.; 5124])?;
+        let cmd = engine.begin()?;
+        // A single row supplied as embeddings must still take the prefill path.
+        ensure!(
+            !cmd.try_int8_swiglu(&out, &input, &gate, &up),
+            "fused prefill"
+        );
+        cmd.int8_token.set(true);
+        let packed = engine.int8.get().unwrap();
+        packed.dispatch(&cmd, crate::HIDDEN, 5120, 0, &[&reference, &input, &gate]);
+        packed.dispatch(&cmd, crate::HIDDEN, 5120, 0, &[&tmp, &input, &up]);
+        cmd.op(Op::Swiglu { count: 5120 }, &[&reference, &tmp]);
+        ensure!(
+            cmd.try_int8_swiglu(&out, &input, &gate, &up),
+            "missing fusion"
+        );
+        let timing = cmd.finish()?;
+        ensure!(
+            timing.int8_token_dispatches == 4
+                && timing.fused_mlp_calls == 1
+                && timing.int8_mlp_calls == 2,
+            "wrong dispatch counts"
+        );
+        let actual = out.read(0..5124);
+        let expected = reference.read(0..5120);
+        ensure!(
+            actual[5120..] == [123.; 4]
+                && expected.iter().any(|&x| x < 0.)
+                && expected.iter().any(|&x| x > 0.),
+            "overrun or degenerate fixture"
+        );
+        for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+            ensure!(
+                a.is_finite() && a.to_bits() == b.to_bits(),
+                "SwiGLU at {i}: {a} != {b}"
+            );
+        }
+        Ok(())
+    })
 }
 
 #[test]

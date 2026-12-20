@@ -50,6 +50,8 @@ Rust 管理工作階段、緩衝區與狀態。區分 CPU／Accelerate、一般 
 
 [D127 短末包命令編碼](records/2026-12-20-blackbear-host-encode.md)只供測試。A 沿用 INT8 MLP 與 FP32 詞表，C 持有注意力副本但仍讀 FP32，B 用同一份副本執行 D126 的單列投影。分開量測建立命令、進入第一層前、29 層各自的主機時間、輸出與結束編碼。逐層時間包含 Rust 準備和 Metal 派送。額外計時不可增加命令提交或 GPU 同步，關閉時保留原有每步呼叫的總時間。
 
+[D128 單列 INT8 MLP 合併派送](records/2026-12-20-blackbear-fused-mlp.md)限測試和 `blackbear-validation`。只在單一 ID 的解碼步驟合併 gate、up 與 SwiGLU。沿用每組 32 個 INT8 權重、FP32 尺度、點積與歸約順序。保留原有 down 投影、完整預填、FP32 注意力和詞表，不新增權重或中間緩衝區。分開記錄邏輯投影數與實際合併派送數。
+
 ## S07 SikaDeer 文件辨識
 
 選用 OpenCV 5 讀圖及處理影像。整頁保留原圖座標、行序、文字生成和 CTC 結果。欄位核對需標示兩路分歧，缺少文字依據時不得當作確認。

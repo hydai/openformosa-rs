@@ -29,6 +29,8 @@ enum DecodeKernel {
     Int8HalfHead,
     #[cfg(any(test, feature = "blackbear-validation"))]
     Int8HalfAttention,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8FusedMlp,
     AudioPrefix,
 }
 
@@ -122,34 +124,36 @@ impl Model {
         let error = {
             let start = std::time::Instant::now();
             use ops::metal::Metal;
-            let engine = match kernel {
+            let (engine, int8) = match kernel {
                 DecodeKernel::Standard | DecodeKernel::AudioPrefix => {
-                    Metal::new(options.tensor_ops)
+                    (Metal::new(options.tensor_ops), false)
                 }
-                DecodeKernel::Prefetch => Metal::blackbear_prefetch(options.tensor_ops),
-                DecodeKernel::Int8Mlp => Metal::blackbear_int8(options.tensor_ops),
+                DecodeKernel::Prefetch => (Metal::blackbear_prefetch(options.tensor_ops), false),
+                DecodeKernel::Int8Mlp => (Metal::blackbear_int8(options.tensor_ops), true),
                 #[cfg(any(test, feature = "blackbear-validation"))]
-                DecodeKernel::Int8HalfHead | DecodeKernel::Int8HalfAttention => {
-                    Metal::blackbear_int8(options.tensor_ops)
-                }
+                DecodeKernel::Int8HalfHead
+                | DecodeKernel::Int8HalfAttention
+                | DecodeKernel::Int8FusedMlp => (Metal::blackbear_int8(options.tensor_ops), true),
             };
             match engine {
                 Ok(mut engine) => {
                     engine.split_k = options.split_k;
+                    #[cfg(any(test, feature = "blackbear-validation"))]
+                    if kernel == DecodeKernel::Int8FusedMlp {
+                        engine.fuse_int8_mlp = true;
+                    }
                     let compile_ms = start.elapsed().as_secs_f64() * 1000.;
                     let backend = format!("metal:{}", engine.name());
                     let network = Box::new(Graph::new(engine, &artifact)?);
-                    if kernel == DecodeKernel::Int8Mlp {
+                    if int8 {
                         network.pack_int8()?;
                     }
                     #[cfg(any(test, feature = "blackbear-validation"))]
                     if kernel == DecodeKernel::Int8HalfHead {
-                        network.pack_int8()?;
                         network.pack_half_head()?;
                     }
                     #[cfg(any(test, feature = "blackbear-validation"))]
                     if kernel == DecodeKernel::Int8HalfAttention {
-                        network.pack_int8()?;
                         network.pack_half_attention()?;
                     }
                     return Ok(Self {
@@ -278,6 +282,19 @@ impl Session<'_> {
                     {
                         self.timing.half_head_calls += t.half_head_calls;
                         self.timing.half_attention_calls += t.half_attention_calls;
+                        self.timing.fused_mlp_calls += t.fused_mlp_calls;
+                    }
+                    #[cfg(test)]
+                    {
+                        if t.int8_token_dispatches != 0 {
+                            let counts =
+                                (t.int8_mlp_calls, t.fused_mlp_calls, t.int8_token_dispatches);
+                            assert!(
+                                matches!(counts, (87, 0, 469) | (87, 29, 411)),
+                                "unexpected single-token projections, fusions, dispatches: {counts:?}"
+                            );
+                        }
+                        self.timing.int8_token_dispatches += t.int8_token_dispatches;
                     }
                 }
                 Err(e) => {
