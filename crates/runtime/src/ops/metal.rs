@@ -20,7 +20,7 @@ mod half_attention;
 #[path = "half_head.rs"]
 mod half_head;
 #[cfg(test)]
-pub(crate) use half_head::HeadProbe;
+pub(crate) use half_head::{HeadProbe, ProbeMode};
 #[path = "mlp_int8.rs"]
 mod mlp_int8;
 #[cfg(test)]
@@ -464,6 +464,10 @@ impl Metal {
                     .context("cannot create compute encoder")?,
             )
         };
+        #[cfg(test)]
+        if let Some(probe) = &self.head_probe {
+            probe.mark(0, start);
+        }
         Ok(Commands {
             backend: self,
             tensor_dispatches: Default::default(),
@@ -494,6 +498,12 @@ fn size(width: usize, height: usize) -> MTLSize {
 }
 
 impl Encoder<Buffer> for Commands<'_> {
+    #[cfg(test)]
+    fn layer_boundary(&self, layer: usize) {
+        if let Some(probe) = &self.backend.head_probe {
+            probe.mark(layer + 1, self.start);
+        }
+    }
     fn branch(&self, op: Op, b: &[&Buffer], saved: &Buffer, cut: usize) -> Result<()> {
         // The persistent state advances only over prompt/audio. The existing
         // buffers receive a copy at the fork for suffix and generated tokens.
@@ -588,7 +598,7 @@ impl Encoder<Buffer> for Commands<'_> {
                 cols,
                 offset,
             } if self.int8_token.get()
-                && let Some(attention) = self.backend.half_attention.get()
+                && let Some(attention) = self.backend.active_half_attention()
                 && matches!((inner, cols), (1536, 2048 | 256) | (2048, 1536)) =>
             {
                 attention.dispatch(self, inner, cols, offset, b);

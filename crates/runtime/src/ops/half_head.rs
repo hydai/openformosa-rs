@@ -67,12 +67,28 @@ impl Metal {
     }
 }
 
-/// D124. One handle per decoder, attached after packing. C retains the
-/// exact same Metal buffer as B while dispatching the ordinary FP32 head.
+#[cfg(test)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeMode {
+    #[default]
+    Windows,
+    Plain,
+    Layers,
+}
+
+/// One handle per test decoder, attached after packing. C retains B's
+/// buffers while reading the original FP32 matrix (D124) or matrices (D127).
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct HeadProbe {
     pub(crate) use_half: std::cell::Cell<bool>,
+    pub(crate) use_attention: std::cell::Cell<bool>,
+    pub(crate) mode: std::cell::Cell<ProbeMode>,
+    pub(crate) attention_bytes: usize,
+    // One synchronous command at a time. Defer copying the marks until
+    // after the GPU has completed and the original timing is closed.
+    marks: std::cell::RefCell<[f64; 32]>,
+    pub(crate) encodes: std::cell::RefCell<Vec<[f64; 32]>>,
     pub(crate) windows: std::cell::RefCell<Vec<CommandWindow>>,
     pub(crate) packed_bytes: usize,
 }
@@ -82,25 +98,54 @@ impl HeadProbe {
     pub(crate) fn attach(engine: &mut Metal) -> std::rc::Rc<Self> {
         let probe = std::rc::Rc::new(Self {
             packed_bytes: engine.half_head.get().map_or(0, |h| h.weights.0.length()),
+            attention_bytes: engine.half_attention.get().map_or(0, |a| a.bytes()),
             ..Default::default()
         });
         engine.head_probe = Some(probe.clone());
         probe
     }
 
+    // Relative to Commands::start, on the same clock as Timing::encode_ms.
+    // 0 = encoder ready, 1..=30 = layer boundaries, 31 = before endEncoding.
+    pub(super) fn mark(&self, index: usize, start: Instant) {
+        if self.mode.get() == ProbeMode::Layers {
+            let mut marks = self.marks.borrow_mut();
+            if index == 0 {
+                marks.fill(f64::NAN);
+            }
+            marks[index] = start.elapsed().as_secs_f64() * 1000.;
+        }
+    }
+
     pub(super) fn finish(&self, cmd: Commands<'_>) -> Result<Timing> {
         let token = usize::from(cmd.int8_token.get());
+        let mode = self.mode.get();
         let mut window = None;
-        let timing = cmd.finish_with_window(Some(&mut window))?;
+        self.mark(31, cmd.start);
+        let timing = cmd.finish_with_window((mode != ProbeMode::Plain).then_some(&mut window))?;
         ensure!(
             timing.int8_mlp_calls == token * 87
                 && timing.half_head_calls == token * usize::from(self.use_half.get())
+                && timing.half_attention_calls
+                    == token * 88 * usize::from(self.use_attention.get())
                 && timing.tensor_dispatches == (1 - token) * 210,
             "unexpected prefill or token dispatches"
         );
-        self.windows
-            .borrow_mut()
-            .push(window.context("missing decoder window")?);
+        if mode != ProbeMode::Plain {
+            self.windows
+                .borrow_mut()
+                .push(window.context("missing decoder window")?);
+        }
+        if mode == ProbeMode::Layers {
+            let marks = *self.marks.borrow();
+            ensure!(
+                marks[0] >= 0.
+                    && marks.windows(2).all(|w| w[0] <= w[1])
+                    && marks[31] <= timing.encode_ms,
+                "incomplete host encode trace"
+            );
+            self.encodes.borrow_mut().push(marks);
+        }
         Ok(timing)
     }
 }

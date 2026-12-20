@@ -35,11 +35,16 @@ def scheduling(window):
     return dict(to_schedule=first, scheduling=last-first, after_schedule=start-last, unclassified=0.)
 
 
-def parts(call, window):
-    before, after, commit = command_window(call, window)
+def check_call(call):
     encode, gpu, wait, wall = (call[k + "_ms"] for k in ("encode", "gpu", "wait", "wall"))
     check(0 < gpu <= wait <= wall - encode + 1e-6 and encode >= 0 and math.isfinite(wall),
           "invalid call timing")
+    return encode, gpu, wait, wall
+
+
+def parts(call, window):
+    before, after, commit = command_window(call, window)
+    encode, gpu, wait, wall = check_call(call)
     # Wall and wait use Instant. GPU and submission boundaries use Mach uptime.
     # Both clock reads and score copies are included in the remainder.
     other = wall - encode - before - gpu - after
@@ -49,7 +54,7 @@ def parts(call, window):
                 host_command=encode + wait - gpu, **scheduling(window))
 
 
-def measure(event, expected, index, due, previous_end, variant):
+def measure(event, expected, index, due, previous_end, variant, *, capture=True):
     sig = event["signature"]
     check(event["index"] == index and event["due_ns"] == due, "incorrect audio clock")
     delay = bp.delays(event, previous_end, previous_end)
@@ -61,10 +66,10 @@ def measure(event, expected, index, due, previous_end, variant):
     check(event["int8_calls"] == 87 * tokens and event["head_calls"] == tokens * (variant == "B")
           and event["decoder"]["tensor_dispatches"] == 210
           and event["decoder"]["split_attention_calls"] == 0
-          and len(calls) == len(event["windows"]) == tokens + 1 > 0
+          and len(calls) == tokens + 1 > 0 and len(event["windows"]) == len(calls) * capture
           and calls[0]["rows"] == expected["prefill"]["rows"], "wrong dispatches or windows")
     bp.check_profile({**event, "steps": sig["steps"], "rows": sig["rows"]})
-    commands = [parts(c, w) for c, w in zip(calls, event["windows"], strict=True)]
+    commands = [parts(c, w) for c, w in zip(calls, event["windows"], strict=True)] if capture else []
     return dict(delivery=delay["delivery"] / bp.PER_MS, busy=delay["busy"] / bp.PER_MS,
                 wake=(delay["wait"] - delay["busy"]) / bp.PER_MS,
                 service=delay["service"] / bp.PER_MS, encoder=event["profile"]["encoder_ms"],
@@ -192,7 +197,7 @@ def compare(trials, control, candidate):
     return result
 
 
-def analyze(card, positions, baseline, traces):
+def control(card, baseline):
     header, clips = read(baseline)
     reference = {row["name"]: row["events"] for row in clips}
     check(header["device"].startswith("metal:") and header["revision"] == card["revision"]
@@ -200,6 +205,13 @@ def analyze(card, positions, baseline, traces):
           and not header.get("tile_prefix", False)
           and len(clips) == len(reference) == 30 and set(reference) == set(card["cases"])
           and all(row["ok"] is True for row in clips), "invalid D117 control")
+    meta = dict(device=header["device"], source=card["source"], revision=card["revision"],
+                tensor_ops=True, int8_mlp=True, baseline=hashlib.sha256(baseline.read_bytes()).hexdigest())
+    return meta, reference
+
+
+def analyze(card, positions, baseline, traces):
+    meta, reference = control(card, baseline)
     check(len(positions) == 17 and positions == sorted(positions), "wrong positions")
     targets = {}
     for name, i in positions:
@@ -207,12 +219,10 @@ def analyze(card, positions, baseline, traces):
               and i not in targets.setdefault(name, set()), "invalid partial position")
         targets[name].add(i)
     check(len(targets) == 8 and TAIL in targets and max(targets[TAIL]) < 11, "wrong tail")
-    meta = dict(device=header["device"], source=card["source"], revision=card["revision"],
-                tensor_ops=True, int8_mlp=True, baseline=hashlib.sha256(baseline.read_bytes()).hexdigest(),
-                positions=positions)
+    meta["positions"] = positions
     trials = [trial(path, order, meta, targets, card, reference)
               for path, order in zip(traces, ORDERS, strict=True)]
-    return dict(device=header["device"], revision=card["revision"], trials=trials,
+    return dict(device=meta["device"], revision=card["revision"], trials=trials,
                 residency=compare(trials, "A", "C"), projection=compare(trials, "C", "B"),
                 combined=compare(trials, "A", "B"))
 

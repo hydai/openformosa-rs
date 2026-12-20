@@ -30,7 +30,9 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 [D126 FP16 注意力投影](records/2026-12-20-blackbear-half-attention.md)通過 17 筆慢更新、30 段逐步選字、整合與長音檔比對。固定位置的單列 GPU 每步省 7.95%–8.15%，原速暫定交付 P95 降低 5.06% 和 2.30%。結尾兩方向都未超過對照波動，程序峰值多約 289–297 MiB。保留驗證範例的 `--half-attention`，不與 `--half-head` 混用。
 
-[下一輪](records/2026-12-20-blackbear-half-attention.md#留給下一位)先追 1 ms 末包。反序時解碼 GPU 省了 18.75 ms，主機編碼命令卻多花 13.53 ms。維持 INT8 MLP 和 FP32 詞表，加入持有注意力副本但仍用 FP32 的對照。逐步拆分主機時間，保留 33 ms 與 1 ms 末包的前一筆阻塞和關閉分項計時的對照。跨裝置與長時間串流另測。
+[D127 短末包命令編碼](records/2026-12-20-blackbear-host-encode.md)在兩段錄音各重跑 24 趟。1 ms 末包共用同一模型改讀 FP16 時，解碼 GPU 省 16.16–20.65 ms，主機命令編碼差值為 −1.26 至 +0.13 ms，沒有重現 D126 的 +13.53 ms。未使用 FP16 的兩筆慢案例中，每個解碼步驟都變慢，開啟分項的那筆 29 層都增加。尚無證據指向某一層。保留原設定。
+
+[下一輪](records/2026-12-20-blackbear-host-encode.md#留給下一位)單獨測試 INT8 MLP 的 gate、up 和 SwiGLU 合併派送。先核對合成矩陣和 17 個慢更新，再跑 30 段完整逐步比對與正反向原速交付。維持 FP32 詞表及注意力投影，不增加權重副本。跨裝置和長時間串流另測。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 

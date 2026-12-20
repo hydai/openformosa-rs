@@ -12,6 +12,16 @@ pub(super) struct Packed {
 }
 
 impl Metal {
+    pub(super) fn active_half_attention(&self) -> Option<&Packed> {
+        #[cfg(test)]
+        if let Some(probe) = &self.head_probe
+            && !probe.use_attention.get()
+        {
+            return None;
+        }
+        self.half_attention.get()
+    }
+
     pub(crate) fn pack_half_attention<'a>(
         &self,
         weights: impl Iterator<Item = &'a Buffer>,
@@ -60,6 +70,11 @@ impl Metal {
 }
 
 impl Packed {
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        self.matrices.iter().map(|(_, w)| w.0.length()).sum()
+    }
+
     pub(super) fn dispatch(
         &self,
         cmd: &Commands<'_>,

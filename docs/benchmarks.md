@@ -127,3 +127,4 @@ python3 -B tools/reference/compare_demos.py \
 - [BlackBear 詞表副本與 Metal 命令](records/2026-12-20-blackbear-head-windows.md)在八段混講上以相同常駐權重比較兩種投影。17 個慢更新的平均單步 GPU 快 7.77%–9.18%，呼叫時間快 5.09%–8.57%。1 ms 末包交付有兩次快、兩次慢。這是帶計時的定位實驗，整批交付仍依上一項判讀。
 - [BlackBear INT8 單列間隔](records/2026-12-20-blackbear-int8-idle.md)固定八段的前兩包，改變首包前與兩包間的等待。若長時間沒有執行單列，下一次提交到 GPU 啟動的時間會增加。另查四趟 30 段原速紀錄，每趟 24 筆前包僅預填、本包有單列的暫定都低於該趟交付 P95。
 - [BlackBear FP16 注意力投影](records/2026-12-20-blackbear-half-attention.md)維持 INT8 MLP、FP32 詞表及完整預填。17 筆慢更新的單列 GPU 每步省 7.95%–8.15%。30 段原速暫定交付 P95 降低 5.06% 和 2.30%，結尾兩趟的節省均小於對照波動。峰值多約 289–297 MiB。僅供驗證。
+- [BlackBear 短末包命令編碼](records/2026-12-20-blackbear-host-encode.md)分開測量持有副本和切換投影。固定 1 ms 末包，共用同一份模型切至 FP16，四對解碼 GPU 各省 6.96%–8.73%，主機編碼時間沒有穩定增加。等待上筆使交付改善未通過同模型對照。只用兩段錄音定位，完整語料仍採 D126 結論。

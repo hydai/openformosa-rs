@@ -564,6 +564,8 @@ impl<'m, E: Engine> Work<'m, E> {
         };
         let last = (rows - 1) * HIDDEN;
         for (i, cache) in self.layers.iter().enumerate() {
+            #[cfg(test)]
+            cmd.layer_boundary(i);
             let w = |name: &str| &weights[&format!("model.layers.{i}.{name}")];
             let mix = |name: &str| w(&format!("mixer.{name}"));
             let project = |dest: &E::Buffer, name: &str, cols, offset| {
@@ -812,6 +814,8 @@ impl<'m, E: Engine> Work<'m, E> {
                 );
             }
         }
+        #[cfg(test)]
+        cmd.layer_boundary(self.layers.len());
         if self.model.mode != Mode::CausalLm {
             cmd.op(
                 Op::Norm {

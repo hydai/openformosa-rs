@@ -4,7 +4,7 @@ use super::{
     half_head_bench::{baseline, signature},
     *,
 };
-use crate::ops::metal::{HeadProbe, Metal};
+use crate::ops::metal::{HeadProbe, Metal, ProbeMode};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -14,6 +14,16 @@ const TAIL: &str = "mixed-04";
 const MATRIX_BYTES: usize = 2 * crate::HIDDEN * crate::VOCAB;
 
 pub(super) fn model(snapshot: Snapshot, packed: bool) -> Result<(Model, Rc<HeadProbe>)> {
+    load(snapshot, if packed { Extra::Head } else { Extra::None })
+}
+
+pub(super) enum Extra {
+    None,
+    Head,
+    Attention,
+}
+
+pub(super) fn load(snapshot: Snapshot, extra: Extra) -> Result<(Model, Rc<HeadProbe>)> {
     // Attach the observer to the decoder only, after all weight uploads.
     let acoustic = Metal::flash(true)?;
     let start = Instant::now();
@@ -23,12 +33,16 @@ pub(super) fn model(snapshot: Snapshot, packed: bool) -> Result<(Model, Rc<HeadP
     let backend = format!("metal:{}", engine.name());
     let mut graph = crate::graph::Graph::new(engine, &snapshot.decoder)?;
     graph.pack_int8()?;
-    if packed {
-        graph.pack_half_head()?;
+    match extra {
+        Extra::Head => graph.pack_half_head()?,
+        Extra::Attention => graph.pack_half_attention()?,
+        Extra::None => (),
     }
     let probe = graph.trace_head();
     ensure!(
-        probe.packed_bytes == usize::from(packed) * MATRIX_BYTES,
+        probe.packed_bytes == usize::from(matches!(extra, Extra::Head)) * MATRIX_BYTES
+            && probe.attention_bytes
+                == usize::from(matches!(extra, Extra::Attention)) * 297 * 1024 * 1024,
         "unexpected FP16 allocation"
     );
     let decoder = crate::Model {
@@ -52,7 +66,7 @@ pub(super) fn model(snapshot: Snapshot, packed: bool) -> Result<(Model, Rc<HeadP
     ))
 }
 
-fn replay(
+pub(super) fn replay(
     session: &mut Session<'_>,
     probe: &HeadProbe,
     pcm: &[i16],
@@ -65,9 +79,13 @@ fn replay(
         .as_array()
         .context("missing D117 events")?;
     ensure!(
-        steps > 0 && steps <= expected.len() && probe.windows.borrow().is_empty(),
+        steps > 0
+            && steps <= expected.len()
+            && probe.windows.borrow().is_empty()
+            && probe.encodes.borrow().is_empty(),
         "bad clip"
     );
+    let mode = probe.mode.get();
     session.reset();
     session.set_profiling(true);
     let mut frames = Vec::with_capacity(steps);
@@ -99,28 +117,64 @@ fn replay(
             std::mem::take(session.profile.as_deref_mut().unwrap()),
             std::mem::take(&mut session.trace),
             probe.windows.take(),
+            probe.encodes.take(),
         ));
     }
     let mut records = Vec::with_capacity(steps);
-    for (i, (due, start, end, event, reused, profile, trace, windows)) in
+    for (i, (due, start, end, event, reused, profile, trace, windows, marks)) in
         frames.into_iter().enumerate()
     {
         let sig = signature(&event, &profile, &trace, reused, probe.use_half.get())?;
         ensure!(
             event.sequence == i
-                && windows.len() == event.decoder_steps
+                && windows.len() == event.decoder_steps * usize::from(mode != ProbeMode::Plain)
+                && marks.len() == event.decoder_steps * usize::from(mode == ProbeMode::Layers)
                 && expected[i]["prefill"]["rows"] == profile.calls[0].rows,
             "layout at {i}"
         );
         for (key, value) in sig.as_object().unwrap() {
             ensure!(expected[i][key] == *value, "changed {key} at {i}");
         }
-        records.push(json!({"index":i,"due_ns":due,"start_ns":start,"end_ns":end,
+        let mut row = json!({"index":i,"due_ns":due,"start_ns":start,"end_ns":end,
             "signature":sig,"int8_calls":event.decoder_timing.int8_mlp_calls,
             "head_calls":event.decoder_timing.half_head_calls,
-            "decoder":event.decoder_timing,"profile":profile,"windows":windows}));
+            "decoder":event.decoder_timing,"profile":profile,"windows":windows});
+        if mode != ProbeMode::Windows {
+            row["attention_calls"] = json!(event.decoder_timing.half_attention_calls);
+            row["encode_marks_ms"] = json!(marks);
+        }
+        records.push(row);
     }
     Ok(records)
+}
+
+// Check the original window-only path without a full paced D124 replay.
+#[test]
+#[ignore = "D117 full prefill, authorized BlackBear FP32 and Metal 4"]
+fn head_switch() -> Result<()> {
+    let (local, card, pcm) = fixture()?;
+    let (_, reference, _) = baseline(&card)?;
+    let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
+    let (model, probe) = model(snapshot, true)?;
+    let mut session = model.session(Options::default(), Mode::Incremental)?;
+    for half in [false, true, false] {
+        probe.use_half.set(half);
+        let frames = replay(
+            &mut session,
+            &probe,
+            &pcm[..2 * CHUNK],
+            &reference["mixed-03"],
+            false,
+        )?;
+        ensure!(
+            frames.iter().all(|e| e.get("encode_marks_ms").is_none()
+                && e.get("attention_calls").is_none()
+                && e["windows"].as_array().is_some_and(|w| w.len() > 1)
+                && (e["head_calls"] != 0) == half),
+            "changed D124 window records"
+        );
+    }
+    Ok(())
 }
 
 #[test]

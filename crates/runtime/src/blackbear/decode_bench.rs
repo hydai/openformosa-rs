@@ -4,6 +4,8 @@ use super::*;
 mod half_head_bench;
 #[path = "head_windows.rs"]
 mod head_windows;
+#[path = "host_encode.rs"]
+mod host_encode;
 #[path = "int8_idle.rs"]
 mod int8_idle;
 #[path = "int8_stages.rs"]

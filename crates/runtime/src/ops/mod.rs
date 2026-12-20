@@ -228,6 +228,8 @@ pub struct CommandProfile {
 }
 
 pub(crate) trait Encoder<B> {
+    #[cfg(test)]
+    fn layer_boundary(&self, _layer: usize) {}
     fn op(&self, op: Op, buffers: &[&B]);
     /// Advance a saved recurrent state through the leading rows, then run
     /// the caption suffix on a separate copy in the same command buffer.
