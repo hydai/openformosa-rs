@@ -17,6 +17,9 @@ fn label(name: &'static str, p: [u32; 4]) -> &'static str {
     match (name, p[1], p[2]) {
         #[cfg(test)]
         ("gemv", inner, cols) if p[0] == 1 => super::decode_probe::projection(inner, cols),
+        // For gemv_q8 the first parameter is the scale shift, not the row count.
+        #[cfg(test)]
+        ("gemv_q8", inner, cols) => super::decode_probe::projection(inner, cols),
         ("v2_flow_silu", 1024, 4096) => "ff_in_silu",
         ("tensor_gemm" | "v2_flow_gemm" | "gemm", 1024, 4096) => "ff_in",
         ("tensor_gemm" | "v2_flow_gemm" | "v2_flow_out" | "gemm", 4096, 1024) => "ff_out",
@@ -157,6 +160,13 @@ fn aggregate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn int8_counters_distinguish_the_two_mlp_shapes() {
+        assert_eq!(label("gemv_q8", [3, 1536, 5120, 0]), "mlp_gate_up");
+        assert_eq!(label("gemv_q8", [3, 5120, 1536, 0]), "mlp_down");
+        assert_eq!(label("gemv", [3, 1536, 5120, 0]), "gemv");
+    }
+
     #[test]
     fn timestamps_validate_pairs_and_merge_only_same_projection() {
         let bytes = |v: &[u64]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<_>>();

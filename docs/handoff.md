@@ -1,6 +1,6 @@
 # openformosa-rs 交接
 
-2026-12-19。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-20。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 目前重點
 
@@ -20,7 +20,9 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 [D121 TensorOps 延後保存](records/2026-12-19-blackbear-tile-prefix.md)已實測。滿 64 列才保存能從 210 次降至 98 次，保留 81 次能少算矩陣區塊的重用。與每次保存相比，暫定交付 P95 一趟慢 33.09 ms，另一趟快 16.59 ms，未達雙向改善門檻。只保留在測試及 `blackbear-validation` 建置。
 
-接續先[取出慢更新的位置](records/2026-12-19-blackbear-tile-prefix.md#取出慢更新的位置)。本機在 `.local/d121/paced-1797693636/tail-positions.json` 已留下 17 個位置，全部為混講，解碼 15–24 步。沿用 D115 的逐步計時，先量 D116 每組 32 個權重的 INT8 啟用後各項成本，逐步核對 87 次 MLP 投影派送與選字。再以 30 段無分項計時的原速回放驗收。其他裝置與長輸出仍待測。
+[D122 INT8 解碼分項](records/2026-12-20-blackbear-int8-stages.md)重放 D121 的 17 個慢更新。MLP 平均每步派送從 5.22 降至 1.80 ms。其餘 FP32 投影占 INT8 派送時間的 49.96%。完整 30 段原速回放的暫定交付 P95 兩方向省 67.14 和 59.41 ms，程序峰值多 736–742 MiB。INT8 維持手動選用。
+
+下一輪先以 INT8 MLP 為對照，單獨試驗[詞表輸出權重](records/2026-12-20-blackbear-int8-stages.md#留給下一位)改存 FP16，保留原本的嵌入和預填。這會改變權重數值。從 `.local/d121/paced-1797693636/tail-positions.json` 重建 8 段語音的指定位置，核對首組分數和每步 ID，通過後再驗證完整 30 段。其他機型與長時間串流仍待測。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 

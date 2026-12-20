@@ -1,5 +1,7 @@
 //! Replay the two adjacent D114 decoder inputs. Keep all speech and logits local.
 use super::*;
+#[path = "int8_stages.rs"]
+mod int8_stages;
 #[path = "prefix_bench.rs"]
 mod prefix_bench;
 #[path = "quant_bench.rs"]

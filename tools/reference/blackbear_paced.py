@@ -1,4 +1,4 @@
-"""Compare six paced BlackBear trials for INT8 and reuse, or for two checkpoint policies."""
+"""Compare paced BlackBear trials for INT8, prefix reuse or two checkpoint policies."""
 
 import argparse
 import hashlib
@@ -17,6 +17,7 @@ else:
 
 # Both candidates share the same unmodified first and last FP32 controls.
 ORDER = ("a1", "b1", "c1", "c2", "b2", "a2")
+INT8_ORDER = ("a1", "b1", "b2", "a2")
 OPTIONS = {"b": "int8_mlp", "c": "reuse_prefix"}
 CHECKPOINT_OPTIONS = {"b": "reuse_prefix", "c": "tile_prefix"}
 
@@ -231,10 +232,14 @@ def tile_analysis(paths, runs, reports, device, revision):
                 distinct_mixed_tail_events=sum(name.startswith("mixed-") for name, _ in distinct))
 
 
-def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None):
+def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *, int8_only=False):
     tile = tile_trials is not None
-    check(not (tile and prefix_pair is not None), "select one comparison")
+    check(sum((tile, prefix_pair is not None, int8_only)) <= 1, "select one comparison")
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
+    if int8_only:
+        check(not any((directory / f"{tag}.jsonl").exists() for tag in ("c1", "c2")),
+              "unexpected third candidate in INT8 pair")
+        options = {"b": "int8_mlp"}
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -251,7 +256,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     settings = None
     previous_end = 0
     signatures, reports, runs = {}, {}, {}
-    for tag in ORDER:
+    for tag in INT8_ORDER if int8_only else ORDER:
         header, rows = read(directory / f"{tag}.jsonl")
         variant = options.get(tag[0])
         current = header["device"], header["tensor_ops"]
@@ -304,12 +309,14 @@ if __name__ == "__main__":
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--baseline", type=Path, help="also verify output against D114 paced logs")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--int8-only", action="store_true",
+                      help="D122: compare FP32 and INT8 only (a1, b1, b2, a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
                       help="D121: B always saves, C saves at 64 rows. Verify all three diagnostic logs")
-    parser.add_argument("directory", type=Path, help="a1, b1, c1, c2, b2, a2 JSONL files")
+    parser.add_argument("directory", type=Path, help="directory of paced-once JSONL files")
     args = parser.parse_args()
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
-                             args.prefix_pair, args.tile_trials),
+                             args.prefix_pair, args.tile_trials, int8_only=args.int8_only),
                      indent=2, allow_nan=False))

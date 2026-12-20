@@ -70,6 +70,24 @@ class PacedTests(unittest.TestCase):
         self.assertEqual(int8["partial_service"]["later"]["wins"], [30, 30])
         self.assertFalse(report["candidates"]["reuse_prefix"]["partial"]["passed"])
 
+    def test_four_runs_require_explicit_int8_comparison(self):
+        with self.assertRaisesRegex(ValueError, "third candidate"):
+            paced.analyze(self.reference, self.root, int8_only=True)
+        for tag in ("c1", "c2"):
+            (self.root / f"{tag}.jsonl").unlink()
+        with self.assertRaises(FileNotFoundError):
+            paced.analyze(self.reference, self.root)
+        with self.assertRaisesRegex(ValueError, "select one"):
+            paced.analyze(self.reference, self.root, prefix_pair=[], int8_only=True)
+        report = paced.analyze(self.reference, self.root, self.baseline, int8_only=True)
+        self.assertEqual(tuple(report["runs"]), paced.INT8_ORDER)
+        self.assertEqual(list(report["candidates"]), ["int8_mlp"])
+        self.assertEqual(report["candidates"]["int8_mlp"]["partial"]["saved_ms"], [25, 23])
+        self.files["b2"][1]["events"][1]["int8_mlp_calls"] -= 1
+        save(self.root / "b2.jsonl", self.files["b2"])
+        with self.assertRaises(ValueError):
+            paced.analyze(self.reference, self.root, self.baseline, int8_only=True)
+
     def test_time_and_late_checks_use_both_unrounded_directions(self):
         logs = {tag: dict(partial=dict(p95_ns=n, late=0))
                 for tag, n in zip(("a1", "b1", "b2", "a2"), (101, 99, 98, 99))}

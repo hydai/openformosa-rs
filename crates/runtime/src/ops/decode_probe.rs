@@ -34,12 +34,17 @@ pub(crate) enum Variant {
     Ahead8,
     Ahead16,
     Int8,
+    Int8Counters,
     Int4,
 }
 
 impl Variant {
     pub(crate) fn quantized(self) -> bool {
-        matches!(self, Self::Int8 | Self::Int4)
+        matches!(self, Self::Int8 | Self::Int8Counters | Self::Int4)
+    }
+
+    fn sampled(self) -> bool {
+        matches!(self, Self::Counters | Self::Int8Counters)
     }
 
     fn attention(self) -> Option<&'static str> {
@@ -157,11 +162,11 @@ impl Probe {
 
     pub(crate) fn finish(&self, steps: usize) -> Result<Vec<CommandProfile>> {
         ensure!(
-            self.calls.get() == steps,
+            steps > 0 && self.calls.get() == steps,
             "expected one prefill command and one per next ID"
         );
         let samples = self.samples.take();
-        let expected = if self.variant.get() == Variant::Counters {
+        let expected = if self.variant.get().sampled() {
             steps - 1
         } else {
             0
@@ -228,7 +233,7 @@ impl Engine for Rc<Probe> {
         self.metal.upload(data)
     }
     fn begin(&self) -> Result<Batch<'_>> {
-        // Both diagnostic inputs fit in one embedding chunk. The caller
+        // Diagnostic inputs must fit in one embedding chunk. The caller
         // checks the number of commands and the first row count after replay.
         let i = self.calls.get();
         self.calls.set(i + 1);
@@ -237,7 +242,7 @@ impl Engine for Rc<Probe> {
         } else {
             self.variant.get()
         };
-        let cmd = if variant == Variant::Counters {
+        let cmd = if variant.sampled() {
             self.metal.begin_sampled()?
         } else {
             self.metal.begin()?
@@ -319,12 +324,17 @@ impl Encoder<Buffer> for Batch<'_> {
         if self.variant.attention().is_some() {
             ensure!(self.switched.get() == 22, "expected all attention layers");
         }
-        if self.variant != Variant::Counters {
-            return self.cmd.finish();
+        let mut time = if self.variant.sampled() {
+            let profile = self.cmd.finish_measured()?;
+            let time = profile.command;
+            self.probe.samples.borrow_mut().push(profile);
+            time
+        } else {
+            self.cmd.finish()?
+        };
+        if matches!(self.variant, Variant::Int8 | Variant::Int8Counters) {
+            time.int8_mlp_calls = self.switched.get();
         }
-        let profile = self.cmd.finish_measured()?;
-        let time = profile.command;
-        self.probe.samples.borrow_mut().push(profile);
         Ok(time)
     }
 }

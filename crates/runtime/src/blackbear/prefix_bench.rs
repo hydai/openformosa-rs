@@ -23,7 +23,7 @@ fn whole_rows_only() {
     assert_eq!(common_rows(&[], &a), 0);
 }
 
-fn digest<T: Copy>(values: &[T], bytes: fn(T) -> [u8; 4]) -> String {
+pub(super) fn digest<T: Copy>(values: &[T], bytes: fn(T) -> [u8; 4]) -> String {
     sha256(&values.iter().copied().flat_map(bytes).collect::<Vec<_>>())
 }
 
