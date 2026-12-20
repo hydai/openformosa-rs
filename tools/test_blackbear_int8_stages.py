@@ -1,4 +1,5 @@
 """D122 replay validation without Metal, speech or model weights."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -44,11 +45,29 @@ class Int8StagesTests(unittest.TestCase):
         clips = [dict(name=k, ok=True, events=[history, target, dict(final=True)])
                  for k in self.card["cases"]]
         save(self.control, dict(backend, reuse_prefix=False), clips)
+        self.history, self.target = history, target
         self.rows = [replay(i, v, history, target) for i, v in enumerate(stages.ORDER)]
 
     def report(self):
         save(self.trace, self.header, self.rows)
         return stages.analyze(self.card, self.positions, self.control, self.trace)
+
+    def test_mamba_requires_parity_and_strict_improvements(self):
+        header = dict(self.header, mamba_bytes=21*1536*3072*2, verified=480,
+                      baseline=hashlib.sha256(self.control.read_bytes()).hexdigest())
+        rows = [replay(i, v, self.history, self.target) for i, v in enumerate(stages.MAMBA_ORDER)]
+        save(self.trace, header, rows)
+        result = stages.analyze(self.card, self.positions, self.control, self.trace, mamba=True)
+        self.assertFalse(result["combined"]["passed"])
+        for change in (dict(mamba_bytes=0), dict(verified=479), dict(baseline="wrong")):
+            save(self.trace, dict(header, **change), rows)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "preflight"):
+                stages.analyze(self.card, self.positions, self.control, self.trace, mamba=True)
+        times = [dict(mean_token=dict(gpu_ms=n), mean_event_ms=dict(decoder_ms=n+10))
+                 for n in (7, 5, 6, 8)]
+        self.assertTrue(stages.compare_mamba(times)["passed"])
+        times[1]["mean_event_ms"]["decoder_ms"] = 16
+        self.assertFalse(stages.compare_mamba(times)["passed"])
 
     def test_keep_sampled_commands_out_of_normal_wait(self):
         report = self.report()

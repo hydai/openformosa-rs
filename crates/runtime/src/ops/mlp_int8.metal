@@ -20,6 +20,39 @@ kernel void pack_q8(device char *codes, device float *scales, device const float
 }
 
 #ifdef DIAGNOSTIC_Q8
+// D133. Causal rows of one draft, including the K/V output offset. Keep
+// the serial kernels' lane order and share each weight across up to 8 rows.
+kernel void verify_f32(device float *out, device const float4 *x, device const float4 *weights,
+                       PARAMS, INDEX, LANE) {
+    uint col = i / 32, k4 = p.y / 4;
+    float sums[8] = {};
+    for (uint k = lane; k < k4; k += 32) {
+        float4 w = weights[col*k4+k];
+        for (uint row = 0; row < p.x; ++row)
+            sums[row] += dot(x[row*k4+k], w);
+    }
+    for (uint row = 0; row < p.x; ++row) {
+        float v = simd_sum(sums[row]);
+        if (lane == 0) out[p.w + row*p.z + col] = v;
+    }
+}
+
+kernel void verify_q8(device float *out, device const float4 *x, device const char4 *codes,
+                      device const float *scales, PARAMS, INDEX, LANE) {
+    uint col = i / 32, k4 = p.y / 4;
+    float sums[8] = {};
+    for (uint k = lane; k < k4; k += 32) {
+        uint index = col*k4+k;
+        float4 w = float4(codes[index]) * scales[index >> 3];
+        for (uint row = 0; row < p.x; ++row)
+            sums[row] += dot(x[row*k4+k], w);
+    }
+    for (uint row = 0; row < p.x; ++row) {
+        float v = simd_sum(sums[row]);
+        if (lane == 0) out[row*p.z + col] = v;
+    }
+}
+
 // Materialization is a diagnostic reference. Normal Q8 decoding only
 // expands four values at a time in registers.
 kernel void expand_q8(device float4 *out, device const char4 *codes, device const float *scales,

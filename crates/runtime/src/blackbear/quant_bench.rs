@@ -62,7 +62,7 @@ fn digest(values: impl Iterator<Item = [u8; 4]>) -> String {
     sha256(&values.flatten().collect::<Vec<_>>())
 }
 
-fn clip(
+pub(super) fn clip(
     session: &mut Session<'_>,
     probe: &Probe,
     variant: Variant,

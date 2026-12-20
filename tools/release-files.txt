@@ -64,7 +64,9 @@ crates/runtime/src/blackbear/LICENSE
 crates/runtime/src/blackbear/NOTICE
 crates/runtime/src/blackbear/condition.rs
 crates/runtime/src/blackbear/decode_bench.rs
+crates/runtime/src/blackbear/draft.rs
 crates/runtime/src/blackbear/encoder.rs
+crates/runtime/src/blackbear/fixed.rs
 crates/runtime/src/blackbear/half_head_bench.rs
 crates/runtime/src/blackbear/head_windows.rs
 crates/runtime/src/blackbear/host_encode.rs
@@ -154,6 +156,7 @@ crates/runtime/src/flash/tests/release.rs
 crates/runtime/src/flash/weights.rs
 crates/runtime/src/graph.rs
 crates/runtime/src/graph/batch.rs
+crates/runtime/src/graph/draft.rs
 crates/runtime/src/graph/prefix.rs
 crates/runtime/src/graph/selection.rs
 crates/runtime/src/lib.rs
@@ -247,6 +250,7 @@ docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
 docs/records/2026-12-19-blackbear-tile-prefix.md
 docs/records/2026-12-20-blackbear-attention-prefetch.md
+docs/records/2026-12-20-blackbear-draft.md
 docs/records/2026-12-20-blackbear-fused-mlp.md
 docs/records/2026-12-20-blackbear-half-attention.md
 docs/records/2026-12-20-blackbear-half-head.md
@@ -358,6 +362,7 @@ tools/check_release.py
 tools/flash_coreml.swift
 tools/probe.swift
 tools/reference/barbet_case.py
+tools/reference/blackbear_fixed.py
 tools/reference/blackbear_head_windows.py
 tools/reference/blackbear_host_encode.py
 tools/reference/blackbear_int8_idle.py
@@ -404,6 +409,7 @@ tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
+tools/test_blackbear_fixed.py
 tools/test_blackbear_head_windows.py
 tools/test_blackbear_host_encode.py
 tools/test_blackbear_int8_idle.py

@@ -234,6 +234,10 @@ pub struct CommandProfile {
 }
 
 pub(crate) trait Encoder<B> {
+    #[cfg(all(test, target_os = "macos"))]
+    fn start_draft(&self) -> Result<()> {
+        anyhow::bail!("draft verification requires the BlackBear INT8 graph")
+    }
     /// Write SwiGLU(gate(input), up(input)) when the INT8 token path is active.
     #[cfg(any(test, feature = "blackbear-validation"))]
     fn try_int8_swiglu(&self, _out: &B, _input: &B, _gate: &B, _up: &B) -> bool {

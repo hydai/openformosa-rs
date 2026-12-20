@@ -1,6 +1,8 @@
 // Adapts OpenFormosa Barbet to a shared Rust graph with CPU and Metal dispatch. See NOTICE.
 //! Fixed Barbet graph. Both engines use exactly the same layer and cache layout.
 mod batch;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) mod draft;
 mod prefix;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) mod selection;
@@ -154,6 +156,15 @@ impl<E: Engine> Graph<E> {
         (0..LAYERS).flat_map(|layer| {
             ["gate", "up", "down"]
                 .map(|name| &self.weights[&format!("model.layers.{layer}.mlp.{name}_proj.weight")])
+        })
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn mamba_weights(&self) -> impl Iterator<Item = &E::Buffer> {
+        (3..LAYERS).step_by(4).flat_map(|layer| {
+            // Match encode's binding order. B, C and dt remain FP32.
+            ["in_proj_z", "in_proj_x", "out_proj"]
+                .map(|name| &self.weights[&format!("model.layers.{layer}.mixer.{name}.weight")])
         })
     }
 
@@ -457,7 +468,15 @@ impl<'m, E: Engine> Work<'m, E> {
         } else {
             self.angles.write(&angles(past, rows));
         }
-        let cmd = self.encode(rows, matches!(input, Input::Ids(_)), past, output, lanes)?;
+        let cmd = self.encode(
+            rows,
+            matches!(input, Input::Ids(_)),
+            past,
+            output,
+            lanes,
+            #[cfg(all(test, target_os = "macos"))]
+            None,
+        )?;
         if self.model.mode != Mode::CausalLm {
             let timing = cmd.finish_with_window(window)?;
             return Ok((self.norm.read(0..rows * HIDDEN), timing));
@@ -493,6 +512,7 @@ impl<'m, E: Engine> Work<'m, E> {
         past: usize,
         output: bool,
         lanes: &[&batch::Lane<'_, E>],
+        #[cfg(all(test, target_os = "macos"))] draft: Option<&prefix::Prefix<E::Buffer>>,
     ) -> Result<E::Commands<'m>> {
         let packed = !lanes.is_empty();
         // Consume this instruction once. Token decoding must never advance
@@ -545,6 +565,15 @@ impl<'m, E: Engine> Work<'m, E> {
                 Op::Embed { rows },
                 &[h, &weights["model.embed_tokens.weight"], &self.ids],
             );
+        }
+        #[cfg(all(test, target_os = "macos"))]
+        if let Some(backup) = draft {
+            anyhow::ensure!(
+                from_ids && !packed && (2..=8).contains(&rows) && output,
+                "invalid verification layout"
+            );
+            draft::copy_state(&cmd, &self.layers, backup, false);
+            cmd.start_draft()?;
         }
         if trace {
             save("embed", h, HIDDEN)?;
@@ -837,12 +866,14 @@ impl<'m, E: Engine> Work<'m, E> {
             return Ok(cmd);
         }
         let heads = if packed { rows } else { 1 };
+        #[cfg(all(test, target_os = "macos"))]
+        let heads = if draft.is_some() { rows } else { heads };
         if output {
             cmd.op(
                 Op::Norm {
                     rows: heads,
                     groups: 1,
-                    offset: if packed { 0 } else { last },
+                    offset: if heads == rows { 0 } else { last },
                 },
                 &[n, h, &weights["model.norm.weight"]],
             );

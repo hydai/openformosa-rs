@@ -209,9 +209,18 @@ fn checkpoint_state() -> Result<()> {
     // Include multiple partials per push and cross the 256-row prefill chunk.
     // Do not derive a checkpoint from generated text.
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local");
-    for (tensor_ops, tile) in [(false, false), (true, false), (true, true)] {
+    for (tensor_ops, tile, int8) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
         let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
-        let model = if tile {
+        let model = if int8 {
+            let mut model = Model::metal_int8(snapshot, true)?;
+            model.prefix = PrefixPolicy::Always;
+            model
+        } else if tile {
             Model::metal_tile_prefix(snapshot)?
         } else {
             Model::metal_prefix(snapshot, tensor_ops)?
@@ -332,7 +341,9 @@ fn checkpoint_state() -> Result<()> {
                 && !replay.last_prefill().1,
             "replay reused a checkpoint"
         );
-        eprintln!("tensor_ops={tensor_ops}, tile={tile}: {checkpoints} prefix states verified");
+        eprintln!(
+            "tensor_ops={tensor_ops}, tile={tile}, int8={int8}: {checkpoints} prefix states verified"
+        );
     }
     Ok(())
 }

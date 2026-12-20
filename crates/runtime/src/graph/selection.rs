@@ -36,7 +36,7 @@ impl Decoder<'_> {
     fn prepare(&mut self, past: usize, rows: usize, policy: Policy) -> Result<Prepared> {
         // Phase 1: bind only. The ID and rotary inputs are populated later.
         let work = &mut self.0;
-        let cmd = work.encode(rows, past > 0, past, true, &[])?;
+        let cmd = work.encode(rows, past > 0, past, true, &[], None)?;
         if policy.gpu {
             cmd.select(&work.logits, &work.projected, &work.ids);
         }

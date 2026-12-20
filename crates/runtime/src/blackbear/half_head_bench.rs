@@ -22,9 +22,28 @@ fn identify_first_changed_choice_or_early_stop() {
 pub(super) fn signature(
     event: &Event,
     p: &EventProfile,
-    (first, ids): &(Vec<f32>, Vec<u32>),
+    trace: &(Vec<f32>, Vec<u32>),
     reused: usize,
     candidate: Option<Candidate>,
+) -> Result<Value> {
+    ensure!(reused == 0, "unexpected prefix reuse");
+    checked_signature(
+        event,
+        p,
+        trace,
+        reused,
+        candidate.is_some_and(Candidate::prefetch),
+        candidate == Some(Candidate::Head),
+    )
+}
+
+pub(super) fn checked_signature(
+    event: &Event,
+    p: &EventProfile,
+    (first, ids): &(Vec<f32>, Vec<u32>),
+    reused: usize,
+    prefetch: bool,
+    head: bool,
 ) -> Result<Value> {
     let steps = event.decoder_steps;
     let t = event.decoder_timing;
@@ -34,15 +53,13 @@ pub(super) fn signature(
             && ids.len() == steps
             && p.calls.len() == steps
             && p.calls[1..].iter().all(|c| c.rows == 1)
-            && p.calls[0].rows * crate::HIDDEN == p.input.len()
-            && reused == 0
-            && t.prefetch_calls
-                == usize::from(candidate.is_some_and(Candidate::prefetch)) * (steps - 1) * 22
+            && (p.calls[0].rows + reused) * crate::HIDDEN == p.input.len()
+            && t.prefetch_calls == usize::from(prefetch) * (steps - 1) * 22
             && t.split_attention_calls == 0
             && event.encoder_timing.tensor_dispatches == 45
             && t.tensor_dispatches == 210
             && t.int8_mlp_calls == 87 * (steps - 1)
-            && t.half_head_calls == usize::from(candidate == Some(Candidate::Head)) * (steps - 1),
+            && t.half_head_calls == usize::from(head) * (steps - 1),
         "unexpected dispatches or decoder layout"
     );
     Ok(json!({

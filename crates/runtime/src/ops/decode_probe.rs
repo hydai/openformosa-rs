@@ -35,12 +35,16 @@ pub(crate) enum Variant {
     Ahead16,
     Int8,
     Int8Counters,
+    Int8Mamba,
     Int4,
 }
 
 impl Variant {
     pub(crate) fn quantized(self) -> bool {
-        matches!(self, Self::Int8 | Self::Int8Counters | Self::Int4)
+        matches!(
+            self,
+            Self::Int8 | Self::Int8Counters | Self::Int8Mamba | Self::Int4
+        )
     }
 
     fn sampled(self) -> bool {
@@ -71,6 +75,7 @@ pub(crate) struct Probe {
     calls: Cell<usize>,
     samples: RefCell<Vec<CommandProfile>>,
     quantized: std::cell::OnceCell<mlp_int8::Packed>,
+    mamba: std::cell::OnceCell<Vec<(NonNull<std::ffi::c_void>, Buffer)>>,
 }
 
 impl Probe {
@@ -114,6 +119,42 @@ impl Probe {
         Ok(Self::wrap(Metal::blackbear_int8(true)?))
     }
 
+    pub(crate) fn pack_mamba<'a>(
+        &self,
+        weights: impl Iterator<Item = &'a Buffer>,
+    ) -> Result<usize> {
+        let bytes = 21 * 1536 * 3072 * 2;
+        ensure!(
+            self.quantized.get().is_some()
+                && self.metal.device.recommendedMaxWorkingSetSize()
+                    >= (4_475_196_384 + mlp_int8::EXTRA_BYTES + bytes) as u64,
+            "need INT8 and space for FP16 Mamba"
+        );
+        let invalid = self.metal.upload(vec![0.])?;
+        let cmd = self.metal.begin()?;
+        let mut matrices = Vec::new();
+        for src in weights {
+            let ptr = src.0.contents();
+            ensure!(
+                matrices.len() < 21 && matrices.iter().all(|(p, _)| *p != ptr),
+                "invalid Mamba matrix"
+            );
+            matrices.push((
+                ptr,
+                half_head::encode_half(&cmd, src, 1536 * 3072, &invalid)?,
+            ));
+        }
+        cmd.finish()?;
+        ensure!(
+            invalid.read(0..1)[0].to_bits() == 0
+                && matrices.len() == 21
+                && matrices.iter().map(|(_, b)| b.0.length()).sum::<usize>() == bytes,
+            "invalid FP16 Mamba weights"
+        );
+        ensure!(self.mamba.set(matrices).is_ok(), "already packed Mamba");
+        Ok(bytes)
+    }
+
     pub(crate) fn pack_mlp<'a>(
         &self,
         weights: impl Iterator<Item = &'a Buffer>,
@@ -151,6 +192,7 @@ impl Probe {
             calls: Cell::new(0),
             samples: RefCell::default(),
             quantized: Default::default(),
+            mamba: Default::default(),
         })
     }
 
@@ -217,6 +259,7 @@ pub(crate) struct Batch<'a> {
     cmd: Commands<'a>,
     variant: Variant,
     switched: Cell<usize>,
+    mamba: Cell<usize>,
     token: Cell<bool>,
 }
 
@@ -252,6 +295,7 @@ impl Engine for Rc<Probe> {
             cmd,
             variant,
             switched: Cell::new(0),
+            mamba: Cell::new(0),
             token: Cell::new(false),
         })
     }
@@ -283,6 +327,27 @@ impl Encoder<Buffer> for Batch<'_> {
             rows: 1,
             inner,
             cols,
+            offset: 0,
+        } = op
+            && self.variant == Variant::Int8Mamba
+            && self.token.get()
+            && matches!((inner, cols), (1536, 3072) | (3072, 1536))
+        {
+            let i = self.mamba.get();
+            let (ptr, half) = &self.probe.mamba.get().expect("packed Mamba")[i];
+            assert_eq!(b[2].0.contents(), *ptr);
+            assert_eq!(inner == 3072, i % 3 == 2);
+            self.cmd.dispatch(
+                "gemv_half_head",
+                [1, inner, cols, 0],
+                cols * 32,
+                &[b[0], b[1], half],
+            );
+            self.mamba.set(i + 1);
+        } else if let Op::Linear {
+            rows: 1,
+            inner,
+            cols,
             offset,
         } = op
             && let Some((name, n)) = self.variant.kernel()
@@ -301,6 +366,10 @@ impl Encoder<Buffer> for Batch<'_> {
         }
     }
     fn finish(self) -> Result<Timing> {
+        ensure!(
+            self.mamba.get() == 21 * usize::from(self.variant == Variant::Int8Mamba),
+            "wrong FP16 Mamba count"
+        );
         // Candidates are dispatched explicitly above. Merely loading their
         // pipelines must never activate the production path in a control.
         ensure!(
@@ -332,7 +401,10 @@ impl Encoder<Buffer> for Batch<'_> {
         } else {
             self.cmd.finish()?
         };
-        if matches!(self.variant, Variant::Int8 | Variant::Int8Counters) {
+        if matches!(
+            self.variant,
+            Variant::Int8 | Variant::Int8Counters | Variant::Int8Mamba
+        ) {
             time.int8_mlp_calls = self.switched.get();
         }
         Ok(time)

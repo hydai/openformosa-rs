@@ -88,6 +88,21 @@ pub(super) struct Packed {
 }
 
 impl Packed {
+    #[cfg(test)]
+    pub(super) fn verify_rows(&self, cmd: &Commands<'_>, shape: [usize; 4], b: &[&Buffer]) {
+        let [rows, inner, cols, offset] = shape;
+        assert!(matches!(self.format, Format::Int8) && (2..=8).contains(&rows));
+        let mat = &self.matrices[&b[2].0.contents()];
+        assert_eq!(mat.codes.0.length(), inner * cols);
+        assert_eq!(offset, 0);
+        cmd.dispatch(
+            "verify_q8",
+            shape,
+            cols * 32,
+            &[b[0], b[1], &mat.codes, &mat.scales],
+        );
+    }
+
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub(super) fn swiglu(
         &self,

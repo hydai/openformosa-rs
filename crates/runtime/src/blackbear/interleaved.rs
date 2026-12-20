@@ -1,5 +1,8 @@
 //! D132. Compare adjacent replays without changing weight residency or the
 //! decoder input. Captured speech embeddings and raw choices stay in memory.
+#[path = "draft.rs"]
+mod draft;
+
 use super::{
     half_head_bench::{baseline, signature},
     head_windows::{Extra, load},

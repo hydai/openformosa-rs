@@ -59,7 +59,7 @@ fn clip(
     for (index, packet) in packets.iter().take(last + 1).enumerate() {
         let target = positions.contains(&index);
         // Rebuild the committed answer using the same variant on earlier packets.
-        probe.start(if target {
+        probe.start(if target || variant == Variant::Int8Mamba {
             variant
         } else if variant.quantized() {
             Variant::Int8
@@ -127,7 +127,17 @@ pub(super) fn positions() -> Result<Vec<(String, usize)>> {
 #[test]
 #[ignore = "D121 partial positions, D114 speech, authorized BlackBear FP32 and Metal 4 counters"]
 fn replay_partials() -> Result<()> {
-    use Variant::{Control, Counters, Int8, Int8Counters};
+    experiment(false)
+}
+
+#[test]
+#[ignore = "D133 fixed positions, D117 control, authorized BlackBear and Metal 4"]
+fn half_mamba() -> Result<()> {
+    experiment(true)
+}
+
+fn experiment(mamba: bool) -> Result<()> {
+    use Variant::{Control, Counters, Int8, Int8Counters, Int8Mamba};
     let (local, card, _) = fixture()?;
     let positions = positions()?;
     let targets = targets(&card, &positions)?;
@@ -143,27 +153,79 @@ fn replay_partials() -> Result<()> {
     let probe = Probe::quant_probe()?;
     let graph = crate::graph::Graph::new(probe.clone(), &model.decoder.artifact)?;
     let pack = objc2::rc::autoreleasepool(|_| probe.pack_mlp(graph.mlp_weights(), 32, Int8))?;
+    let bytes = if mamba {
+        objc2::rc::autoreleasepool(|_| probe.pack_mamba(graph.mamba_weights()))?
+    } else {
+        0
+    };
     model.decoder.network = Box::new(graph);
-    let dir = local.join("d122");
+    let dir = local.join(if mamba { "d133" } else { "d122" });
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let file = format!("stages-{stamp}.jsonl");
     let mut out = fs::File::create_new(dir.join(&file))?;
     eprintln!("{}: {file}", model.backend());
-    let header = json!({"device":model.backend(),"tensor_ops":true,"revision":card["revision"],
+    let mut header = json!({"device":model.backend(),"tensor_ops":true,"revision":card["revision"],
         "source":card["source"],"positions":positions,"pack":pack});
+    let order: &[Variant] = if mamba {
+        let (base, reference, checksum) = half_head_bench::baseline(&card)?;
+        ensure!(
+            base["device"] == model.backend() && model.fallback.is_none(),
+            "wrong backend"
+        );
+        let mut checked = 0;
+        for (name, history) in &reference {
+            let row = &card["cases"][name];
+            let pcm = recording(&local, name, row)?;
+            let mut session = model.session(
+                Options {
+                    language: row["language"].as_str().context("language")?.into(),
+                    ..Default::default()
+                },
+                Mode::Incremental,
+            )?;
+            let expected = history["events"].as_array().context("D117 history")?;
+            for variant in [Int8, Int8Mamba] {
+                let events = quant_bench::clip(&mut session, &probe, variant, &pcm)?;
+                ensure!(events.len() == expected.len(), "truncated history");
+                for (i, (e, target)) in events.iter().zip(expected).enumerate() {
+                    ensure!(
+                        [
+                            "first",
+                            "ids",
+                            "steps",
+                            "rows",
+                            "final",
+                            "partial",
+                            "committed"
+                        ]
+                        .iter()
+                        .all(|k| e[*k] == target[*k]),
+                        "changed {variant:?} choices or text at {name} packet {i}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        ensure!(checked == 480, "incomplete verification");
+        header["verified"] = json!(checked);
+        header["baseline"] = json!(checksum);
+        header["mamba_bytes"] = json!(bytes);
+        &[Int8, Int8Mamba, Int8Mamba, Int8]
+    } else {
+        &[
+            Control,
+            Int8,
+            Counters,
+            Int8Counters,
+            Int8Counters,
+            Counters,
+            Int8,
+            Control,
+        ]
+    };
     writeln!(out, "{header}")?;
-    let order = [
-        Control,
-        Int8,
-        Counters,
-        Int8Counters,
-        Int8Counters,
-        Counters,
-        Int8,
-        Control,
-    ];
-    for (slot, variant) in order.into_iter().enumerate() {
+    for (slot, &variant) in order.iter().enumerate() {
         for (index, (name, indices)) in targets.iter().enumerate() {
             let row = &card["cases"][name];
             let pcm = recording(&local, name, row)?;
@@ -174,7 +236,7 @@ fn replay_partials() -> Result<()> {
                 },
                 Mode::Incremental,
             )?;
-            if slot == 0 && index == 0 {
+            if !mamba && slot == 0 && index == 0 {
                 for warm in [Control, Int8] {
                     clip(&mut session, &probe, warm, &pcm, indices)?;
                 }

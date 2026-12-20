@@ -206,6 +206,7 @@ impl Metal {
             #[cfg(test)]
             {
                 source.push_str("\n#define DIAGNOSTIC_Q8 1\n");
+                kernels.extend(["verify_q8", "verify_f32"]);
                 source.push_str(include_str!("mlp_int4.metal"));
                 kernels.extend(["expand_q8", "pack_q4", "expand_q4", "gemv_q4"]);
             }
@@ -531,6 +532,20 @@ fn size(width: usize, height: usize) -> MTLSize {
 }
 
 impl Encoder<Buffer> for Commands<'_> {
+    #[cfg(test)]
+    fn start_draft(&self) -> Result<()> {
+        ensure!(
+            self.backend.int8.get().is_some()
+                && self.backend.half_attention.get().is_none()
+                && self.backend.half_head.get().is_none()
+                && !self.backend.fuse_int8_mlp
+                && matches!(self.backend.prefetch_kv, Prefetch::Off)
+                && self.backend.head_probe.is_none(),
+            "verification only supports the INT8 control"
+        );
+        self.int8_token.set(true);
+        Ok(())
+    }
     #[cfg(any(test, feature = "blackbear-validation"))]
     fn try_int8_swiglu(&self, out: &Buffer, input: &Buffer, gate: &Buffer, up: &Buffer) -> bool {
         if !self.backend.fuse_int8_mlp || !self.int8_token.get() {
@@ -609,6 +624,21 @@ impl Encoder<Buffer> for Commands<'_> {
                 self.int8_token
                     .set(rows == 1 && self.backend.int8.get().is_some());
                 ("embed", [0; 4], rows * 1536)
+            }
+            #[cfg(test)]
+            Op::Linear {
+                rows,
+                inner,
+                cols,
+                offset,
+            } if self.int8_token.get() && (2..=8).contains(&rows) => {
+                let shape = [rows, inner, cols, offset];
+                if matches!((inner, cols), (1536, 5120) | (5120, 1536)) {
+                    self.backend.int8.get().unwrap().verify_rows(self, shape, b);
+                    self.int8_mlp_calls.set(self.int8_mlp_calls.get() + 1);
+                    return;
+                }
+                ("verify_f32", shape, cols * 32)
             }
             Op::Linear {
                 rows: 1,

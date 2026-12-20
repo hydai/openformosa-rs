@@ -1,6 +1,7 @@
 """D122. Verify D121 partial histories against D117 and separate timers from dispatch samples."""
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -15,6 +16,7 @@ else:
 
 FORWARD = ("Control", "Int8", "Counters", "Int8Counters")
 ORDER = FORWARD + FORWARD[::-1]
+MAMBA_ORDER = ("Int8", "Int8Mamba", "Int8Mamba", "Int8")
 FINGERPRINT = ("input", "first", "ids", "partial", "committed", "steps", "rows",
                "encoder_tensor", "decoder_tensor")
 DISPATCHES = dict(embed=1, rms=66, rotary=44, attention=22, attn_q=22, attn_kv=44, attn_out=22,
@@ -72,7 +74,18 @@ def summarize(variant, events):
     return result
 
 
-def analyze(card, positions, baseline, trace):
+def compare_mamba(passes):
+    result = {}
+    for group, key in (("mean_token", "gpu_ms"), ("mean_event_ms", "decoder_ms")):
+        a1, b1, b2, a2 = (row[group][key] for row in passes)
+        repeat = abs(a1-a2)
+        saved = [a1-b1, a2-b2]
+        result[key] = dict(saved_ms=saved, repeat_ms=repeat, passed=min(saved) > repeat)
+    result["passed"] = all(v["passed"] for v in result.values())
+    return result
+
+
+def analyze(card, positions, baseline, trace, *, mamba=False):
     control, clips = read(baseline)
     header, rows = read(trace)
     check(header["device"].startswith("metal:") and header["device"] == control["device"]
@@ -96,10 +109,15 @@ def analyze(card, positions, baseline, trace):
         check(index not in indices, "duplicate position")
         indices.add(index)
     n = len(targets)
-    check(len(rows) == n * len(ORDER), "incomplete replay")
+    order = MAMBA_ORDER if mamba else ORDER
+    if mamba:
+        check(header["mamba_bytes"] == 21*1536*3072*2 and header["verified"] == 480
+              and header["baseline"] == hashlib.sha256(baseline.read_bytes()).hexdigest(),
+              "wrong Mamba weights or preflight")
+    check(len(rows) == n * len(order), "incomplete replay")
     passes = []
     pooled = {v: [] for v in FORWARD if v.endswith("Counters")}
-    for slot, variant in enumerate(ORDER):
+    for slot, variant in enumerate(order):
         selected = []
         for row, (name, indices) in zip(rows[slot*n:(slot+1)*n], targets.items(), strict=True):
             check((row["slot"], row["variant"], row["name"]) == (slot, variant, name)
@@ -112,7 +130,8 @@ def analyze(card, positions, baseline, trace):
         if variant in pooled:
             pooled[variant].extend(selected)
     # Accumulate dispatch durations across directions before taking shares.
-    combined = {v: summarize(v, events)["dispatch"] for v, events in pooled.items()}
+    combined = (compare_mamba(passes) if mamba else
+                {v: summarize(v, events)["dispatch"] for v, events in pooled.items()})
     return dict(device=header["device"], revision=header["revision"], clips=n, targets=len(positions),
                 events_per_pass=sum(max(indices) + 1 for indices in targets.values()),
                 steps_per_pass=sum(e["steps"] for r in rows[:n] for e in r["events"]),
@@ -122,9 +141,10 @@ def analyze(card, positions, baseline, trace):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
-    parser.add_argument("--positions", type=Path, required=True, help="D121 sorted [clip, packet] list")
+    parser.add_argument("--positions", type=Path, required=True, help="sorted [clip, packet] list")
+    parser.add_argument("--mamba", action="store_true", help="D133 FP16 Mamba comparison")
     parser.add_argument("--baseline", type=Path, required=True, help="D117 TensorOps full prefill")
     parser.add_argument("trace", type=Path, help="D122 replay_partials JSONL")
     args = parser.parse_args()
     print(json.dumps(analyze(json.loads(args.reference.read_bytes()), json.loads(args.positions.read_bytes()),
-                             args.baseline, args.trace), indent=2, allow_nan=False))
+                             args.baseline, args.trace, mamba=args.mamba), indent=2, allow_nan=False))
