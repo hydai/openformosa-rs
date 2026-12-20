@@ -251,6 +251,7 @@ docs/records/2026-12-20-blackbear-half-head.md
 docs/records/2026-12-20-blackbear-head-windows.md
 docs/records/2026-12-20-blackbear-host-encode.md
 docs/records/2026-12-20-blackbear-int8-idle.md
+docs/records/2026-12-20-blackbear-int8-prefetch.md
 docs/records/2026-12-20-blackbear-int8-stages.md
 docs/records/milestones.md
 docs/records/template.md

@@ -103,6 +103,10 @@ struct Args {
     #[cfg(feature = "blackbear-validation")]
     #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "half_attention"])]
     fused_mlp: bool,
+    /// D129. Prefetch eight KV positions only on single-token INT8 steps.
+    #[cfg(feature = "blackbear-validation")]
+    #[arg(long, requires_all = ["int8_mlp", "tensor_ops"], conflicts_with_all = ["profile", "half_head", "half_attention", "fused_mlp"])]
+    int8_prefetch: bool,
     /// Collect per-event and per-decoder-call timings without additional GPU waits.
     #[arg(long)]
     profile: bool,
@@ -300,6 +304,10 @@ fn load_model(args: &Args, snapshot: Snapshot) -> Result<Model> {
     if args.fused_mlp {
         return Model::metal_int8_fused_mlp(snapshot);
     }
+    #[cfg(feature = "blackbear-validation")]
+    if args.int8_prefetch {
+        return Model::metal_int8_prefetch(snapshot);
+    }
     if args.reuse_prefix {
         Model::metal_prefix(snapshot, args.tensor_ops)
     } else if args.int8_mlp {
@@ -326,9 +334,13 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "blackbear-validation")]
     ensure!(
-        !(args.tile_prefix || args.half_head || args.half_attention || args.fused_mlp)
+        !(args.tile_prefix
+            || args.half_head
+            || args.half_attention
+            || args.fused_mlp
+            || args.int8_prefetch)
             || args.trial == Trial::PacedOnce,
-        "--tile-prefix, --half-head, --half-attention and --fused-mlp require --trial paced-once"
+        "validation experiments require --trial paced-once"
     );
     let raw = fs::read(&args.reference)?;
     let card: Value = serde_json::from_slice(&raw)?;
@@ -379,6 +391,7 @@ fn main() -> Result<()> {
         header["half_head"] = json!(args.half_head);
         header["half_attention"] = json!(args.half_attention);
         header["fused_mlp"] = json!(args.fused_mlp);
+        header["prefetch_kv"] = json!(args.prefetch_kv || args.int8_prefetch);
         header
     };
     writeln!(file, "{header}")?;
@@ -462,6 +475,7 @@ fn validation_experiments_require_the_matching_tensor_backend() {
         ("--half-head", "--int8-mlp", "--reuse-prefix"),
         ("--half-attention", "--int8-mlp", "--reuse-prefix"),
         ("--fused-mlp", "--int8-mlp", "--reuse-prefix"),
+        ("--int8-prefetch", "--int8-mlp", "--reuse-prefix"),
     ] {
         assert_eq!(
             parse(flag, &[required, "--tensor-ops"]).is_ok(),
@@ -477,6 +491,9 @@ fn validation_experiments_require_the_matching_tensor_backend() {
         ("--half-attention", "--half-head"),
         ("--fused-mlp", "--half-head"),
         ("--fused-mlp", "--half-attention"),
+        ("--int8-prefetch", "--half-head"),
+        ("--int8-prefetch", "--half-attention"),
+        ("--int8-prefetch", "--fused-mlp"),
     ] {
         assert!(parse(first, &["--int8-mlp", "--tensor-ops", second]).is_err());
     }

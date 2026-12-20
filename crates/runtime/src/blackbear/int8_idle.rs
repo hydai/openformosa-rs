@@ -71,7 +71,7 @@ impl Frame {
     }
 
     fn checked(self, epoch: f64, index: usize, expected: &Value) -> Result<Value> {
-        let sig = signature(&self.event, &self.profile, &self.trace, 0, false)?;
+        let sig = signature(&self.event, &self.profile, &self.trace, 0, None)?;
         ensure!(
             self.event.sequence == index
                 && self.event.final_text.is_none()

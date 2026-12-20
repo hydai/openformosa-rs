@@ -28,9 +28,17 @@ mod mlp_int8;
 pub(crate) mod selection;
 
 type Handle<T> = Retained<ProtocolObject<T>>;
+
+enum Prefetch {
+    Off,
+    SingleRow,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8Token,
+}
+
 pub(crate) struct Metal {
     pub(crate) split_k: bool,
-    prefetch_kv: bool,
+    prefetch_kv: Prefetch,
     int8: std::cell::OnceCell<mlp_int8::Packed>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     pub(crate) fuse_int8_mlp: bool,
@@ -112,6 +120,12 @@ impl Metal {
     }
     pub(crate) fn blackbear_int8(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, false, false, Some(Program::BlackBearInt8))
+    }
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub(crate) fn blackbear_int8_prefetch() -> Result<Self> {
+        let mut engine = Self::blackbear_int8(true)?;
+        engine.prefetch_kv = Prefetch::Int8Token;
+        Ok(engine)
     }
     pub(crate) fn flash(tensor_ops: bool) -> Result<Self> {
         Self::compile(tensor_ops, true, false, None)
@@ -198,7 +212,8 @@ impl Metal {
             source.push_str(include_str!("mlp_int8.metal"));
             kernels.extend(["pack_q8", "gemv_q8"]);
         }
-        if prefetch_kv {
+        // D129 compiles the same pipelines for both INT8 controls and candidates.
+        if prefetch_kv || (int8 && cfg!(any(test, feature = "blackbear-validation"))) {
             source.push_str(include_str!("kv_prefetch.metal"));
             kernels.push("ahead_8");
         }
@@ -325,7 +340,11 @@ impl Metal {
             queue,
             pipelines,
             split_k: false,
-            prefetch_kv,
+            prefetch_kv: if prefetch_kv {
+                Prefetch::SingleRow
+            } else {
+                Prefetch::Off
+            },
             int8: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
             fuse_int8_mlp: false,
@@ -726,7 +745,7 @@ impl Encoder<Buffer> for Commands<'_> {
             );
             self.dispatch("attention_merge", dims, 16 * 32, &[b[0], b[4]]);
         } else if let Op::Attention { rows: 1, past } = op
-            && self.backend.prefetch_kv
+            && self.prefetch_kv()
         {
             self.prefetch_calls.set(self.prefetch_calls.get() + 1);
             self.dispatch("ahead_8", [1, past, 0, 0], 16 * 32, &b[..4]);
@@ -809,6 +828,15 @@ fn command_window(
 }
 
 impl Commands<'_> {
+    fn prefetch_kv(&self) -> bool {
+        match self.backend.prefetch_kv {
+            Prefetch::Off => false,
+            Prefetch::SingleRow => true,
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            Prefetch::Int8Token => self.int8_token.get(),
+        }
+    }
+
     fn dispatch(&self, name: &'static str, params: [usize; 4], threads: usize, b: &[&Buffer]) {
         #[cfg(test)]
         if self.int8_token.get() {

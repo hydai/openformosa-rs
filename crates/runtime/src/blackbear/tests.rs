@@ -195,6 +195,7 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
                 "half_head_calls":e.decoder_timing.half_head_calls,
                 "half_attention_calls":e.decoder_timing.half_attention_calls,
                 "fused_mlp_calls":e.decoder_timing.fused_mlp_calls,
+                "prefetch_calls":e.decoder_timing.prefetch_calls,
                 "int8_token_dispatches":e.decoder_timing.int8_token_dispatches,
                 "committed":sha256(e.committed.as_bytes()),"partial":sha256(e.partial.as_bytes())
             })
@@ -245,6 +246,12 @@ fn fused_mlp_parity() -> Result<()> {
 
 #[test]
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn int8_prefetch_parity() -> Result<()> {
+    parity(&["metal4"], DecodeKernel::Int8Prefetch)
+}
+
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn audio_prefix_parity() -> Result<()> {
     parity(&["metal", "metal4"], DecodeKernel::AudioPrefix)
 }
@@ -291,6 +298,7 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         DecodeKernel::Int8HalfHead => "half-head-",
         DecodeKernel::Int8HalfAttention => "half-attention-",
         DecodeKernel::Int8FusedMlp => "fused-mlp-",
+        DecodeKernel::Int8Prefetch => "int8-prefetch-",
         DecodeKernel::AudioPrefix if tile => "tile-prefix-",
         DecodeKernel::AudioPrefix => "prefix-",
     };
@@ -326,6 +334,9 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         } else if kernel == DecodeKernel::Int8FusedMlp {
             ensure!(device == "metal4", "need TensorOps for fused INT8 MLP");
             Model::metal_int8_fused_mlp(snapshot)?
+        } else if kernel == DecodeKernel::Int8Prefetch {
+            ensure!(device == "metal4", "need TensorOps for INT8 prefetch");
+            Model::metal_int8_prefetch(snapshot)?
         } else if kernel == DecodeKernel::Int8Mlp {
             Model::metal_int8(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Prefetch {
@@ -410,7 +421,20 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                     let head = kernel == DecodeKernel::Int8HalfHead;
                     let attention = kernel == DecodeKernel::Int8HalfAttention;
                     let fused = kernel == DecodeKernel::Int8FusedMlp;
-                    let expected = if kernel == DecodeKernel::Int8Mlp || head || attention || fused
+                    let prefetch = kernel == DecodeKernel::Int8Prefetch;
+                    if prefetch {
+                        let tokens = steps.saturating_sub(1);
+                        ensure!(
+                            event["prefetch_calls"] == tokens * 22
+                                && event["int8_token_dispatches"] == tokens * 469,
+                            "unexpected INT8 prefetch dispatches"
+                        );
+                    }
+                    let expected = if kernel == DecodeKernel::Int8Mlp
+                        || head
+                        || attention
+                        || fused
+                        || prefetch
                     {
                         steps.saturating_sub(1) * 87
                     } else {

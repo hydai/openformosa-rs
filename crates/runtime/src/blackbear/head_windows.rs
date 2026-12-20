@@ -1,7 +1,7 @@
 //! D124. Observe blocking commands on the same INT8 graph. Keep the
 //! decoder's inputs, raw scores and generated IDs in memory only.
 use super::{
-    half_head_bench::{baseline, signature},
+    half_head_bench::{Candidate, baseline, signature},
     *,
 };
 use crate::ops::metal::{HeadProbe, Metal, ProbeMode};
@@ -124,7 +124,13 @@ pub(super) fn replay(
     for (i, (due, start, end, event, reused, profile, trace, windows, marks)) in
         frames.into_iter().enumerate()
     {
-        let sig = signature(&event, &profile, &trace, reused, probe.use_half.get())?;
+        let sig = signature(
+            &event,
+            &profile,
+            &trace,
+            reused,
+            probe.use_half.get().then_some(Candidate::Head),
+        )?;
         ensure!(
             event.sequence == i
                 && windows.len() == event.decoder_steps * usize::from(mode != ProbeMode::Plain)

@@ -350,8 +350,22 @@ fn distinguish_single_row_projections() {
 #[test]
 #[ignore = "requires an Apple GPU"]
 fn prefetch_matches_online_softmax() -> Result<()> {
+    check_prefetch(false)
+}
+
+#[test]
+#[ignore = "requires Metal 4"]
+fn int8_prefetch_matches_online_softmax() -> Result<()> {
+    check_prefetch(true)
+}
+
+fn check_prefetch(int8: bool) -> Result<()> {
     objc2::rc::autoreleasepool(|_| {
-        let engine = Metal::blackbear_prefetch(false)?;
+        let engine = if int8 {
+            Metal::blackbear_int8_prefetch()?
+        } else {
+            Metal::blackbear_prefetch(false)?
+        };
         let mut seed = 29_u32;
         let mut random = |n: usize| {
             engine.upload(
@@ -368,6 +382,15 @@ fn prefetch_matches_online_softmax() -> Result<()> {
         let v = random(crate::MAX_CONTEXT * 256)?;
         let baseline = engine.zeros(2048)?;
         let candidate = engine.zeros(2048)?;
+        if int8 {
+            // A one-row prefill arrives as embeddings, without an ID.
+            let cmd = engine.begin()?;
+            cmd.op(
+                Op::Attention { rows: 1, past: 8 },
+                &[&candidate, &q, &k, &v],
+            );
+            ensure!(cmd.finish()?.prefetch_calls == 0, "prefetched an embedding");
+        }
         for len in (1..=17).chain([
             31,
             32,
@@ -386,6 +409,8 @@ fn prefetch_matches_online_softmax() -> Result<()> {
             let cmd = engine.begin()?;
             let past = len - 1;
             cmd.dispatch("attention", [1, past, 0, 0], 512, &[&baseline, &q, &k, &v]);
+            // The real graph sets this on Embed. Avoid allocating 87 matrices here.
+            cmd.int8_token.set(int8);
             cmd.op(Op::Attention { rows: 1, past }, &[&candidate, &q, &k, &v]);
             let timing = cmd.finish()?;
             ensure!(timing.prefetch_calls == 1, "missed prefetch");

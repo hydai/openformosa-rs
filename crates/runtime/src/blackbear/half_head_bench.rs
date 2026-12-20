@@ -1,4 +1,4 @@
-//! D123/D126/D128. Compare one decoder change at a time to live INT8 and D117.
+//! Compare one decoder change at a time to live INT8 and D117.
 //! Keep the ID vectors in memory only, to locate the first changed choice.
 use super::{prefix_bench::digest, *};
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ pub(super) fn signature(
     p: &EventProfile,
     (first, ids): &(Vec<f32>, Vec<u32>),
     reused: usize,
-    half: bool,
+    candidate: Option<Candidate>,
 ) -> Result<Value> {
     let steps = event.decoder_steps;
     let t = event.decoder_timing;
@@ -36,12 +36,13 @@ pub(super) fn signature(
             && p.calls[1..].iter().all(|c| c.rows == 1)
             && p.calls[0].rows * crate::HIDDEN == p.input.len()
             && reused == 0
-            && t.prefetch_calls == 0
+            && t.prefetch_calls
+                == usize::from(candidate == Some(Candidate::Prefetch)) * (steps - 1) * 22
             && t.split_attention_calls == 0
             && event.encoder_timing.tensor_dispatches == 45
             && t.tensor_dispatches == 210
             && t.int8_mlp_calls == 87 * (steps - 1)
-            && t.half_head_calls == usize::from(half) * (steps - 1),
+            && t.half_head_calls == usize::from(candidate == Some(Candidate::Head)) * (steps - 1),
         "unexpected dispatches or decoder layout"
     );
     Ok(json!({
@@ -86,10 +87,11 @@ pub(super) fn baseline(card: &Value) -> Result<(Value, BTreeMap<String, Value>, 
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Candidate {
+pub(super) enum Candidate {
     Head,
     Attention,
     FusedMlp,
+    Prefetch,
 }
 
 fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
@@ -110,6 +112,7 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
         Candidate::Head => ("d123", "head"),
         Candidate::Attention => ("d126", "attention"),
         Candidate::FusedMlp => ("d128", "fused-mlp"),
+        Candidate::Prefetch => ("d129", "int8-prefetch"),
     };
     let dir = local.join(folder);
     fs::create_dir_all(&dir)?;
@@ -133,11 +136,13 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
         let head = enabled && candidate == Candidate::Head;
         let attention = enabled && candidate == Candidate::Attention;
         let fused = enabled && candidate == Candidate::FusedMlp;
+        let prefetch = enabled && candidate == Candidate::Prefetch;
         let model = match (enabled, candidate) {
             (false, _) => Model::metal_int8(snapshot, true)?,
             (true, Candidate::Head) => Model::metal_int8_half_head(snapshot)?,
             (true, Candidate::Attention) => Model::metal_int8_half_attention(snapshot)?,
             (true, Candidate::FusedMlp) => Model::metal_int8_fused_mlp(snapshot)?,
+            (true, Candidate::Prefetch) => Model::metal_int8_prefetch(snapshot)?,
         };
         ensure!(
             model.fallback.is_none() && header["device"] == model.backend(),
@@ -185,7 +190,7 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                     session.last_profile().context("missing decoder trace")?,
                     &session.trace,
                     session.last_reused_rows(),
-                    head,
+                    enabled.then_some(candidate),
                 )?;
                 ensure!(
                     event.decoder_timing.half_attention_calls
@@ -220,10 +225,14 @@ fn experiment(partials_only: bool, candidate: Candidate) -> Result<()> {
                     record["half_attention"] = json!(attention);
                     record["attention_calls"] = json!(event.decoder_timing.half_attention_calls);
                 }
-                if candidate == Candidate::FusedMlp {
+                if matches!(candidate, Candidate::FusedMlp | Candidate::Prefetch) {
                     record["fused_mlp"] = json!(fused);
                     record["fused_mlp_calls"] = json!(event.decoder_timing.fused_mlp_calls);
                     record["token_dispatches"] = json!(event.decoder_timing.int8_token_dispatches);
+                }
+                if candidate == Candidate::Prefetch {
+                    record["prefetch_kv"] = json!(prefetch);
+                    record["prefetch_calls"] = json!(event.decoder_timing.prefetch_calls);
                 }
                 if partials_only && targets[name].contains(&i) {
                     // D122 call boundaries. No per-dispatch Metal counters.
@@ -285,4 +294,16 @@ fn fused_mlp_partials() -> Result<()> {
 #[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn fused_mlp_corpus() -> Result<()> {
     experiment(false, Candidate::FusedMlp)
+}
+
+#[test]
+#[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn int8_prefetch_partials() -> Result<()> {
+    experiment(true, Candidate::Prefetch)
+}
+
+#[test]
+#[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn int8_prefetch_corpus() -> Result<()> {
+    experiment(false, Candidate::Prefetch)
 }

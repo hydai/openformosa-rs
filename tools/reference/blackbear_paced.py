@@ -1,4 +1,4 @@
-"""Compare paced BlackBear trials for INT8, MLP fusion, FP16 projections or prefix reuse."""
+"""Compare paced BlackBear trials for INT8, MLP fusion, FP16 projections, KV prefetch or prefix reuse."""
 
 import argparse
 import hashlib
@@ -294,12 +294,13 @@ def tile_analysis(paths, runs, reports, device, revision):
 
 
 def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *,
-            int8_only=False, half_head=False, half_attention=False, fused_mlp=False):
+            int8_only=False, half_head=False, half_attention=False, fused_mlp=False, int8_prefetch=False):
     tile = tile_trials is not None
-    check(sum((tile, prefix_pair is not None, int8_only, half_head, half_attention, fused_mlp)) <= 1,
-          "select one comparison")
     # These comparisons use INT8 on both sides, changing one decoder option.
-    variants = dict(half_head=half_head, half_attention=half_attention, fused_mlp=fused_mlp)
+    variants = dict(half_head=half_head, half_attention=half_attention, fused_mlp=fused_mlp,
+                    prefetch_kv=int8_prefetch)
+    check(sum((tile, prefix_pair is not None, int8_only, *variants.values())) <= 1,
+          "select one comparison")
     extra = next((name for name, enabled in variants.items() if enabled), None)
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
     if int8_only or extra:
@@ -329,7 +330,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         check(header["trial"] == "PacedOnce" and header["profile"] is False
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
-              and header["prefetch_kv"] is False
+              and header["prefetch_kv"] is (variant == "prefetch_kv")
               and header["int8_mlp"] is (extra is not None or variant == "int8_mlp")
               and header.get("half_head", False) is (variant == "half_head")
               and header.get("half_attention", False) is (variant == "half_attention")
@@ -337,6 +338,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
               and (not extra or (header["tensor_ops"] and extra in header))
               and (not half_attention or "half_head" in header)
               and (not fused_mlp or ("half_head" in header and "half_attention" in header))
+              and (not int8_prefetch or variants.keys() <= header.keys())
               and header["reuse_prefix"] is (variant in ("reuse_prefix", "tile_prefix"))
               and header.get("tile_prefix", False) is (variant == "tile_prefix")
               and (not tile or (header["tensor_ops"] and "tile_prefix" in header)),
@@ -356,23 +358,28 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         check(expected is None or captions(rows) == expected, "changed D114 output or work")
         for row in rows:
             for e in row["events"]:
-                if half_attention or fused_mlp:
+                if half_attention or fused_mlp or int8_prefetch:
+                    decision = "D129" if int8_prefetch else "D128" if fused_mlp else "D126"
                     check(e["encoder"]["tensor_dispatches"] == 45
                           and e["decoder"]["tensor_dispatches"] == 210,
-                          "unexpected D128 prefill" if fused_mlp else "unexpected D126 prefill")
-                check(e["prefetch_calls"] == 0 and e["decoder"]["split_attention_calls"] == 0
+                          f"unexpected {decision} prefill")
+                check(e.get("prefetch_calls") == (e["steps"] - 1) * 22 * header["prefetch_kv"]
+                      and e["decoder"]["split_attention_calls"] == 0
                       and e["end_ns"] > e["start_ns"] and e["decoder"]["gpu_ms"] > 0,
                       "unexpected dispatch or duration")
         previous_end = origin + rows[-1]["events"][-1]["end_ns"]
         runs[tag] = rows
         reports[tag] = describe(header, rows)
+        if int8_prefetch:
+            reports[tag]["prefetch_calls"] = sum(e["prefetch_calls"] for row in rows for e in row["events"])
 
     results = {}
     for option, name in options.items():
         results[name] = dict(partial=comparison(reports, option, "partial"),
                              final=comparison(reports, option, "final"))
-        key = "service_by_group" if fused_mlp else "partial_service"
-        results[name][key] = service_groups(runs, option, stages=fused_mlp)
+        stages = fused_mlp or int8_prefetch
+        key = "service_by_group" if stages else "partial_service"
+        results[name][key] = service_groups(runs, option, stages=stages)
     if extra:
         results[extra]["at_p95"] = {
             kind: boundary_components(runs, reports, kind) for kind in ("partial", "final")}
@@ -397,6 +404,8 @@ if __name__ == "__main__":
                       help="D126: compare INT8 MLP with and without FP16 Q/K/V/O (a1, b1, b2, a2)")
     mode.add_argument("--fused-mlp", action="store_true",
                       help="D128: compare separate and fused INT8 gate, up and SwiGLU (a1, b1, b2, a2)")
+    mode.add_argument("--int8-prefetch", action="store_true",
+                      help="D129: compare INT8 MLP with and without KV prefetch (a1, b1, b2, a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
@@ -406,5 +415,5 @@ if __name__ == "__main__":
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
                              args.prefix_pair, args.tile_trials, int8_only=args.int8_only,
                              half_head=args.half_head, half_attention=args.half_attention,
-                             fused_mlp=args.fused_mlp),
+                             fused_mlp=args.fused_mlp, int8_prefetch=args.int8_prefetch),
                      indent=2, allow_nan=False))

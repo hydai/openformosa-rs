@@ -174,6 +174,20 @@ impl Model {
         )
     }
 
+    /// D129 validation only. Preserve FP32 prefill and prefetch K/V on INT8 token steps.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_int8_prefetch(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops: true,
+                split_k: false,
+            },
+            DecodeKernel::Int8Prefetch,
+        )
+    }
+
     fn metal_impl(
         snapshot: Snapshot,
         allow_cpu: bool,

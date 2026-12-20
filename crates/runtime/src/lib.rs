@@ -31,6 +31,8 @@ enum DecodeKernel {
     Int8HalfAttention,
     #[cfg(any(test, feature = "blackbear-validation"))]
     Int8FusedMlp,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8Prefetch,
     AudioPrefix,
 }
 
@@ -130,6 +132,8 @@ impl Model {
                 }
                 DecodeKernel::Prefetch => (Metal::blackbear_prefetch(options.tensor_ops), false),
                 DecodeKernel::Int8Mlp => (Metal::blackbear_int8(options.tensor_ops), true),
+                #[cfg(any(test, feature = "blackbear-validation"))]
+                DecodeKernel::Int8Prefetch => (Metal::blackbear_int8_prefetch(), true),
                 #[cfg(any(test, feature = "blackbear-validation"))]
                 DecodeKernel::Int8HalfHead
                 | DecodeKernel::Int8HalfAttention
@@ -290,8 +294,12 @@ impl Session<'_> {
                             let counts =
                                 (t.int8_mlp_calls, t.fused_mlp_calls, t.int8_token_dispatches);
                             assert!(
-                                matches!(counts, (87, 0, 469) | (87, 29, 411)),
-                                "unexpected single-token projections, fusions, dispatches: {counts:?}"
+                                matches!(
+                                    (counts, t.prefetch_calls),
+                                    ((87, 0, 469), 0 | 22) | ((87, 29, 411), 0)
+                                ),
+                                "unexpected single-token projections, fusions, dispatches: {counts:?}, prefetch: {}",
+                                t.prefetch_calls
                             );
                         }
                         self.timing.int8_token_dispatches += t.int8_token_dispatches;

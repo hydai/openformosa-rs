@@ -84,6 +84,12 @@ def check_run(header, rows, card, signatures):
     half_head = header.get("half_head", False)
     half_attention = header.get("half_attention", False)
     fused_mlp = header.get("fused_mlp", False)
+    int8_prefetch = header.get("int8_mlp", False) and header.get("prefetch_kv", False)
+    if int8_prefetch:
+        require(header["int8_mlp"] is True and header["prefetch_kv"] is True
+                and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
+                and not any((half_head, half_attention, fused_mlp, header.get("profile"),
+                             header.get("reuse_prefix"))), "invalid INT8 prefetch trial")
     require(fused_mlp is False or (fused_mlp is True and half_head is False and half_attention is False
             and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
             and header.get("int8_mlp") is True
@@ -136,6 +142,9 @@ def check_run(header, rows, card, signatures):
             require(event.get("int8_mlp_calls", 0) ==
                     (event["steps"] - 1) * 87 * header.get("int8_mlp", False),
                     "wrong INT8 MLP count")
+            if int8_prefetch or (header.get("int8_mlp") and "prefetch_calls" in event):
+                require(event.get("prefetch_calls") == (event["steps"] - 1) * 22 * int8_prefetch,
+                        "wrong INT8 prefetch count")
             if "half_head" in header or "half_head_calls" in event:
                 require(event.get("half_head_calls") == (event["steps"] - 1 if half_head else 0),
                         "wrong FP16 head count")

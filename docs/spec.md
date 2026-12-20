@@ -52,6 +52,8 @@ Rust 管理工作階段、緩衝區與狀態。區分 CPU／Accelerate、一般 
 
 [D128 單列 INT8 MLP 合併派送](records/2026-12-20-blackbear-fused-mlp.md)限測試和 `blackbear-validation`。只在單一 ID 的解碼步驟合併 gate、up 與 SwiGLU。沿用每組 32 個 INT8 權重、FP32 尺度、點積與歸約順序。保留原有 down 投影、完整預填、FP32 注意力和詞表，不新增權重或中間緩衝區。分開記錄邏輯投影數與實際合併派送數。
 
+[D129 單列 INT8 與 K/V 預取](records/2026-12-20-blackbear-int8-prefetch.md)限測試與 `blackbear-validation`。固定 TensorOps、分開派送的 INT8 MLP、完整 FP32 預填、注意力投影與詞表。只有單一 ID 解碼時改用 D115 的 `ahead_8`，每組先取得八個位置的分數和值，依原順序更新線上 softmax，尾組逐個處理。關閉 FP16、合併派送、Split-K 與前綴重用。正式 CLI 與 MCP 不變。
+
 ## S07 SikaDeer 文件辨識
 
 選用 OpenCV 5 讀圖及處理影像。整頁保留原圖座標、行序、文字生成和 CTC 結果。欄位核對需標示兩路分歧，缺少文字依據時不得當作確認。
