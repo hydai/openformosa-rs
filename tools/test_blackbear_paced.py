@@ -102,6 +102,82 @@ class PacedTests(unittest.TestCase):
                     e.update(int8_mlp_calls=87*tokens, half_head_calls=tokens if enabled else 0)
             save(path, data)
 
+    def prepare_half_attention(self):
+        self.prepare_half_head()
+        for tag in paced.INT8_ORDER:
+            data = self.files[tag]
+            data[0].update(half_head=False, half_attention=tag.startswith("b"))
+            for row in data[1:]:
+                for event in row["events"]:
+                    event.update(half_attention_calls=event["half_head_calls"]*88, half_head_calls=0)
+                    event["encoder"] = dict(event["encoder"], tensor_dispatches=45)
+                    event["decoder"] = dict(event["decoder"], tensor_dispatches=210)
+            save(self.root / f"{tag}.jsonl", data)
+
+    def test_attention_changes_only_qkvo_on_int8_tokens(self):
+        self.prepare_half_attention()
+        report = paced.analyze(self.reference, self.root, self.baseline, half_attention=True)
+        self.assertEqual(list(report["candidates"]), ["half_attention"])
+        for tag, run in report["runs"].items():
+            self.assertEqual(run["int8_calls"], 30*9*87)
+            self.assertEqual(run["half_head_calls"], 0)
+            self.assertEqual(run["half_attention_calls"], 30*9*88 if tag.startswith("b") else 0)
+        candidate = report["candidates"]["half_attention"]
+        self.assertEqual(candidate["partial"]["saved_ms"], [25, 23])
+        self.assertEqual(candidate["at_p95"]["final"]["same_events"], [True, True])
+        with self.assertRaisesRegex(ValueError, "select one"):
+            paced.analyze(self.reference, self.root, half_head=True, half_attention=True)
+        with self.assertRaisesRegex(ValueError, "backend changed"):
+            paced.bp.analyze(self.reference, [self.root / "a1.jsonl", self.root / "b1.jsonl"])
+        with self.assertRaisesRegex(ValueError, "wrong backend"):
+            paced.analyze(self.reference, self.root, half_head=True)
+
+    def test_attention_rejects_missing_wrong_or_mixed_dispatches(self):
+        self.prepare_half_attention()
+        for tag, index, field, value in (
+                ("a1", 1, "half_attention_calls", 88), ("b1", 0, "half_attention_calls", 88),
+                ("b1", 1, "half_attention_calls", None), ("b1", 1, "half_attention_calls", 87),
+                ("b2", 2, "half_head_calls", 1), ("b2", 1, "int8_mlp_calls", 0)):
+            data = self.files[tag]
+            event = data[1]["events"][index]
+            old = event.pop(field)
+            if value is not None:
+                event[field] = value
+            save(self.root / f"{tag}.jsonl", data)
+            with self.subTest(tag=tag, index=index, field=field), self.assertRaises(ValueError):
+                paced.analyze(self.reference, self.root, half_attention=True)
+            event[field] = old
+            save(self.root / f"{tag}.jsonl", data)
+        data = self.files["b1"]
+        data[0]["half_head"] = True
+        save(self.root / "b1.jsonl", data)
+        with self.assertRaisesRegex(ValueError, "invalid half attention trial"):
+            paced.bp.analyze(self.reference, [self.root / "b1.jsonl"])
+
+    def test_attention_rejects_shared_prefill_drift(self):
+        self.prepare_half_attention()
+        for tag in paced.INT8_ORDER:
+            data = self.files[tag]
+            data[1]["events"][1]["decoder"]["tensor_dispatches"] -= 1
+            save(self.root / f"{tag}.jsonl", data)
+        with self.assertRaisesRegex(ValueError, "D126 prefill"):
+            paced.analyze(self.reference, self.root, half_attention=True)
+
+    def test_short_tails_measure_preceding_block_independently(self):
+        self.prepare_half_attention()
+        header, *rows = self.files["b1"]
+        paced.bp.check_run(header, rows, json.loads(self.reference), {})
+        for i, gap in enumerate((33, 1)):
+            rows[i]["name"] = f"mixed-0{i+3}"
+            partial, final = rows[i]["events"][-2:]
+            final["due_ns"] += gap * PER_MS
+            final["delays"] = paced.bp.delays(final, partial["end_ns"], partial["end_ns"])
+        report = paced.describe(header, rows)
+        for key, gap in (("mixed_03", 33), ("mixed_04", 1)):
+            tail = report[key]
+            self.assertEqual((tail["gap_ms"], tail["busy_ms"]), (gap, 75-gap))
+            self.assertEqual((tail["service_ms"], tail["delivery_ms"]), (75, 150-gap))
+
     def test_paired_half_head_keeps_int8_on_both_sides(self):
         self.prepare_half_head()
         report = paced.analyze(self.reference, self.root, self.baseline, half_head=True)

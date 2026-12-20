@@ -82,6 +82,12 @@ def check_run(header, rows, card, signatures):
             and not any(header.get(k) for k in ("profile", "prefetch_kv", "int8_mlp"))),
             "invalid tile trial")
     half_head = header.get("half_head", False)
+    half_attention = header.get("half_attention", False)
+    require(half_attention is False or (half_attention is True and half_head is False
+            and header["trial"] == "PacedOnce" and header["tensor_ops"] is True
+            and header.get("int8_mlp") is True
+            and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
+            "invalid half attention trial")
     require(half_head is False or (half_head is True and header["trial"] == "PacedOnce"
             and header["tensor_ops"] is True and header.get("int8_mlp") is True
             and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
@@ -127,6 +133,9 @@ def check_run(header, rows, card, signatures):
             if "half_head" in header or "half_head_calls" in event:
                 require(event.get("half_head_calls") == (event["steps"] - 1 if half_head else 0),
                         "wrong FP16 head count")
+            if "half_attention" in header or "half_attention_calls" in event:
+                require(event.get("half_attention_calls") == (event["steps"] - 1) * 88 * half_attention,
+                        "wrong FP16 attention count")
             require(("profile" in event) == header.get("profile", False), "missing profile")
             signature = tuple(event[k] for k in ("partial", "committed", "steps", "rows"))
             if "profile" in event:
@@ -291,7 +300,7 @@ def analyze(reference, logs, *, concurrent=False):
                 "reference mismatch")
         current = (header["device"], header["tensor_ops"], header.get("prefetch_kv", False),
                    header.get("int8_mlp", False), header.get("reuse_prefix", False),
-                   header.get("half_head", False))
+                   header.get("half_head", False), header.get("half_attention", False))
         require(settings is None or settings == current, "device or backend changed")
         settings = current
         if concurrent:
@@ -312,6 +321,7 @@ def analyze(reference, logs, *, concurrent=False):
     return {"device": settings[0], "tensor_ops": settings[1], "reference": digest,
             "prefetch_kv": settings[2], "int8_mlp": settings[3], "reuse_prefix": settings[4],
             **({"half_head": True} if settings[5] else {}),
+            **({"half_attention": True} if settings[6] else {}),
             **summary}
 
 

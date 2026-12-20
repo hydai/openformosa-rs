@@ -27,6 +27,8 @@ enum DecodeKernel {
     Int8Mlp,
     #[cfg(any(test, feature = "blackbear-validation"))]
     Int8HalfHead,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    Int8HalfAttention,
     AudioPrefix,
 }
 
@@ -127,7 +129,9 @@ impl Model {
                 DecodeKernel::Prefetch => Metal::blackbear_prefetch(options.tensor_ops),
                 DecodeKernel::Int8Mlp => Metal::blackbear_int8(options.tensor_ops),
                 #[cfg(any(test, feature = "blackbear-validation"))]
-                DecodeKernel::Int8HalfHead => Metal::blackbear_int8(options.tensor_ops),
+                DecodeKernel::Int8HalfHead | DecodeKernel::Int8HalfAttention => {
+                    Metal::blackbear_int8(options.tensor_ops)
+                }
             };
             match engine {
                 Ok(mut engine) => {
@@ -142,6 +146,11 @@ impl Model {
                     if kernel == DecodeKernel::Int8HalfHead {
                         network.pack_int8()?;
                         network.pack_half_head()?;
+                    }
+                    #[cfg(any(test, feature = "blackbear-validation"))]
+                    if kernel == DecodeKernel::Int8HalfAttention {
+                        network.pack_int8()?;
+                        network.pack_half_attention()?;
                     }
                     return Ok(Self {
                         artifact,
@@ -268,6 +277,7 @@ impl Session<'_> {
                     #[cfg(any(test, feature = "blackbear-validation"))]
                     {
                         self.timing.half_head_calls += t.half_head_calls;
+                        self.timing.half_attention_calls += t.half_attention_calls;
                     }
                 }
                 Err(e) => {

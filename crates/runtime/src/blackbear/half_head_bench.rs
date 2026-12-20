@@ -1,4 +1,4 @@
-//! D123. Match the live INT8 control and the tied FP16 head against D117.
+//! D123/D126. Compare each FP16 projection variant to live INT8 and D117.
 //! Keep the ID vectors in memory only, to locate the first changed choice.
 use super::{prefix_bench::digest, *};
 use std::collections::BTreeMap;
@@ -85,7 +85,13 @@ pub(super) fn baseline(card: &Value) -> Result<(Value, BTreeMap<String, Value>, 
     Ok((header, reference, sha256(raw.as_bytes())))
 }
 
-fn experiment(partials_only: bool) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+enum Projection {
+    Head,
+    Attention,
+}
+
+fn experiment(partials_only: bool, projection: Projection) -> Result<()> {
     let (local, card, _) = fixture()?;
     let positions = if partials_only {
         int8_stages::positions()?
@@ -99,10 +105,14 @@ fn experiment(partials_only: bool) -> Result<()> {
     };
     let (header, reference, checksum) = baseline(&card)?;
     let tag = if partials_only { "partials" } else { "corpus" };
-    let dir = local.join("d123");
+    let (folder, label) = match projection {
+        Projection::Head => ("d123", "head"),
+        Projection::Attention => ("d126", "attention"),
+    };
+    let dir = local.join(folder);
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    let file = format!("head-{tag}-{stamp}.jsonl");
+    let file = format!("{label}-{tag}-{stamp}.jsonl");
     let mut out = fs::File::create_new(dir.join(&file))?;
     let order: &[bool] = if partials_only {
         &[false, true, true, false]
@@ -118,10 +128,12 @@ fn experiment(partials_only: bool) -> Result<()> {
     // experiment measures peak memory in independent processes.
     for (slot, &half) in order.iter().enumerate() {
         let snapshot = Snapshot::open(&local.join("blackbear-full-fb9e3fb"))?;
-        let model = if half {
-            Model::metal_int8_half_head(snapshot)?
-        } else {
-            Model::metal_int8(snapshot, true)?
+        let head = half && projection == Projection::Head;
+        let attention = half && projection == Projection::Attention;
+        let model = match (half, projection) {
+            (false, _) => Model::metal_int8(snapshot, true)?,
+            (true, Projection::Head) => Model::metal_int8_half_head(snapshot)?,
+            (true, Projection::Attention) => Model::metal_int8_half_attention(snapshot)?,
         };
         ensure!(
             model.fallback.is_none() && header["device"] == model.backend(),
@@ -169,8 +181,13 @@ fn experiment(partials_only: bool) -> Result<()> {
                     session.last_profile().context("missing decoder trace")?,
                     &session.trace,
                     session.last_reused_rows(),
-                    half,
+                    head,
                 )?;
+                ensure!(
+                    event.decoder_timing.half_attention_calls
+                        == usize::from(attention) * (event.decoder_steps - 1) * 88,
+                    "unexpected attention substitutions at {name} packet {i}"
+                );
                 let changed = if slot != 0 {
                     first_difference(&control[checked], &session.trace.1)
                 } else {
@@ -184,10 +201,14 @@ fn experiment(partials_only: bool) -> Result<()> {
                     .filter(|(k, v)| base[*k] != **v)
                     .map(|(k, _)| k.as_str())
                     .collect::<Vec<_>>();
-                let mut record = json!({"slot":slot,"half_head":half,"name":name,"index":i,"signature":sig,
+                let mut record = json!({"slot":slot,"half_head":head,"name":name,"index":i,"signature":sig,
                     "int8_calls":event.decoder_timing.int8_mlp_calls,
                     "head_calls":event.decoder_timing.half_head_calls,
                     "first_changed_id_index":changed,"differences":different});
+                if projection == Projection::Attention {
+                    record["half_attention"] = json!(attention);
+                    record["attention_calls"] = json!(event.decoder_timing.half_attention_calls);
+                }
                 if partials_only && targets[name].contains(&i) {
                     // D122 call boundaries. No per-dispatch Metal counters.
                     let calls = &session.last_profile().context("missing calls")?.calls;
@@ -209,7 +230,7 @@ fn experiment(partials_only: bool) -> Result<()> {
             }
         }
         ensure!(checked == control.len() && checked > 0, "missing events");
-        eprintln!("{tag}: slot={slot}, half_head={half}, {checked} matched");
+        eprintln!("{tag}: slot={slot}, half_{label}={half}, {checked} matched");
     }
     Ok(())
 }
@@ -217,11 +238,23 @@ fn experiment(partials_only: bool) -> Result<()> {
 #[test]
 #[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn partials() -> Result<()> {
-    experiment(true)
+    experiment(true, Projection::Head)
 }
 
 #[test]
 #[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
 fn corpus() -> Result<()> {
-    experiment(false)
+    experiment(false, Projection::Head)
+}
+
+#[test]
+#[ignore = "D117 baseline, D121 positions, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn attention_partials() -> Result<()> {
+    experiment(true, Projection::Attention)
+}
+
+#[test]
+#[ignore = "D117 baseline, D114 speech, authorized BlackBear FP32 and Metal 4"]
+fn attention_corpus() -> Result<()> {
+    experiment(false, Projection::Attention)
 }

@@ -160,6 +160,7 @@ crates/runtime/src/ops/counters.rs
 crates/runtime/src/ops/cpu.rs
 crates/runtime/src/ops/decode_probe.metal
 crates/runtime/src/ops/decode_probe.rs
+crates/runtime/src/ops/half_attention.rs
 crates/runtime/src/ops/half_head.metal
 crates/runtime/src/ops/half_head.rs
 crates/runtime/src/ops/interval.rs
@@ -243,6 +244,7 @@ docs/records/2026-12-19-blackbear-quant.md
 docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
 docs/records/2026-12-19-blackbear-tile-prefix.md
+docs/records/2026-12-20-blackbear-half-attention.md
 docs/records/2026-12-20-blackbear-half-head.md
 docs/records/2026-12-20-blackbear-head-windows.md
 docs/records/2026-12-20-blackbear-int8-idle.md

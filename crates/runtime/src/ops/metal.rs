@@ -14,6 +14,9 @@ mod counters;
 #[path = "decode_probe.rs"]
 pub(crate) mod decode_probe;
 #[cfg(any(test, feature = "blackbear-validation"))]
+#[path = "half_attention.rs"]
+mod half_attention;
+#[cfg(any(test, feature = "blackbear-validation"))]
 #[path = "half_head.rs"]
 mod half_head;
 #[cfg(test)]
@@ -31,6 +34,8 @@ pub(crate) struct Metal {
     int8: std::cell::OnceCell<mlp_int8::Packed>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     half_head: std::cell::OnceCell<half_head::HalfHead>,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    half_attention: std::cell::OnceCell<half_attention::Packed>,
     #[cfg(test)]
     pub(crate) head_probe: Option<std::rc::Rc<HeadProbe>>,
     packed: Option<Buffer>,
@@ -57,6 +62,8 @@ pub(crate) struct Commands<'a> {
     int8_mlp_calls: std::cell::Cell<usize>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     half_head_calls: std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    half_attention_calls: std::cell::Cell<usize>,
 }
 
 enum Encoding {
@@ -314,6 +321,8 @@ impl Metal {
             int8: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
             half_head: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            half_attention: Default::default(),
             #[cfg(test)]
             head_probe: None,
             packed: None,
@@ -467,6 +476,8 @@ impl Metal {
             int8_mlp_calls: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
             half_head_calls: Default::default(),
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            half_attention_calls: Default::default(),
             batch,
             encoding,
             start,
@@ -568,6 +579,19 @@ impl Encoder<Buffer> for Commands<'_> {
                 assert_eq!(self.half_head_calls.get(), 0);
                 head.dispatch(self, b);
                 self.half_head_calls.set(self.half_head_calls.get() + 1);
+                return;
+            }
+            #[cfg(any(test, feature = "blackbear-validation"))]
+            Op::Linear {
+                rows: 1,
+                inner,
+                cols,
+                offset,
+            } if self.int8_token.get()
+                && let Some(attention) = self.backend.half_attention.get()
+                && matches!((inner, cols), (1536, 2048 | 256) | (2048, 1536)) =>
+            {
+                attention.dispatch(self, inner, cols, offset, b);
                 return;
             }
             Op::DecodeLinear { rows, inner, cols } => {
@@ -878,6 +902,8 @@ impl Commands<'_> {
                 int8_mlp_calls: self.int8_mlp_calls.get(),
                 #[cfg(any(test, feature = "blackbear-validation"))]
                 half_head_calls: self.half_head_calls.get(),
+                #[cfg(any(test, feature = "blackbear-validation"))]
+                half_attention_calls: self.half_attention_calls.get(),
             },
         })
     }

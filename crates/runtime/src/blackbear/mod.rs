@@ -146,6 +146,20 @@ impl Model {
         )
     }
 
+    /// D126 validation only. FP16 Q/K/V/O reads on the INT8 token path.
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub fn metal_int8_half_attention(snapshot: Snapshot) -> Result<Self> {
+        Self::metal_impl(
+            snapshot,
+            false,
+            MetalOptions {
+                tensor_ops: true,
+                split_k: false,
+            },
+            DecodeKernel::Int8HalfAttention,
+        )
+    }
+
     fn metal_impl(
         snapshot: Snapshot,
         allow_cpu: bool,

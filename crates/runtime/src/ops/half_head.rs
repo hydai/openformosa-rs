@@ -7,13 +7,26 @@ pub(super) struct HalfHead {
     weights: Buffer,
 }
 
+// Share a single error flag and completion across all D126 matrices.
+pub(super) fn encode_half(
+    cmd: &Commands<'_>,
+    src: &Buffer,
+    n: usize,
+    invalid: &Buffer,
+) -> Result<Buffer> {
+    ensure!(
+        n > 0 && n.is_multiple_of(4) && src.0.length() == n * 4,
+        "wrong FP16 matrix shape"
+    );
+    let weights = cmd.backend.zeros(n / 2)?;
+    cmd.dispatch("pack_half_head", [0; 4], n / 4, &[&weights, src, invalid]);
+    Ok(weights)
+}
+
 fn pack(engine: &Metal, src: &Buffer, cols: usize) -> Result<Buffer> {
-    let n = HIDDEN * cols;
-    ensure!(cols > 0 && src.0.length() == n * 4, "wrong head shape");
-    let weights = engine.zeros(n / 2)?;
     let invalid = engine.upload(vec![0.])?;
     let cmd = engine.begin()?;
-    cmd.dispatch("pack_half_head", [0; 4], n / 4, &[&weights, src, &invalid]);
+    let weights = encode_half(&cmd, src, HIDDEN * cols, &invalid)?;
     cmd.finish()?;
     ensure!(
         invalid.read(0..1)[0].to_bits() == 0,
@@ -35,7 +48,9 @@ impl Metal {
 
     pub(crate) fn pack_half_head(&self, src: &Buffer) -> Result<()> {
         ensure!(
-            self.int8.get().is_some() && self.half_head.get().is_none(),
+            self.int8.get().is_some()
+                && self.half_head.get().is_none()
+                && self.half_attention.get().is_none(),
             "expected INT8 MLP without a packed head"
         );
         let required = 4_475_196_384 + mlp_int8::EXTRA_BYTES + HIDDEN * VOCAB * 2;

@@ -1,4 +1,4 @@
-"""Compare paced BlackBear trials for INT8, FP16 output, prefix reuse or two checkpoint policies."""
+"""Compare paced BlackBear trials for INT8, FP16 projections or prefix reuse policies."""
 
 import argparse
 import hashlib
@@ -36,11 +36,13 @@ def describe(header, rows):
         report[name]["p95_ns"] = p95([e["delays"]["delivery"] for e in events])
         report[name]["blocked"] = sum(e["delays"]["busy"] > 0 for e in events)
     events = groups["partial"] + groups["final"]
-    # Keep D115's fixed 33 ms tail comparable even when it meets the deadline.
+    # Retain D115's 33 ms tail. D126 also tracks the 1 ms tail independently
+    # of which event happens to occupy the final P95 rank.
+    tails = ("mixed-03", "mixed-04") if "half_attention" in header else ("mixed-03",)
     for row in rows:
-        if row["name"] == "mixed-03" and len(row["events"]) >= 2:
+        if row["name"] in tails and len(row["events"]) >= 2:
             partial, final = row["events"][-2:]
-            report["mixed_03"] = {
+            report[row["name"].replace("-", "_")] = {
                 "gap_ms": (final["due_ns"] - partial["due_ns"]) / bp.PER_MS,
                 "last_partial_ms": partial["delays"]["delivery"] / bp.PER_MS,
                 **{key + "_ms": final["delays"][key] / bp.PER_MS
@@ -57,6 +59,8 @@ def describe(header, rows):
         report["checkpoints"] = sum(e["checkpointed"] for e in events)
     if "half_head" in header:
         report["half_head_calls"] = sum(e["half_head_calls"] for e in events)
+    if "half_attention" in header:
+        report["half_attention_calls"] = sum(e["half_attention_calls"] for e in events)
     return report
 
 
@@ -270,14 +274,18 @@ def tile_analysis(paths, runs, reports, device, revision):
 
 
 def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=None, *,
-            int8_only=False, half_head=False):
+            int8_only=False, half_head=False, half_attention=False):
     tile = tile_trials is not None
-    check(sum((tile, prefix_pair is not None, int8_only, half_head)) <= 1, "select one comparison")
+    check(sum((tile, prefix_pair is not None, int8_only, half_head, half_attention)) <= 1,
+          "select one comparison")
+    projection = None
+    if half_head or half_attention:
+        projection = "half_head" if half_head else "half_attention"
     options = CHECKPOINT_OPTIONS if tile else OPTIONS
-    if int8_only or half_head:
+    if int8_only or projection:
         check(not any((directory / f"{tag}.jsonl").exists() for tag in ("c1", "c2")),
               "unexpected third candidate in INT8 pair")
-        options = {"b": "half_head" if half_head else "int8_mlp"}
+        options = {"b": projection or "int8_mlp"}
     card = json.loads(reference)
     digest = hashlib.sha256(reference).hexdigest()
     expected = None
@@ -294,7 +302,7 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
     settings = None
     previous_end = 0
     signatures, reports, runs = {}, {}, {}
-    for tag in INT8_ORDER if int8_only or half_head else ORDER:
+    for tag in INT8_ORDER if int8_only or projection else ORDER:
         header, rows = read(directory / f"{tag}.jsonl")
         variant = options.get(tag[0])
         current = header["device"], header["tensor_ops"]
@@ -302,9 +310,11 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
               and header["device"].startswith("metal:") and isinstance(header["tensor_ops"], bool)
               and (settings is None or current == settings)
               and header["prefetch_kv"] is False
-              and header["int8_mlp"] is (half_head or variant == "int8_mlp")
+              and header["int8_mlp"] is (projection is not None or variant == "int8_mlp")
               and header.get("half_head", False) is (variant == "half_head")
-              and (not half_head or (header["tensor_ops"] and "half_head" in header))
+              and header.get("half_attention", False) is (variant == "half_attention")
+              and (not projection or (header["tensor_ops"] and projection in header))
+              and (not half_attention or "half_head" in header)
               and header["reuse_prefix"] is (variant in ("reuse_prefix", "tile_prefix"))
               and header.get("tile_prefix", False) is (variant == "tile_prefix")
               and (not tile or (header["tensor_ops"] and "tile_prefix" in header)),
@@ -324,6 +334,9 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         check(expected is None or captions(rows) == expected, "changed D114 output or work")
         for row in rows:
             for e in row["events"]:
+                if half_attention:
+                    check(e["encoder"]["tensor_dispatches"] == 45
+                          and e["decoder"]["tensor_dispatches"] == 210, "unexpected D126 prefill")
                 check(e["prefetch_calls"] == 0 and e["decoder"]["split_attention_calls"] == 0
                       and e["end_ns"] > e["start_ns"] and e["decoder"]["gpu_ms"] > 0,
                       "unexpected dispatch or duration")
@@ -336,8 +349,8 @@ def analyze(reference, directory, baseline=None, prefix_pair=None, tile_trials=N
         results[name] = dict(partial=comparison(reports, option, "partial"),
                              final=comparison(reports, option, "final"),
                              partial_service=service_groups(runs, option))
-    if half_head:
-        results["half_head"]["at_p95"] = {
+    if projection:
+        results[projection]["at_p95"] = {
             kind: boundary_components(runs, reports, kind) for kind in ("partial", "final")}
     if prefix_pair is not None:
         results["reuse_prefix"]["tiles"] = prefix_groups(prefix_pair, runs, *settings, card["revision"])
@@ -356,6 +369,8 @@ if __name__ == "__main__":
                       help="D122: compare FP32 and INT8 only (a1, b1, b2, a2)")
     mode.add_argument("--half-head", action="store_true",
                       help="D123: compare INT8 MLP with and without FP16 output (a1, b1, b2, a2)")
+    mode.add_argument("--half-attention", action="store_true",
+                      help="D126: compare INT8 MLP with and without FP16 Q/K/V/O (a1, b1, b2, a2)")
     mode.add_argument("--prefix-pair", type=Path, nargs=2, metavar=("CONTROL", "REUSE"),
                       help="group paced savings by row tiles using matching D117 logs")
     mode.add_argument("--tile-trials", type=Path, nargs=3, metavar=("CONTROL", "REUSE", "TILE"),
@@ -364,5 +379,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     print(json.dumps(analyze(args.reference.read_bytes(), args.directory, args.baseline,
                              args.prefix_pair, args.tile_trials, int8_only=args.int8_only,
-                             half_head=args.half_head),
+                             half_head=args.half_head, half_attention=args.half_attention),
                      indent=2, allow_nan=False))

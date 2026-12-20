@@ -1,5 +1,5 @@
-// D123. Only the final token projection reads these half weights. The
-// embedding lookup, multimodal prefill, input vector and sums stay FP32.
+// D123/D126. Selected single-token projections read half weights.
+// Inputs, accumulators, outputs (including the KV cache) stay FP32.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -18,5 +18,5 @@ kernel void gemv_half_head(device float *out, device const float4 *x, device con
     for (uint k = lane; k < k4; k += 32)
         sum += dot(x[k], float4(w[col*k4 + k]));
     sum = simd_sum(sum);
-    if (lane == 0) out[col] = sum;
+    if (lane == 0) out[p.w + col] = sum;
 }

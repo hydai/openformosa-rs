@@ -236,6 +236,18 @@ impl Graph<metal::Metal> {
             .pack_half_head(&self.weights["model.embed_tokens.weight"])
     }
 
+    #[cfg(any(test, feature = "blackbear-validation"))]
+    pub(crate) fn pack_half_attention(&self) -> Result<()> {
+        let weights = (0..LAYERS)
+            .filter(|layer| layer % 4 != 3)
+            .flat_map(|layer| {
+                ["q", "k", "v", "o"].map(|name| {
+                    &self.weights[&format!("model.layers.{layer}.mixer.{name}_proj.weight")]
+                })
+            });
+        self.engine.pack_half_attention(weights)
+    }
+
     #[cfg(test)]
     pub(crate) fn trace_head(&mut self) -> std::rc::Rc<metal::HeadProbe> {
         metal::HeadProbe::attach(&mut self.engine)

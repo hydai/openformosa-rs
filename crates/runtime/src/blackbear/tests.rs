@@ -193,6 +193,7 @@ fn check(model: &Model, dir: &Path, row: &Value, mode: Mode) -> Result<(Value, b
                 "encoder":e.encoder_timing,"decoder":e.decoder_timing,"steps":e.decoder_steps,
                 "int8_mlp_calls":e.decoder_timing.int8_mlp_calls,
                 "half_head_calls":e.decoder_timing.half_head_calls,
+                "half_attention_calls":e.decoder_timing.half_attention_calls,
                 "committed":sha256(e.committed.as_bytes()),"partial":sha256(e.partial.as_bytes())
             })
         })
@@ -226,6 +227,12 @@ fn int8_mlp_parity() -> Result<()> {
 #[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
 fn half_head_parity() -> Result<()> {
     parity(&["metal4"], DecodeKernel::Int8HalfHead)
+}
+
+#[test]
+#[ignore = "local ICE integration fixture, matching weights and Mac with Metal 4"]
+fn half_attention_parity() -> Result<()> {
+    parity(&["metal4"], DecodeKernel::Int8HalfAttention)
 }
 
 #[test]
@@ -274,6 +281,7 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         DecodeKernel::Prefetch => "prefetch-",
         DecodeKernel::Int8Mlp => "int8-mlp-",
         DecodeKernel::Int8HalfHead => "half-head-",
+        DecodeKernel::Int8HalfAttention => "half-attention-",
         DecodeKernel::AudioPrefix if tile => "tile-prefix-",
         DecodeKernel::AudioPrefix => "prefix-",
     };
@@ -303,6 +311,9 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
         } else if kernel == DecodeKernel::Int8HalfHead {
             ensure!(device == "metal4", "need TensorOps for FP16 head");
             Model::metal_int8_half_head(snapshot)?
+        } else if kernel == DecodeKernel::Int8HalfAttention {
+            ensure!(device == "metal4", "need TensorOps for FP16 attention");
+            Model::metal_int8_half_attention(snapshot)?
         } else if kernel == DecodeKernel::Int8Mlp {
             Model::metal_int8(snapshot, device == "metal4")?
         } else if kernel == DecodeKernel::Prefetch {
@@ -385,7 +396,8 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                 for event in result["events"].as_array().unwrap() {
                     let steps = event["steps"].as_u64().unwrap();
                     let head = kernel == DecodeKernel::Int8HalfHead;
-                    let expected = if kernel == DecodeKernel::Int8Mlp || head {
+                    let attention = kernel == DecodeKernel::Int8HalfAttention;
+                    let expected = if kernel == DecodeKernel::Int8Mlp || head || attention {
                         steps.saturating_sub(1) * 87
                     } else {
                         0
@@ -397,6 +409,15 @@ fn check_parity(devices: &[&str], kernel: DecodeKernel, tile: bool) -> Result<()
                     ensure!(
                         event["half_head_calls"] == if head { steps.saturating_sub(1) } else { 0 },
                         "unexpected FP16 head count"
+                    );
+                    ensure!(
+                        event["half_attention_calls"]
+                            == if attention {
+                                steps.saturating_sub(1) * 88
+                            } else {
+                                0
+                            },
+                        "unexpected FP16 attention count"
                     );
                 }
                 result["device"] = json!(device);
