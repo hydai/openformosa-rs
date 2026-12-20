@@ -688,7 +688,7 @@ impl Encoder<Buffer> for Commands<'_> {
 
 // GPUStartTime/GPUEndTime use Mach absolute time in seconds. Unlike
 // Instant, CLOCK_UPTIME_RAW has the same documented epoch and sleep policy.
-pub(super) fn uptime() -> f64 {
+pub(crate) fn uptime() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -733,6 +733,8 @@ fn command_window(
         Scheduling::Invalid
     };
     Ok(CommandWindow {
+        #[cfg(test)]
+        commit_uptime_s: start,
         #[cfg(test)]
         read_ms: 0.,
         scheduling,
@@ -889,6 +891,8 @@ mod tests {
     #[test]
     fn command_window_uses_one_epoch_and_allows_overlap() -> Result<()> {
         let w = command_window(30., 30.002, 30.001, 30.008, 30.012, (30.0005, 30.0015))?;
+        assert_eq!(w.commit_uptime_s, 30.);
+        assert!(serde_json::to_value(w)?.get("commit_uptime_s").is_none());
         assert!((w.submit_end_ms - 2.).abs() < 1e-8);
         assert!((w.gpu_start_ms - 1.).abs() < 1e-8);
         assert!((w.gpu_end_ms - 8.).abs() < 1e-8);

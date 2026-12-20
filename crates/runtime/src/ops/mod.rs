@@ -175,6 +175,11 @@ pub struct Timing {
 /// GPU execution can start before commit() returns.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct CommandWindow {
+    // Test code may rebase adjacent commands to the start of a local trial.
+    // Never serialize the host's absolute uptime.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(crate) commit_uptime_s: f64,
     #[cfg(test)]
     #[serde(skip)]
     pub(crate) read_ms: f64,

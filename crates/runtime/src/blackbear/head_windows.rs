@@ -13,7 +13,7 @@ use std::{
 const TAIL: &str = "mixed-04";
 const MATRIX_BYTES: usize = 2 * crate::HIDDEN * crate::VOCAB;
 
-fn model(snapshot: Snapshot, packed: bool) -> Result<(Model, Rc<HeadProbe>)> {
+pub(super) fn model(snapshot: Snapshot, packed: bool) -> Result<(Model, Rc<HeadProbe>)> {
     // Attach the observer to the decoder only, after all weight uploads.
     let acoustic = Metal::flash(true)?;
     let start = Instant::now();
