@@ -10,6 +10,8 @@ mod host_encode;
 mod int8_idle;
 #[path = "int8_stages.rs"]
 mod int8_stages;
+#[path = "interleaved.rs"]
+mod interleaved;
 #[path = "prefix_bench.rs"]
 mod prefix_bench;
 #[path = "quant_bench.rs"]

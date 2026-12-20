@@ -83,6 +83,7 @@ pub(crate) enum ProbeMode {
 pub(crate) struct HeadProbe {
     pub(crate) use_half: std::cell::Cell<bool>,
     pub(crate) use_attention: std::cell::Cell<bool>,
+    pub(crate) use_prefetch: std::cell::Cell<bool>,
     pub(crate) mode: std::cell::Cell<ProbeMode>,
     pub(crate) attention_bytes: usize,
     // One synchronous command at a time. Defer copying the marks until
@@ -125,6 +126,7 @@ impl HeadProbe {
         let timing = cmd.finish_with_window((mode != ProbeMode::Plain).then_some(&mut window))?;
         ensure!(
             timing.int8_mlp_calls == token * 87
+                && timing.prefetch_calls == token * 22 * usize::from(self.use_prefetch.get())
                 && timing.half_head_calls == token * usize::from(self.use_half.get())
                 && timing.half_attention_calls
                     == token * 88 * usize::from(self.use_attention.get())

@@ -70,6 +70,7 @@ crates/runtime/src/blackbear/head_windows.rs
 crates/runtime/src/blackbear/host_encode.rs
 crates/runtime/src/blackbear/int8_idle.rs
 crates/runtime/src/blackbear/int8_stages.rs
+crates/runtime/src/blackbear/interleaved.rs
 crates/runtime/src/blackbear/mod.rs
 crates/runtime/src/blackbear/prefix_bench.rs
 crates/runtime/src/blackbear/profile.rs
@@ -254,6 +255,7 @@ docs/records/2026-12-20-blackbear-host-encode.md
 docs/records/2026-12-20-blackbear-int8-idle.md
 docs/records/2026-12-20-blackbear-int8-prefetch.md
 docs/records/2026-12-20-blackbear-int8-stages.md
+docs/records/2026-12-20-blackbear-interleaved.md
 docs/records/2026-12-20-blackbear-playback-order.md
 docs/records/milestones.md
 docs/records/template.md
@@ -360,6 +362,7 @@ tools/reference/blackbear_head_windows.py
 tools/reference/blackbear_host_encode.py
 tools/reference/blackbear_int8_idle.py
 tools/reference/blackbear_int8_stages.py
+tools/reference/blackbear_interleaved.py
 tools/reference/blackbear_order.py
 tools/reference/blackbear_paced.py
 tools/reference/blackbear_prefix.py
@@ -405,6 +408,7 @@ tools/test_blackbear_head_windows.py
 tools/test_blackbear_host_encode.py
 tools/test_blackbear_int8_idle.py
 tools/test_blackbear_int8_stages.py
+tools/test_blackbear_interleaved.py
 tools/test_blackbear_order.py
 tools/test_blackbear_paced.py
 tools/test_blackbear_prefix.py

@@ -829,6 +829,11 @@ fn command_window(
 
 impl Commands<'_> {
     fn prefetch_kv(&self) -> bool {
+        // D132 switches only single-token commands on one resident INT8 graph.
+        #[cfg(test)]
+        if let Some(probe) = &self.backend.head_probe {
+            return self.int8_token.get() && probe.use_prefetch.get();
+        }
         match self.backend.prefetch_kv {
             Prefetch::Off => false,
             Prefetch::SingleRow => true,
