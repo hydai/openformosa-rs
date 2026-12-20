@@ -66,6 +66,7 @@ crates/runtime/src/blackbear/condition.rs
 crates/runtime/src/blackbear/decode_bench.rs
 crates/runtime/src/blackbear/encoder.rs
 crates/runtime/src/blackbear/half_head_bench.rs
+crates/runtime/src/blackbear/head_windows.rs
 crates/runtime/src/blackbear/int8_stages.rs
 crates/runtime/src/blackbear/mod.rs
 crates/runtime/src/blackbear/prefix_bench.rs
@@ -242,6 +243,7 @@ docs/records/2026-12-19-blackbear-selection.md
 docs/records/2026-12-19-blackbear-stages.md
 docs/records/2026-12-19-blackbear-tile-prefix.md
 docs/records/2026-12-20-blackbear-half-head.md
+docs/records/2026-12-20-blackbear-head-windows.md
 docs/records/2026-12-20-blackbear-int8-stages.md
 docs/records/milestones.md
 docs/records/template.md
@@ -344,6 +346,7 @@ tools/check_release.py
 tools/flash_coreml.swift
 tools/probe.swift
 tools/reference/barbet_case.py
+tools/reference/blackbear_head_windows.py
 tools/reference/blackbear_int8_stages.py
 tools/reference/blackbear_paced.py
 tools/reference/blackbear_prefix.py
@@ -385,6 +388,7 @@ tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
+tools/test_blackbear_head_windows.py
 tools/test_blackbear_int8_stages.py
 tools/test_blackbear_paced.py
 tools/test_blackbear_prefix.py

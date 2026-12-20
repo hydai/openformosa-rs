@@ -16,16 +16,21 @@ POLICIES = ("gpu", "ahead", "both")
 REVISION = "fb9e3fb4b2fa596eb7222d17755205b800ac83ce"
 
 
-def split(call):
-    """Commit and wait overlap the GPU window. Keep both outside the partition."""
-    window = call["window"]
+def command_window(call, window):
+    """Return time before and after GPU execution, and the overlapping commit."""
     start, end, returned, submit = (window[key + "_ms"] for key in
                                     ("gpu_start", "gpu_end", "returned", "submit_end"))
     check(0 <= submit <= returned and 0 <= start < end <= returned
           and math.isclose(call["gpu_ms"], end - start, abs_tol=1e-5)
           and abs(call["wait_ms"] - returned) <= 0.05, "command window")
+    return start, returned - end, submit
+
+
+def split(call):
+    """Commit and wait overlap the GPU window. Keep both outside the partition."""
+    before, after, submit = command_window(call, call["window"])
     parts = {key: call[key + "_ms"] for key in ("encode", "gpu", "read", "finite", "select")}
-    parts.update(before_gpu=start, after_gpu=returned - end)
+    parts.update(before_gpu=before, after_gpu=after)
     parts["other"] = call["wall_ms"] - sum(parts.values())
     check(all(math.isfinite(v) and v >= 0 for v in (*parts.values(), call["wait_ms"])),
           "overlapping host times")

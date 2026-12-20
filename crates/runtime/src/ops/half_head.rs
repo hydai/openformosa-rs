@@ -23,6 +23,16 @@ fn pack(engine: &Metal, src: &Buffer, cols: usize) -> Result<Buffer> {
 }
 
 impl Metal {
+    pub(super) fn active_half_head(&self) -> Option<&HalfHead> {
+        #[cfg(test)]
+        if let Some(probe) = &self.head_probe
+            && !probe.use_half.get()
+        {
+            return None;
+        }
+        self.half_head.get()
+    }
+
     pub(crate) fn pack_half_head(&self, src: &Buffer) -> Result<()> {
         ensure!(
             self.int8.get().is_some() && self.half_head.get().is_none(),
@@ -39,6 +49,44 @@ impl Metal {
         };
         ensure!(self.half_head.set(head).is_ok(), "head already packed");
         Ok(())
+    }
+}
+
+/// D124. One handle per decoder, attached after packing. C retains the
+/// exact same Metal buffer as B while dispatching the ordinary FP32 head.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct HeadProbe {
+    pub(crate) use_half: std::cell::Cell<bool>,
+    pub(crate) windows: std::cell::RefCell<Vec<CommandWindow>>,
+    pub(crate) packed_bytes: usize,
+}
+
+#[cfg(test)]
+impl HeadProbe {
+    pub(crate) fn attach(engine: &mut Metal) -> std::rc::Rc<Self> {
+        let probe = std::rc::Rc::new(Self {
+            packed_bytes: engine.half_head.get().map_or(0, |h| h.weights.0.length()),
+            ..Default::default()
+        });
+        engine.head_probe = Some(probe.clone());
+        probe
+    }
+
+    pub(super) fn finish(&self, cmd: Commands<'_>) -> Result<Timing> {
+        let token = usize::from(cmd.int8_token.get());
+        let mut window = None;
+        let timing = cmd.finish_with_window(Some(&mut window))?;
+        ensure!(
+            timing.int8_mlp_calls == token * 87
+                && timing.half_head_calls == token * usize::from(self.use_half.get())
+                && timing.tensor_dispatches == (1 - token) * 210,
+            "unexpected prefill or token dispatches"
+        );
+        self.windows
+            .borrow_mut()
+            .push(window.context("missing decoder window")?);
+        Ok(timing)
     }
 }
 

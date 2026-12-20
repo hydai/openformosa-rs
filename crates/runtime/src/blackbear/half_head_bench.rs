@@ -19,9 +19,13 @@ fn identify_first_changed_choice_or_early_stop() {
     assert_eq!(first_difference(&[2], &[2, 7]), Some(1));
 }
 
-fn signature(session: &Session<'_>, event: &Event, half: bool) -> Result<Value> {
-    let p = session.last_profile().context("missing decoder trace")?;
-    let (first, ids) = &session.trace;
+pub(super) fn signature(
+    event: &Event,
+    p: &EventProfile,
+    (first, ids): &(Vec<f32>, Vec<u32>),
+    reused: usize,
+    half: bool,
+) -> Result<Value> {
     let steps = event.decoder_steps;
     let t = event.decoder_timing;
     ensure!(
@@ -31,7 +35,7 @@ fn signature(session: &Session<'_>, event: &Event, half: bool) -> Result<Value> 
             && p.calls.len() == steps
             && p.calls[1..].iter().all(|c| c.rows == 1)
             && p.calls[0].rows * crate::HIDDEN == p.input.len()
-            && session.last_reused_rows() == 0
+            && reused == 0
             && t.prefetch_calls == 0
             && t.split_attention_calls == 0
             && event.encoder_timing.tensor_dispatches == 45
@@ -46,22 +50,11 @@ fn signature(session: &Session<'_>, event: &Event, half: bool) -> Result<Value> 
         "first":digest(first,f32::to_le_bytes),"ids":digest(ids,u32::to_le_bytes),
         "partial":sha256(event.partial.as_bytes()),"committed":sha256(event.committed.as_bytes()),
         "encoder_tensor":event.encoder_timing.tensor_dispatches,"decoder_tensor":t.tensor_dispatches,
-        "reused":session.last_reused_rows()
+        "reused":reused
     }))
 }
 
-fn experiment(partials_only: bool) -> Result<()> {
-    let (local, card, _) = fixture()?;
-    let positions = if partials_only {
-        int8_stages::positions()?
-    } else {
-        vec![]
-    };
-    let targets = if partials_only {
-        int8_stages::targets(&card, &positions)?
-    } else {
-        Default::default()
-    };
+pub(super) fn baseline(card: &Value) -> Result<(Value, BTreeMap<String, Value>, String)> {
     let path = std::env::var_os("BLACKBEAR_FULL_PREFILL").context("set BLACKBEAR_FULL_PREFILL")?;
     let raw = fs::read_to_string(path)?;
     let mut logs = raw.lines().map(serde_json::from_str::<Value>);
@@ -69,7 +62,8 @@ fn experiment(partials_only: bool) -> Result<()> {
     ensure!(
         header["revision"] == card["revision"]
             && header["tensor_ops"] == true
-            && header["reuse_prefix"] == false,
+            && header["reuse_prefix"] == false
+            && header["tile_prefix"] != true,
         "need D117 TensorOps full prefill"
     );
     let mut reference = BTreeMap::new();
@@ -88,6 +82,22 @@ fn experiment(partials_only: bool) -> Result<()> {
                 .is_some_and(|cases| cases.len() == 30),
         "incomplete corpus"
     );
+    Ok((header, reference, sha256(raw.as_bytes())))
+}
+
+fn experiment(partials_only: bool) -> Result<()> {
+    let (local, card, _) = fixture()?;
+    let positions = if partials_only {
+        int8_stages::positions()?
+    } else {
+        vec![]
+    };
+    let targets = if partials_only {
+        int8_stages::targets(&card, &positions)?
+    } else {
+        Default::default()
+    };
+    let (header, reference, checksum) = baseline(&card)?;
     let tag = if partials_only { "partials" } else { "corpus" };
     let dir = local.join("d123");
     fs::create_dir_all(&dir)?;
@@ -100,7 +110,7 @@ fn experiment(partials_only: bool) -> Result<()> {
         &[false, true]
     };
     let meta = json!({"device":header["device"],"source":card["source"],"revision":card["revision"],
-        "positions":positions,"order":order,"tensor_ops":true,"int8_mlp":true,"baseline":sha256(raw.as_bytes())});
+        "positions":positions,"order":order,"tensor_ops":true,"int8_mlp":true,"baseline":checksum});
     writeln!(out, "{meta}")?;
     eprintln!("{file}");
     let mut control: Vec<Vec<u32>> = Vec::new();
@@ -154,7 +164,13 @@ fn experiment(partials_only: bool) -> Result<()> {
                     session.finish()?
                 };
                 ensure!(event.sequence == i, "unexpected packet");
-                let sig = signature(&session, &event, half)?;
+                let sig = signature(
+                    &event,
+                    session.last_profile().context("missing decoder trace")?,
+                    &session.trace,
+                    session.last_reused_rows(),
+                    half,
+                )?;
                 let changed = if slot != 0 {
                     first_difference(&control[checked], &session.trace.1)
                 } else {

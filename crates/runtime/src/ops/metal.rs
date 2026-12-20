@@ -16,6 +16,8 @@ pub(crate) mod decode_probe;
 #[cfg(any(test, feature = "blackbear-validation"))]
 #[path = "half_head.rs"]
 mod half_head;
+#[cfg(test)]
+pub(crate) use half_head::HeadProbe;
 #[path = "mlp_int8.rs"]
 mod mlp_int8;
 #[cfg(test)]
@@ -29,6 +31,8 @@ pub(crate) struct Metal {
     int8: std::cell::OnceCell<mlp_int8::Packed>,
     #[cfg(any(test, feature = "blackbear-validation"))]
     half_head: std::cell::OnceCell<half_head::HalfHead>,
+    #[cfg(test)]
+    pub(crate) head_probe: Option<std::rc::Rc<HeadProbe>>,
     packed: Option<Buffer>,
     flow_output_tile: FlowOutputTile,
     small_dit: bool,
@@ -310,6 +314,8 @@ impl Metal {
             int8: Default::default(),
             #[cfg(any(test, feature = "blackbear-validation"))]
             half_head: Default::default(),
+            #[cfg(test)]
+            head_probe: None,
             packed: None,
             flow_output_tile,
             small_dit,
@@ -556,7 +562,7 @@ impl Encoder<Buffer> for Commands<'_> {
                 cols: crate::VOCAB,
                 offset: 0,
             } if self.int8_token.get()
-                && let Some(head) = self.backend.half_head.get() =>
+                && let Some(head) = self.backend.active_half_head() =>
             {
                 assert_eq!(self.int8_mlp_calls.get(), 87);
                 assert_eq!(self.half_head_calls.get(), 0);
@@ -666,6 +672,10 @@ impl Encoder<Buffer> for Commands<'_> {
         }
     }
     fn finish(self) -> Result<Timing> {
+        #[cfg(test)]
+        if let Some(probe) = &self.backend.head_probe {
+            return probe.finish(self);
+        }
         Ok(self.complete(false, None)?.command)
     }
     fn finish_with_window(self, sink: WindowSink<'_>) -> Result<Timing> {

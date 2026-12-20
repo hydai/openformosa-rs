@@ -235,6 +235,11 @@ impl Graph<metal::Metal> {
         self.engine
             .pack_half_head(&self.weights["model.embed_tokens.weight"])
     }
+
+    #[cfg(test)]
+    pub(crate) fn trace_head(&mut self) -> std::rc::Rc<metal::HeadProbe> {
+        metal::HeadProbe::attach(&mut self.engine)
+    }
 }
 
 impl<E: Engine> Network for Graph<E> {

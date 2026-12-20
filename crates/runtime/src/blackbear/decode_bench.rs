@@ -2,6 +2,8 @@
 use super::*;
 #[path = "half_head_bench.rs"]
 mod half_head_bench;
+#[path = "head_windows.rs"]
+mod head_windows;
 #[path = "int8_stages.rs"]
 mod int8_stages;
 #[path = "prefix_bench.rs"]
