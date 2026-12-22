@@ -52,6 +52,8 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 
+四個用戶端各讀一次[花蓮海報](records/2026-12-18-shared-inference.md#四個用戶端讀同一張花蓮海報)時，SikaDeer 從載入四次降為一次，服務與橋接程序的 RSS 加總從 32.0 GiB 降為 8.1 GiB。另一次 Barbet 續寫測得 28.3 GiB 和 7.1 GiB，引用時需標明模型與工作內容。
+
 先建置 `cargo build --release --locked -p openformosa-mcp`，從根目錄執行 `target/release/openformosa-mcp --models-dir .local --input-dir docs/demos --print-config`。測 OCR 時建置加上 `--features ocr`。輸出包含本機絕對路徑，請勿提交。修改模型 ID 或目錄布局時一併檢查 [catalog](../crates/mcp/src/catalog.rs) 和[整合測試](../crates/mcp/tests/stdio.rs)。
 
 共用模式從 [daemon](../crates/mcp/src/daemon.rs) 進入，每條連線共用同一個[模型管理器](../crates/mcp/src/manager.rs)。修改 Barbet 時核對[排程](../crates/mcp/src/batching.rs)和[逐步解碼](../crates/runtime/src/graph/batch.rs)。備妥六款資產與 OCR 建置後，從根目錄執行 `python3 -B tools/bench_shared.py`。只測 Barbet 時可加 `--case sharing` 或 `--case text`。實驗必須能使用 Metal。原始逐筆時間留在忽略目錄。
