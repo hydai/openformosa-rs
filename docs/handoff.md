@@ -1,8 +1,12 @@
 # openformosa-rs 交接
 
-2026-12-20。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，仍需跨裝置測試。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
+2026-12-22。先讀[首頁](../README.md)、[實作表](implementation.md)和[授權索引](../THIRD_PARTY_NOTICES.md)。I00–I11 已完成，I12 已在 M5 Max 驗證 V2 整句效能，本輪只以這台 Mac 作決策。I13 已依 [Flash GPU 延遲診斷](records/2026-12-17-flash-gpu.md)完成[第一輪優化](records/2026-12-17-flash-optimizations.md)，更新 `asr` 預設值，並依 [OCR CPU 和語音合成 GPU 的分項診斷](records/2026-12-17-resident-gaps.md)完成[三項常駐優化](records/2026-12-17-resident-optimizations.md)。I14 以 [GitHub](https://github.com/hydai/openformosa-rs) 的 `main` 分支公開原始碼，Rust API 與完整 C ABI 尚未定版。
 
 ## 目前重點
+
+[D134 長時間推論](records/2026-12-22-m5-soak.md)已在這台 M5 Max 依序完成四組實驗。單一用戶端與四個 Agent 混用各一小時，前後十分鐘的吞吐和 P95 變化均在門檻內。BlackBear 原速回放超過一小時，5,250 次暫定均在 640 ms 內，750 次結尾中有 15 次超過 640 ms，集中在同一段錄音。MCP 八小時常駐的 48 輪閒置回收、重載、取消及斷線恢復皆成功。四組的 Swap 取樣均為零。沒有遇到整機睡眠，依使用者決定保留喚醒未測。
+
+建議先暫緩核心優化，維持正式預設。四條連線持續送件時，V2 的 P95 從單獨測量的 219 ms 增至 1,277 ms。若實際工作頻繁遇到這類等待，優先測排程和並行上限。下列 D114 至 D133 是先前的診斷與候選方案。
 
 I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-profile.md)已完成第一輪診斷。原速重跑四輪的 840 次暫定字幕沒有超過 640 ms，交付 P95 為 264.1 ms。D17 曾有 605 次逾時，當時的 395 次可歸因於前一筆尚未結束。兩次的字幕、步數和派送均相符，歷史 GPU 變慢的原因仍未確認。兩程序同時連送能造成部分減速。
 
@@ -44,7 +48,7 @@ I13 的 [D114 完整版 BlackBear 字幕實驗](records/2026-12-19-blackbear-pro
 
 [D133 固定設定與字幕草稿](records/2026-12-20-blackbear-draft.md)已依序跑完 P0–P4。D131 固定 23 個位置的 92 次原速觀察沒有一次首步等待達 7 ms。上一包暫定字幕扣除強制前文後，每次最多驗證八個 ID。210 筆固定輸入實際送驗 129 批，109 批接受、20 批退回，平均解碼由 76.18 降至 60.96 ms，所有選字一致。退回的每筆多花約 11 ms。INT8 加聲學前綴重用、預取改配 FP16 詞表均未通過原速交付。FP16 Mamba X、Z 及輸出投影多用 189 MiB，固定 23 筆解碼快 3.10%–5.22%。
 
-[下一輪](records/2026-12-20-blackbear-draft.md#留給下一位)先驗證草稿在實際串流的交付 P95，另測 FP16 Mamba。兩者只有定點結果，不能合併計算或直接調整預設值。正式 CLI、MCP 不變。
+[若重啟字幕優化](records/2026-12-20-blackbear-draft.md#留給下一位)，先驗證草稿在實際串流的交付 P95，另測 FP16 Mamba。兩者只有定點結果，不能合併計算或直接調整預設值。正式 CLI、MCP 不變。
 
 Phase 8 在 [Phase 7 獨立 stdio](records/2026-12-18-native-mcp.md) 上加入可選的[本機共用模式](mcp.md#多個-agent-共用模型)。I16 的 [D112 實驗](records/2026-12-18-shared-inference.md)涵蓋六款預載、四個 Agent 共用同一個 Barbet、預算與閒置回收、跨模型並行、取消和批次續寫。單獨啟動的 stdio 程序仍預設只留一款模型。服務限同一帳號，沒有容器或對外網路介面。
 
@@ -111,9 +115,9 @@ python3 -B tools/check_release.py
 
 ## 後續工作
 
-I15、I16 下一步在小記憶體 Mac 上輪替 Flash、Barbet 和 V2，分開記錄首次載入、重複呼叫、切換、取消和閒置釋放後的占用與延遲。對照實際記憶體壓力、峰值與長時間連線，另測長短提示詞混合時的首 token 等待。保留獨立 stdio 的單模型預設，等有跨裝置數據再調整。
+I15、I16 的共用服務已測長短提示交替時的完整回覆，首 token 等待仍未測。取消進行中的續寫時，優先送 MCP 取消通知。D134 的排程清空時間 P50 為 13.35 ms，直接斷線則為 1,334.60 ms。保留獨立 stdio 的單模型預設。
 
-Flash 下次先在沒有 Metal 4 的 Mac 上用 [D103](records/2026-12-17-flash-optimizations.md) 的 `flash_profile.py --ordinary-metal` 對照，確認自動回退和首段時間。接著對長錄音逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
+若 Flash 在長錄音出現延遲，依 [D103](records/2026-12-17-flash-optimizations.md) 逐段量測擴容及首批選字耗時。各實驗副本需分開設定 Cargo 的建置與輸出目錄。
 
 [D105–D107](records/2026-12-17-resident-optimizations.md) 已將 V2 和 V1 的自動後端選擇、AudioVAE 與 SikaDeer CPU 優化整合至正式程式。測首頁的 V1、V2 GPU 要在 `compare_demos.py` 指定 `--tts-auto`，只測語音模型。省略會走一般 Metal，方便對照。D104 補丁只適用於整合前的 `c227de6`。
 
@@ -123,6 +127,6 @@ Flash 下次先在沒有 Metal 4 的 Mac 上用 [D103](records/2026-12-17-flash-
 
 重測首頁自然生成時，先跑 `python3 -B tools/reference/tts_rng.py --speech` 和紀錄內的三個 Metal 測試，再以 `--models v1 v2 --backends gpu --tts-auto --tts-mps-rng` 配對。此機實測 V1 為 1.26×，V2 為 1.47×。若更換 PyTorch 或系統版本，先核對雜湊。種子 42 的 V2 還差 1 幀，請沿 D108 的取整實驗往下追。
 
-下一步在沒有 Metal 4 的 Mac 驗證語音合成自動回退、低記憶體機型載入模型時的資源用量，以及 OCR 遇到不同解析度時的時間和數值容差。長文的音質與自然停止仍要獨立驗收。
+其他機型的記憶體用量、缺少 Metal 4 時的自動回退不列為本次決策條件。不同解析度的 OCR、長文合成的音質與自然停止仍須獨立驗收。
 
 發行操作與限制見[D98 紀錄](records/2026-12-17-open-source.md)。每次變更按[範本](records/template.md)留下對照、重跑方式與驗證結果。

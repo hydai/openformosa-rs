@@ -25,6 +25,8 @@ enum Trial {
     Sweep,
     /// Four passes on one continuous audio clock with a rotating start clip.
     Paced,
+    /// D134. One warmup and 25 measured passes on the same clock and model.
+    Soak,
     /// Run the first paced pass only, for comparisons across fresh processes.
     PacedOnce,
     /// Two matched pairs of continuous and per-clip clocks, in opposite orders.
@@ -42,6 +44,7 @@ impl Trial {
     fn rounds(self) -> usize {
         match self {
             Self::Paced | Self::Paired => 4,
+            Self::Soak => 26,
             Self::Whole | Self::Sweep | Self::PacedOnce => 1,
             Self::Compare => 7,
         }
@@ -49,7 +52,7 @@ impl Trial {
 
     fn schedule(self, round: usize) -> Option<(Timeline, usize)> {
         match self {
-            Self::Paced | Self::PacedOnce => Some((Timeline::Continuous, round)),
+            Self::Paced | Self::PacedOnce | Self::Soak => Some((Timeline::Continuous, round)),
             Self::Paired => {
                 let timeline = if matches!(round, 1 | 2) {
                     Timeline::Isolated
@@ -415,7 +418,7 @@ fn main() -> Result<()> {
     let mut mismatches = 0;
     for round in 0..args.trial.rounds() {
         let schedule = args.trial.schedule(round);
-        // Paced keeps the original unbroken clock across all four rounds.
+        // Paced and Soak retain the unbroken audio clock across rounds.
         // Paired must not inherit any backlog from the preceding condition.
         if args.trial == Trial::Paired {
             base_ns = clock.elapsed().as_nanos() as u64;
@@ -432,7 +435,7 @@ fn main() -> Result<()> {
             ensure!(clips.iter().all(|c| c.name.len() >= 2), "short case name");
             // Interleave groups and rotate the first clip across passes.
             order.sort_by_key(|c| (&c.name[c.name.len().saturating_sub(2)..], &c.name));
-            let offset = 7 * rotation;
+            let offset = (7 * rotation) % order.len();
             #[cfg(feature = "blackbear-validation")]
             let offset = args.clip_offset.map_or(offset, usize::from);
             order.rotate_left(offset);
@@ -549,6 +552,10 @@ fn paired_clocks_reverse_order_without_changing_the_workload() {
     assert_eq!(Trial::PacedOnce.rounds(), 1);
     assert_eq!(Trial::PacedOnce.schedule(0), Trial::Paced.schedule(0));
     assert_eq!(Trial::Paced.rounds(), 4);
+    assert_eq!(Trial::Soak.rounds(), 26);
+    for i in 0..Trial::Soak.rounds() {
+        assert_eq!(Trial::Soak.schedule(i), Some((Continuous, i)));
+    }
     assert_eq!(Trial::Paired.rounds(), 4);
     let rounds = |trial: Trial| {
         (0..4)

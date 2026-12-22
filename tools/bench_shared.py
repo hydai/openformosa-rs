@@ -101,11 +101,11 @@ class Client:
 
 
 @contextmanager
-def daemon(models, clients, *flags, preload=True):
+def daemon(models, clients, *flags, preload=True, device="metal"):
     with tempfile.TemporaryDirectory(dir=".local") as folder:
         path = Path(folder) / "m.sock"
         cmd = [BIN, "--models-dir", ".local", "--input-dir", DEMO,
-               "--listen", path, "--device", "metal", "--models", models, *flags]
+               "--listen", path, "--device", device, "--models", models, *flags]
         if preload:
             cmd.extend(["--preload", models])
         start = NOW()

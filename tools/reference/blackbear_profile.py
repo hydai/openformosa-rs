@@ -114,8 +114,9 @@ def check_run(header, rows, card, signatures):
             and header["tensor_ops"] is True and header.get("int8_mlp") is True
             and not any(header.get(k) for k in ("profile", "prefetch_kv", "reuse_prefix"))),
             "invalid half head trial")
-    require(paired or header["trial"] in ("Paced", "PacedOnce"), "expected paced or paired playback")
-    rounds = 1 if header["trial"] == "PacedOnce" else 4
+    passes = {"Paced": 4, "PacedOnce": 1, "Paired": 4, "Soak": 26}
+    require(header["trial"] in passes, "expected paced or paired playback")
+    rounds = passes[header["trial"]]
     cases = card["cases"]
     names = sorted(cases, key=lambda name: (name[-2:], name))
     require(len(names) == 30 and len(rows) == rounds * len(names), "incomplete playback")

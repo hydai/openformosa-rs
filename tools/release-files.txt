@@ -261,6 +261,7 @@ docs/records/2026-12-20-blackbear-int8-prefetch.md
 docs/records/2026-12-20-blackbear-int8-stages.md
 docs/records/2026-12-20-blackbear-interleaved.md
 docs/records/2026-12-20-blackbear-playback-order.md
+docs/records/2026-12-22-m5-soak.md
 docs/records/milestones.md
 docs/records/template.md
 docs/requirements.md
@@ -356,6 +357,7 @@ tests/fixtures/bluemagpie/voice/reference.json
 tests/fixtures/flash-synthetic.json
 tests/fixtures/sikadeer-print.txt
 tools/bench_shared.py
+tools/bench_soak.py
 tools/cargo_notices.py
 tools/check_plan.py
 tools/check_release.py
@@ -409,6 +411,7 @@ tools/reference/trace_tts_lengths.py
 tools/reference/tts_draws.patch
 tools/reference/tts_rng.py
 tools/release-files.txt
+tools/soak_report.py
 tools/test_blackbear_fixed.py
 tools/test_blackbear_head_windows.py
 tools/test_blackbear_host_encode.py
@@ -426,4 +429,5 @@ tools/test_check_plan.py
 tools/test_compare_demos.py
 tools/test_readme.py
 tools/test_release.py
+tools/test_soak.py
 tools/test_tts_lengths.py

@@ -5,12 +5,12 @@ import unittest
 from reference import blackbear_profile as bp
 
 
-def fixture(paired=False):
+def fixture(paired=False, rounds=4):
     # One full block and EOF share a deadline. EOF must still get its own service interval.
     cases = {f"clip-{i:02}": {"samples": 10240, "text_sha256": "a" * 64} for i in range(30)}
     rows = []
     base = 0
-    for turn in range(4):
+    for turn in range(rounds):
         timeline = bp.PAIRS[turn] if paired else "Continuous"
         rotation = turn // 2 if paired else turn
         for slot in range(30):
@@ -32,6 +32,16 @@ def fixture(paired=False):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_soak_keeps_warmup_and_wraps_rotation_on_one_clock(self):
+        header, rows, card = fixture(rounds=26)
+        header["trial"] = "Soak"
+        bp.check_run(header, rows, card, {})
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            bp.check_run(header, rows[:-30], card, {})
+        rows[30]["base_ns"] = 0
+        with self.assertRaisesRegex(ValueError, "clock"):
+            bp.check_run(header, rows, card, {})
+
     def test_single_pass_has_its_own_trial_and_keeps_all_deadlines(self):
         header, rows, card = fixture()
         signatures = {}
